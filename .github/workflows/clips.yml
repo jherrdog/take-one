@@ -39,8 +39,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP/real/Clips"
-          files=$(ls *.mp4 *.png *.fcpxml *.md *.json *.txt)
+          shopt -s nullglob; files=(*.mp4 *.png *.fcpxml *.md *.json *.txt)
           gh release delete clip-engine-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create clip-engine-test $files "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
+          gh release create clip-engine-test "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
             --prerelease --title "Clip engine: latest test run" --target "$GITHUB_SHA" \
             --notes "Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
