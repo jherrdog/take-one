@@ -1,0 +1,424 @@
+import AppKit
+import AVFoundation
+import Combine
+import ScreenCaptureKit
+import SwiftUI
+
+@MainActor
+final class AppModel: ObservableObject {
+    enum Phase: Equatable {
+        case idle
+        case countdown(Int)
+        case recording
+        case finishing(String)
+    }
+
+    enum SourceKind: String, CaseIterable, Identifiable {
+        case display, window
+        var id: String { rawValue }
+    }
+
+    // MARK: Published state
+
+    @Published var phase: Phase = .idle
+    @Published var elapsed: Double = 0
+    @Published var markers: [Marker] = []
+    @Published var takes: [TakeInfo] = []
+    @Published var status: String = "Ready"
+    @Published var errorMessage: String?
+    @Published var screenPreview: CGImage?
+    @Published var micLevel: Float = -160
+    @Published var screenPermission = CGPreflightScreenCaptureAccess()
+
+    @Published var displays: [SCDisplay] = []
+    @Published var windows: [SCWindow] = []
+    @Published var cameras: [AVCaptureDevice] = []
+    @Published var microphones: [AVCaptureDevice] = []
+
+    // MARK: Settings (remembered between launches)
+
+    private let defaults = UserDefaults.standard
+    @Published var sourceKind: SourceKind { didSet { defaults.set(sourceKind.rawValue, forKey: "sourceKind"); refreshStillPreview() } }
+    @Published var displayID: CGDirectDisplayID { didSet { defaults.set(Int(displayID), forKey: "displayID"); refreshStillPreview() } }
+    @Published var windowID: CGWindowID = 0 { didSet { refreshStillPreview() } }
+    @Published var cameraID: String { didSet { defaults.set(cameraID, forKey: "cameraID"); reconfigureCapture() } }
+    @Published var micID: String { didSet { defaults.set(micID, forKey: "micID"); reconfigureCapture() } }
+    @Published var fps: Int { didSet { defaults.set(fps, forKey: "fps") } }
+    @Published var quality: VideoQuality { didSet { defaults.set(quality.rawValue, forKey: "quality") } }
+    @Published var recordSystemAudio: Bool { didSet { defaults.set(recordSystemAudio, forKey: "systemAudio") } }
+    @Published var showCursor: Bool { didSet { defaults.set(showCursor, forKey: "showCursor") } }
+    @Published var makePreview: Bool { didSet { defaults.set(makePreview, forKey: "makePreview") } }
+    @Published var saveFolder: URL { didSet { defaults.set(saveFolder.path, forKey: "saveFolder"); reloadTakes() } }
+
+    static let none = "none"
+
+    // MARK: Engine
+
+    let capture = CameraMicCapture()
+    private let screen = ScreenCapture()
+    private var session: RecordingSession?
+    private var content: SCShareableContent?
+    private var recordingStartedAt: Date?
+    private var takeFolder: URL?
+    private var takeTitle = ""
+    private var tickTimer: Timer?
+    private var meterTimer: Timer?
+    private var countdownTask: Task<Void, Never>?
+    private var activeDisplayID: CGDirectDisplayID?
+
+    init() {
+        sourceKind = SourceKind(rawValue: defaults.string(forKey: "sourceKind") ?? "") ?? .display
+        displayID = CGDirectDisplayID(defaults.integer(forKey: "displayID"))
+        cameraID = defaults.string(forKey: "cameraID") ?? ""
+        micID = defaults.string(forKey: "micID") ?? ""
+        let savedFPS = defaults.integer(forKey: "fps")
+        fps = savedFPS == 30 ? 30 : 60
+        quality = VideoQuality(rawValue: defaults.string(forKey: "quality") ?? "") ?? .hevc
+        recordSystemAudio = defaults.object(forKey: "systemAudio") as? Bool ?? true
+        showCursor = defaults.object(forKey: "showCursor") as? Bool ?? true
+        makePreview = defaults.object(forKey: "makePreview") as? Bool ?? true
+        if let p = defaults.string(forKey: "saveFolder") {
+            saveFolder = URL(fileURLWithPath: p, isDirectory: true)
+        } else {
+            saveFolder = TakeStore.defaultFolder
+        }
+
+        capture.onVideo = { @Sendable [weak self] pb, pts in self?.currentSession?.handleCamera(pb, at: pts) }
+        capture.onAudio = { @Sendable [weak self] b in self?.currentSession?.handleMic(b) }
+        screen.onAudio = { @Sendable [weak self] b in self?.currentSession?.handleSystemAudio(b) }
+        screen.onPreview = { [weak self] img in self?.screenPreview = img }
+        screen.onStop = { [weak self] err in self?.screenStreamStopped(err) }
+
+        HotKeys.shared.register { [weak self] action in self?.handleHotKey(action) }
+        reloadTakes()
+    }
+
+    /// Read from capture threads, so it's guarded by a lock rather than the main actor.
+    private let sessionLock = NSLock()
+    private nonisolated(unsafe) var _currentSession: RecordingSession?
+    nonisolated var currentSession: RecordingSession? {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        return _currentSession
+    }
+    private func setCurrentSession(_ s: RecordingSession?) {
+        sessionLock.lock(); _currentSession = s; sessionLock.unlock()
+    }
+
+    var isRecording: Bool { phase == .recording }
+    var isBusy: Bool { phase != .idle }
+
+    // MARK: Setup
+
+    func onAppear() async {
+        await requestPermissions()
+        await refreshSources()
+        reconfigureCapture()
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.micLevel = self?.capture.micLevel ?? -160 }
+        }
+    }
+
+    private func requestPermissions() async {
+        _ = await AVCaptureDevice.requestAccess(for: .video)
+        _ = await AVCaptureDevice.requestAccess(for: .audio)
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        screenPermission = CGPreflightScreenCaptureAccess()
+    }
+
+    func refreshSources() async {
+        cameras = CameraMicCapture.cameras()
+        microphones = CameraMicCapture.microphones()
+        if cameraID.isEmpty { cameraID = cameras.first?.uniqueID ?? Self.none }
+        if micID.isEmpty {
+            micID = (AVCaptureDevice.default(for: .audio) ?? microphones.first)?.uniqueID ?? Self.none
+        }
+        do {
+            let c = try await ScreenSources.content()
+            content = c
+            displays = c.displays
+            windows = ScreenSources.recordableWindows(c)
+            if !displays.contains(where: { $0.displayID == displayID }) {
+                displayID = CGMainDisplayID()
+                if !displays.contains(where: { $0.displayID == displayID }) { displayID = displays.first?.displayID ?? 0 }
+            }
+            if windowID == 0 || !windows.contains(where: { $0.windowID == windowID }) { windowID = windows.first?.windowID ?? 0 }
+            screenPermission = true
+            refreshStillPreview()
+        } catch {
+            screenPermission = false
+            status = "Take One needs Screen Recording permission"
+        }
+    }
+
+    func openScreenRecordingSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func reconfigureCapture() {
+        guard !isBusy else { return }
+        let cam = (cameraID == Self.none || cameraID.isEmpty) ? nil : cameraID
+        let mic = (micID == Self.none || micID.isEmpty) ? nil : micID
+        capture.configure(cameraID: cam, micID: mic) {}
+    }
+
+    private func refreshStillPreview() {
+        guard !isBusy, let filter = currentFilter() else { return }
+        let size = ScreenSources.pixelSize(for: filter)
+        let config = SCStreamConfiguration()
+        let scale = 720.0 / Double(max(size.width, 1))
+        config.width = max(2, Int(Double(size.width) * scale))
+        config.height = max(2, Int(Double(size.height) * scale))
+        config.showsCursor = false
+        SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { [weak self] image, _ in
+            guard let image = image else { return }
+            DispatchQueue.main.async { if self?.isBusy == false { self?.screenPreview = image } }
+        }
+    }
+
+    private func currentFilter() -> SCContentFilter? {
+        guard let content = content else { return nil }
+        switch sourceKind {
+        case .display:
+            return ScreenSources.filter(display: content.displays.first { $0.displayID == displayID }, window: nil, content: content)
+        case .window:
+            return ScreenSources.filter(display: nil, window: windows.first { $0.windowID == windowID }, content: content)
+        }
+    }
+
+    // MARK: Recording
+
+    func toggleRecording() {
+        switch phase {
+        case .idle: startCountdown()
+        case .countdown: cancelCountdown()
+        case .recording: Task { await stopRecording() }
+        case .finishing: break
+        }
+    }
+
+    private func startCountdown() {
+        errorMessage = nil
+        countdownTask = Task { await runCountdownAndRecord() }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+    }
+
+    private func runCountdownAndRecord() async {
+        // Fresh window list (windows come and go).
+        await refreshSources()
+        guard let content = content, let filter = currentFilter() else {
+            errorMessage = screenPermission
+                ? "Pick a screen or window to record first."
+                : "Take One needs Screen Recording permission. Turn it on in System Settings, then quit and reopen Take One."
+            return
+        }
+        let size = ScreenSources.pixelSize(for: filter)
+        activeDisplayID = sourceKind == .display ? displayID : nil
+
+        let folderInfo = TakeStore.newTakeFolder(in: saveFolder)
+        takeFolder = folderInfo.url
+        takeTitle = folderInfo.title
+        markers = []
+        elapsed = 0
+
+        let plan = RecordingSession.Plan(
+            folder: folderInfo.url, fps: fps, quality: quality,
+            screenSize: size, cameraSize: capture.cameraSize, cameraFPS: capture.cameraFPS,
+            recordMic: capture.hasMic,
+            recordSystemAudio: recordSystemAudio)
+
+        let newSession: RecordingSession
+        do {
+            newSession = try RecordingSession(plan: plan)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        session = newSession
+
+        // Start the screen stream now so it's warmed up by the time the countdown ends.
+        phase = .countdown(3)
+        do {
+            try await screen.start(filter: filter, width: size.width, height: size.height, fps: fps,
+                                   systemAudio: recordSystemAudio, showCursor: showCursor)
+        } catch {
+            newSession.cancel()
+            session = nil
+            phase = .idle
+            Overlay.shared.hide()
+            errorMessage = "Couldn't start screen capture: \(error.localizedDescription)"
+            try? FileManager.default.removeItem(at: folderInfo.url)
+            return
+        }
+        _ = content
+
+        for n in stride(from: 3, through: 1, by: -1) {
+            if Task.isCancelled { break }
+            phase = .countdown(n)
+            Overlay.shared.countdown(n, on: activeDisplayID)
+            NSSound(named: "Tink")?.play()
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        Overlay.shared.hide()
+
+        if Task.isCancelled {
+            newSession.cancel()
+            await screen.stop()
+            session = nil
+            phase = .idle
+            status = "Countdown cancelled"
+            try? FileManager.default.removeItem(at: folderInfo.url)
+            refreshStillPreview()
+            return
+        }
+
+        let t0 = HostClock.now
+        newSession.begin(screen: screen, at: t0)
+        setCurrentSession(newSession)
+        recordingStartedAt = Date()
+        phase = .recording
+        status = "Recording"
+        tickTimer?.invalidate()
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, let start = self.recordingStartedAt else { return }
+                self.elapsed = Date().timeIntervalSince(start)
+            }
+        }
+    }
+
+    func stopRecording() async {
+        guard phase == .recording, let s = session, let folder = takeFolder else { return }
+        phase = .finishing("Saving files…")
+        tickTimer?.invalidate()
+        let duration = await s.finish()
+        setCurrentSession(nil)
+        session = nil
+        await screen.stop()
+        elapsed = duration
+
+        let problems = s.problems
+        var info = TakeInfo(
+            folderName: folder.lastPathComponent,
+            title: takeTitle,
+            date: recordingStartedAt ?? Date(),
+            duration: duration,
+            fps: s.plan.fps,
+            screenFile: "screen.mov",
+            screenWidth: s.plan.screenSize.width,
+            screenHeight: s.plan.screenSize.height,
+            cameraFile: s.cameraWriter != nil ? "camera.mov" : nil,
+            cameraWidth: s.plan.cameraSize?.width,
+            cameraHeight: s.plan.cameraSize?.height,
+            cameraFPS: s.cameraWriter != nil ? s.plan.cameraFPS : nil,
+            micFile: s.micWriter != nil ? "mic.wav" : nil,
+            systemAudioFile: s.systemWriter != nil ? "system-audio.wav" : nil,
+            fcpxmlFile: "\(takeTitle).fcpxml",
+            previewFile: nil,
+            markers: markers)
+
+        do {
+            try TakeStore.writeSidecars(info: info, folder: folder)
+        } catch {
+            errorMessage = "Saved the recording, but couldn't write the editor files: \(error.localizedDescription)"
+        }
+
+        if makePreview {
+            phase = .finishing("Making preview.mp4…")
+            var audio: [URL] = []
+            if let m = info.micFile { audio.append(folder.appendingPathComponent(m)) }
+            if let a = info.systemAudioFile { audio.append(folder.appendingPathComponent(a)) }
+            do {
+                try await PreviewExporter.export(
+                    screen: folder.appendingPathComponent(info.screenFile),
+                    camera: info.cameraFile.map { folder.appendingPathComponent($0) },
+                    audio: audio, to: folder.appendingPathComponent("preview.mp4"), fps: info.fps)
+                info.previewFile = "preview.mp4"
+                try? TakeStore.save(info, in: folder)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+
+        if !problems.isEmpty {
+            errorMessage = "Some tracks had trouble: " + problems.joined(separator: "; ")
+        }
+        status = "Saved \(takeTitle) (\(Timecode.short(duration)), \(markers.count) marker\(markers.count == 1 ? "" : "s"))"
+        phase = .idle
+        reloadTakes()
+        refreshStillPreview()
+        NSSound(named: "Glass")?.play()
+    }
+
+    private func screenStreamStopped(_ error: Error) {
+        guard phase == .recording else { return }
+        errorMessage = "Screen capture stopped: \(error.localizedDescription). Saving what was recorded."
+        Task { await stopRecording() }
+    }
+
+    // MARK: Markers
+
+    func addMarker(_ kind: Marker.Kind) {
+        guard phase == .recording, let start = recordingStartedAt else { return }
+        let t = Date().timeIntervalSince(start)
+        markers.append(Marker(kind: kind, time: t))
+        Overlay.shared.toast("\(kind.emoji) \(kind.label) · \(Timecode.short(t))", on: activeDisplayID)
+    }
+
+    private func handleHotKey(_ action: HotKeys.Action) {
+        switch action {
+        case .toggleRecording: toggleRecording()
+        case .goodBit: addMarker(.good)
+        case .cutThis: addMarker(.cut)
+        case .marker: addMarker(.note)
+        }
+    }
+
+    // MARK: Takes
+
+    func reloadTakes() {
+        takes = TakeStore.list(in: saveFolder)
+    }
+
+    func folder(for take: TakeInfo) -> URL {
+        saveFolder.appendingPathComponent(take.folderName, isDirectory: true)
+    }
+
+    func showInFinder(_ take: TakeInfo) {
+        NSWorkspace.shared.activateFileViewerSelecting([folder(for: take)])
+    }
+
+    /// Rewrites the FCPXML (in case the folder was moved) and opens it in the default editor.
+    func openInEditor(_ take: TakeInfo) {
+        let dir = folder(for: take)
+        do {
+            try TakeStore.writeSidecars(info: take, folder: dir)
+            NSWorkspace.shared.open(dir.appendingPathComponent(take.fcpxmlFile))
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func playPreview(_ take: TakeInfo) {
+        let dir = folder(for: take)
+        let file = take.previewFile ?? take.screenFile
+        NSWorkspace.shared.open(dir.appendingPathComponent(file))
+    }
+
+    func chooseSaveFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save takes here"
+        panel.directoryURL = saveFolder
+        if panel.runModal() == .OK, let url = panel.url { saveFolder = url }
+    }
+}

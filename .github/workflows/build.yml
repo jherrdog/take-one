@@ -1,0 +1,44 @@
+name: Build Take One
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: xcrun swiftc --version && sw_vers
+
+      - name: FCPXML self-test
+        run: ./scripts/selftest.sh
+
+      - name: Build app (Apple Silicon + Intel)
+        run: UNIVERSAL=1 ./build.sh
+
+      - name: Zip
+        run: cd build && ditto -c -k --keepParent "Take One.app" TakeOne.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TakeOne
+          path: build/TakeOne.zip
+
+      - name: Publish "latest" release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest build/TakeOne.zip \
+            --title "Take One (latest build)" \
+            --notes "Built automatically from ${GITHUB_SHA::7}. Download TakeOne.zip, unzip, and follow the README's first-launch steps." \
+            --target "$GITHUB_SHA"
