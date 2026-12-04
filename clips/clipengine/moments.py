@@ -1,0 +1,221 @@
+"""Choose the strongest stand-alone moments for vertical clips, and short
+soundbites for the cold-open hook.
+
+Three ways to pick, best first:
+  1. A moments.json written by Claude in the project thread (no key needed).
+  2. Claude through the API, when this Mac has Claude API access.
+  3. A built-in scorer that needs nothing (good, not great).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+
+from .media import fmt_tc, parse_tc
+
+MIN_LEN, MAX_LEN = 20.0, 60.0
+WEAK_START = {"and", "so", "but", "um", "uh", "because", "or", "which", "that", "then", "like", "yeah", "okay", "right"}
+STRONG = re.compile(
+    r"\b(never|always|nobody|everyone|secret|truth|mistake|wrong|why|how|what if|imagine|here's|the thing|"
+    r"god|jesus|church|pastor|prayer|bible|scripture|ai|claude|app|built|build|code|scared|afraid|honest|"
+    r"love|hate|changed|best|worst|first|last|crazy|wild|free|\d+)\b", re.I)
+
+
+# ---------- shared helpers ----------
+
+def snap(words: list[dict], start: float, end: float) -> tuple[float, float]:
+    """Move a cut onto word edges so no word is clipped."""
+    inside = [w for w in words if w["e"] > start + 0.05 and w["s"] < end - 0.05]
+    if not inside:
+        return start, end
+    s = inside[0]["s"]
+    e = inside[-1]["e"]
+    prev = [w for w in words if w["e"] <= s]
+    nxt = [w for w in words if w["s"] >= e]
+    lead = min(0.25, (s - prev[-1]["e"]) / 2) if prev else 0.25
+    tail = min(0.45, (nxt[0]["s"] - e) / 2) if nxt else 0.45
+    return max(0.0, s - lead), e + tail
+
+
+def text_between(words: list[dict], s: float, e: float) -> str:
+    return " ".join(w["w"] for w in words if w["s"] >= s - 0.01 and w["e"] <= e + 0.01)
+
+
+def normalize(moments: dict, transcript: dict) -> dict:
+    """Accept times as seconds, "mm:ss", or sentence ids; snap to words."""
+    words, sents = transcript["words"], transcript["sentences"]
+    by_id = {s["id"]: s for s in sents}
+
+    def resolve(item, key_t, key_s, edge):
+        if item.get(key_s) is not None:
+            sid = int(str(item[key_s]).lstrip("Ss"))
+            return by_id[sid][edge]
+        return parse_tc(item[key_t])
+
+    clips = []
+    for c in moments.get("clips", []):
+        s = resolve(c, "start", "start_sentence", "s")
+        e = resolve(c, "end", "end_sentence", "e")
+        s, e = snap(words, s, e)
+        clips.append({**c, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)})
+    bites = []
+    for b in moments.get("soundbites", []):
+        s = resolve(b, "start", "start_sentence", "s")
+        e = resolve(b, "end", "end_sentence", "e")
+        s, e = snap(words, s, e)
+        bites.append({**b, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)})
+    return {"picked_by": moments.get("picked_by", "file"), "clips": clips, "soundbites": bites}
+
+
+# ---------- 2. Claude via the API ----------
+
+PROMPT = """You are the clip producer for "The Pastor Who Builds Apps", a podcast where a pastor builds real apps with AI and talks about what it means for faith and people. Tone: "let's talk about cool stuff", never preachy.
+
+Below is the episode transcript, one sentence per line: id, [start-end], text.{markers}
+
+Pick the {n} best moments for vertical Shorts/Reels/TikTok:
+- each {min_len:.0f} to {max_len:.0f} seconds, made of whole sentences (start_sentence to end_sentence, inclusive)
+- makes sense to someone who never saw the episode: no "like I said", no dangling "this" or "he" without context
+- the first sentence must hook in under 3 seconds (a bold claim, a question, a surprising result, a story already moving)
+- ends on a payoff or a line that lands, not mid-thought
+- mix the build half ("look what it can do") and the reflection half ("look what it can do to us")
+- no two clips overlap
+
+For each clip write a title (max 7 words, punchy, for the on-screen hook and the post title), a caption (1-2 sentences in the host's own voice, plain language, no clickbait), and 3-5 hashtags.
+
+Also pick {nb} soundbites for a cold open in the "Diary of a CEO" style: single sentences or two, 4 to 12 seconds each, the most quotable, tense or surprising lines in the episode. Order them so they build.
+
+TRANSCRIPT:
+{transcript}"""
+
+
+def claude_pick(transcript: dict, n: int, markers: list[dict], log=print) -> dict | None:
+    try:
+        import anthropic
+        from pydantic import BaseModel
+    except ImportError:
+        return None
+
+    class Clip(BaseModel):
+        start_sentence: int
+        end_sentence: int
+        title: str
+        caption: str
+        hashtags: list[str]
+        why: str
+
+    class Bite(BaseModel):
+        start_sentence: int
+        end_sentence: int
+        why: str
+
+    class Picks(BaseModel):
+        clips: list[Clip]
+        soundbites: list[Bite]
+
+    lines = "\n".join(f"{s['id']} [{fmt_tc(s['s'])}-{fmt_tc(s['e'])}] {s['text']}" for s in transcript["sentences"])
+    mk = ""
+    if markers:
+        mk = "\n\nThe host pressed a 'Good bit' button while recording at: " + ", ".join(
+            fmt_tc(m["t"]) for m in markers if m["kind"] == "good") + ". Strongly prefer moments around those times."
+    prompt = PROMPT.format(n=n, nb=5, min_len=MIN_LEN, max_len=MAX_LEN, transcript=lines, markers=mk)
+    try:
+        client = anthropic.Anthropic()
+        log("  asking Claude to pick the moments")
+        resp = client.beta.messages.parse(
+            model="claude-opus-5-5",
+            max_tokens=16000,
+            output_config={"effort": "high"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            messages=[{"role": "user", "content": prompt}],
+            output_format=Picks,
+        )
+        if resp.stop_reason == "refusal" or resp.parsed_output is None:
+            log("  Claude declined; using the built-in picker")
+            return None
+        picks = resp.parsed_output.model_dump()
+        picks["picked_by"] = "claude-api"
+        return picks
+    except Exception as exc:  # no credentials, offline, etc.
+        log(f"  Claude API not available ({type(exc).__name__}); using the built-in picker")
+        return None
+
+
+# ---------- 3. built-in scorer ----------
+
+def heuristic_pick(transcript: dict, n: int, markers: list[dict]) -> dict:
+    words, sents = transcript["words"], transcript["sentences"]
+    good = [m["t"] for m in markers if m["kind"] == "good"]
+    cands = []
+    for i, a in enumerate(sents):
+        first = a["text"].split()[0].lower().strip(",.") if a["text"].split() else ""
+        if first in WEAK_START:
+            continue
+        for j in range(i, len(sents)):
+            b = sents[j]
+            dur = b["e"] - a["s"]
+            if dur > MAX_LEN:
+                break
+            if dur < MIN_LEN or not re.search(r"[.?!]$", b["text"]):
+                continue
+            seg = sents[i:j + 1]
+            text = " ".join(s["text"] for s in seg)
+            ws = words[a["w0"]:b["w1"] + 1]
+            nwords = len(ws)
+            fillers = sum(1 for w in ws if w["w"].lower().strip(",.") in {"um", "uh", "like"})
+            score = 0.0
+            score += 2.0 * len(STRONG.findall(a["text"]))          # hook in the opener
+            score += 0.4 * len(STRONG.findall(text))
+            score += 3.0 if "?" in a["text"] else 0.0
+            score += 1.5 if len(a["text"].split()) <= 12 else 0.0   # short, punchy opener
+            score += 2.0 * min(1.0, nwords / dur / 2.8)               # energy: words per second
+            score -= 4.0 * fillers / max(1, nwords) * 10
+            score -= 0.03 * abs(dur - 38)                              # sweet spot ~40 s
+            score += sum(6.0 for g in good if a["s"] - 20 <= g <= b["e"] + 5)
+            score += 0.5 * sum(w["p"] for w in ws) / max(1, nwords)
+            cands.append((score, a["s"], b["e"], i, j))
+    cands.sort(reverse=True)
+    chosen = []
+    for c in cands:
+        if all(c[2] <= o[1] - 1 or c[1] >= o[2] + 1 for o in chosen):
+            chosen.append(c)
+        if len(chosen) == n:
+            break
+    chosen.sort(key=lambda c: c[1])
+    clips = []
+    for score, s, e, i, j in chosen:
+        opener = sents[i]["text"]
+        title = " ".join(opener.split()[:7]).rstrip(",.")
+        clips.append({"start_sentence": i, "end_sentence": j, "title": title,
+                      "caption": opener, "hashtags": ["#faith", "#AI", "#pastor", "#buildinpublic"],
+                      "why": f"built-in score {score:.1f}"})
+    # soundbites: short, strong single sentences
+    bites = []
+    for s in sents:
+        d = s["e"] - s["s"]
+        if 3.5 <= d <= 12 and s["text"].split() and s["text"].split()[0].lower().strip(",.") not in WEAK_START:
+            sc = 2.0 * len(STRONG.findall(s["text"])) + (2 if "?" in s["text"] else 0) + (1 if d < 8 else 0)
+            sc += sum(4 for g in good if s["s"] - 10 <= g <= s["e"] + 5)
+            bites.append((sc, s["id"]))
+    bites.sort(reverse=True)
+    picked = sorted(b[1] for b in bites[:5])
+    return {"picked_by": "built-in", "clips": clips,
+            "soundbites": [{"start_sentence": b, "end_sentence": b, "why": "built-in"} for b in picked]}
+
+
+def pick(transcript: dict, n: int, markers: list[dict], moments_file: Path | None, picker: str, log=print) -> dict:
+    if moments_file:
+        log(f"  using the moments in {moments_file.name}")
+        raw = json.loads(Path(moments_file).read_text())
+    else:
+        raw = None
+        if picker in ("auto", "claude") and (os.environ.get("ANTHROPIC_API_KEY") or picker == "claude"
+                                             or Path.home().joinpath(".config/anthropic").exists()):
+            raw = claude_pick(transcript, n, markers, log)
+        if raw is None:
+            log("  picking moments with the built-in scorer")
+            raw = heuristic_pick(transcript, n, markers)
+    return normalize(raw, transcript)
