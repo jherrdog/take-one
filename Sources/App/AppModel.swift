@@ -407,6 +407,51 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: Clips
+
+    /// The clip engine ships inside the app (Contents/Resources/clip-engine).
+    var clipEngineFolder: URL? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("clip-engine", isDirectory: true),
+              FileManager.default.fileExists(atPath: url.appendingPathComponent("make-clips.sh").path) else { return nil }
+        return url
+    }
+
+    func clipsFolder(for take: TakeInfo) -> URL {
+        folder(for: take).appendingPathComponent("Clips", isDirectory: true)
+    }
+
+    func hasClips(_ take: TakeInfo) -> Bool {
+        FileManager.default.fileExists(atPath: clipsFolder(for: take).appendingPathComponent("clips.json").path)
+    }
+
+    /// Cuts vertical clips, the cold-open hook and the edit timeline for a take.
+    /// Runs in a Terminal window so progress is visible; the Clips folder opens when it's done.
+    func makeClips(_ take: TakeInfo) {
+        guard let engine = clipEngineFolder else {
+            errorMessage = "This copy of Take One was built without the clip engine. Download the latest build."
+            return
+        }
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let script = """
+        #!/bin/bash
+        clear
+        exec /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path))
+
+        """
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Make clips \(UUID().uuidString.prefix(6)).command")
+        do {
+            try script.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            NSWorkspace.shared.open(url)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func openClips(_ take: TakeInfo) {
+        NSWorkspace.shared.open(clipsFolder(for: take))
+    }
+
     func playPreview(_ take: TakeInfo) {
         let dir = folder(for: take)
         let file = take.previewFile ?? take.screenFile

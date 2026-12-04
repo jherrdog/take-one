@@ -2,6 +2,7 @@
 # End-to-end test on a real talking-head recording (CC-licensed, from Wikimedia Commons).
 # Simulates a second phone: the same footage, mirrored, tighter, started 2.4 s earlier, with its own room noise.
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-/tmp/clipengine-real}"
 mkdir -p "$OUT/src"
 cd "$OUT/src"
@@ -15,7 +16,7 @@ ffmpeg -y -v error -ss 8 -i orig.webm -t 300 -c:v libx264 -preset veryfast -crf 
 ffmpeg -y -v error -ss 5.6 -i orig.webm -t 303 \
   -vf "hflip,crop=iw*0.8:ih*0.8:iw*0.12:ih*0.06,scale=1920:1080,eq=saturation=0.85" \
   -af "volume=0.5,highpass=f=150" -c:v libx264 -preset veryfast -crf 20 -c:a aac -ar 48000 side.mp4
-cd "$(dirname "$0")/.."
+cd "$HERE"
 python3 -m clipengine "$OUT/src/main.mp4" --angle2 "$OUT/src/side.mp4" --out "$OUT/Clips" \
   --count 3 --picker "${PICKER:-builtin}" --model "${WHISPER:-small.en}" --title "Clip engine test"
 cd "$OUT/Clips"

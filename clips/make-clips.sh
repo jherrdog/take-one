@@ -1,0 +1,66 @@
+#!/bin/bash
+# Make clips from a recording, on this Mac.
+#
+#   make-clips.sh <take folder | folder of camera files | video> [more clipengine options]
+#
+# The first run sets things up (a few minutes, once): ffmpeg through Homebrew,
+# and a private Python with the speech model. After that it just runs.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SUPPORT="$HOME/Library/Application Support/Take One"
+ENV="$SUPPORT/clip-engine-env"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+
+say_step() { printf "\n\033[1;31m▸\033[0m \033[1m%s\033[0m\n" "$1"; }
+
+if [[ $# -lt 1 ]]; then
+  echo "Drag a take folder (or a video) onto this window and press Return:"
+  read -r INPUT
+  INPUT="${INPUT%\'}"; INPUT="${INPUT#\'}"; INPUT="${INPUT//\\ / }"
+  set -- "$INPUT"
+fi
+
+printf "\033[1mThe Pastor Who Builds Apps · clip engine\033[0m\n"
+
+if ! command -v ffmpeg >/dev/null; then
+  say_step "Installing ffmpeg (once)"
+  if ! command -v brew >/dev/null; then
+    echo "Homebrew isn't installed yet. Installing it now; it will ask for your Mac password."
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
+  fi
+  brew install ffmpeg
+fi
+
+if ! command -v uv >/dev/null; then
+  say_step "Installing uv, a small Python manager (once)"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+
+STAMP="$ENV/.requirements"
+if [[ ! -x "$ENV/bin/python" ]] || ! cmp -s "$HERE/requirements.txt" "$STAMP"; then
+  say_step "Setting up the clip engine (once)"
+  mkdir -p "$SUPPORT"
+  uv venv --python 3.12 "$ENV" >/dev/null
+  VIRTUAL_ENV="$ENV" uv pip install -q -r "$HERE/requirements.txt"
+  cp "$HERE/requirements.txt" "$STAMP"
+fi
+
+INPUT="$1"; shift
+if [[ -d "$INPUT" ]]; then OUT="$INPUT/Clips"; else OUT="$(dirname "$INPUT")/Clips"; fi
+
+say_step "Making clips"
+cd "$HERE"
+set +e
+"$ENV/bin/python" -m clipengine "$INPUT" --model "${CLIPENGINE_MODEL:-large-v3-turbo}" "$@"
+status=$?
+set -e
+
+if [[ $status -eq 0 ]]; then
+  open "$OUT"
+  [[ -f "$OUT/POST THESE.md" ]] && open -e "$OUT/POST THESE.md"
+  printf "\n\033[1;32m✓ Done.\033[0m Your clips are open in Finder. You can close this window.\n"
+else
+  printf "\n\033[1;31mSomething went wrong (above).\033[0m Copy this window's text into the project and Claude will fix it.\n"
+  read -r -p "Press Return to close."
+fi
