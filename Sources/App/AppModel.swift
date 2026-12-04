@@ -279,9 +279,10 @@ final class AppModel: ObservableObject {
             return
         }
 
+        // Route buffers first (the camera keeps its newest pre-start frame for frame 0), then start.
+        setCurrentSession(newSession)
         let t0 = HostClock.now
         newSession.begin(screen: screen, at: t0)
-        setCurrentSession(newSession)
         recordingStartedAt = Date()
         phase = .recording
         status = "Recording"

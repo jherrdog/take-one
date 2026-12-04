@@ -52,7 +52,7 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             try? await s.stopCapture()
         }
         stream = nil
-        lock.lock(); latest = nil; lock.unlock()
+        lock.withLock { latest = nil }
     }
 
     /// The most recent complete frame (or nil before the first one arrives).
@@ -101,13 +101,16 @@ final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 /// Helpers for listing what can be recorded.
 enum ScreenSources {
     static func content() async throws -> SCShareableContent {
-        try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        // All windows (not just on-screen ones) so Take One itself is always found and excluded,
+        // even when its main window is closed and you start from the menu bar.
+        try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
     }
 
     static func recordableWindows(_ content: SCShareableContent) -> [SCWindow] {
         let me = Bundle.main.bundleIdentifier
         return content.windows.filter { w in
             w.windowLayer == 0
+                && w.isOnScreen
                 && w.frame.width > 120 && w.frame.height > 80
                 && w.owningApplication?.bundleIdentifier != me
                 && !(w.owningApplication?.applicationName ?? "").isEmpty

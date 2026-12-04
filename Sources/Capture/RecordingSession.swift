@@ -166,6 +166,9 @@ final class RecordingSession {
         if let w = cameraWriter { check("Camera", w.status, w.error) }
         if let w = micWriter { check("Mic", w.status, w.error) }
         if let w = systemWriter { check("System audio", w.status, w.error) }
+        if screenWriter.framesDropped > 0 {
+            out.append("Screen: \(screenWriter.framesDropped) frames skipped (the Mac was busy; try 30 fps or HEVC)")
+        }
         return out
     }
 }
