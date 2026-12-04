@@ -7,7 +7,7 @@ import re
 import time
 from pathlib import Path
 
-from .media import fmt_tc
+from .media import fmt_tc, read_wav
 
 FILLERS = {"um", "uh", "erm", "uhm", "hmm", "mm", "ah"}
 
@@ -20,8 +20,10 @@ def transcribe(audio_wav: Path, out_json: Path, model: str = "small.en", log=pri
     log(f"  loading speech model ({Path(name).name})")
     m = WhisperModel(name, device="auto", compute_type="int8")
     t0 = time.time()
+    audio, sr = read_wav(audio_wav)  # 16 kHz mono; skips PyAV, whose API keeps changing
+    assert sr == 16000, sr
     segments, info = m.transcribe(
-        str(audio_wav), language="en", word_timestamps=True, vad_filter=True,
+        audio, language="en", word_timestamps=True, vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 400}, beam_size=5,
         initial_prompt="The Pastor Who Builds Apps. A podcast about faith, AI, Claude, apps and church.",
     )
