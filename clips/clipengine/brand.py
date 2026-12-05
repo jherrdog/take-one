@@ -3,7 +3,7 @@ from pathlib import Path
 
 CREAM = "#F5F0E6"
 BLACK = "#1a1a1a"
-RED = "#D72638"
+RED = "#FF4F00"  # International Orange, matches the site and YouTube
 FONTS_DIR = Path(__file__).resolve().parent.parent / "fonts"
 
 

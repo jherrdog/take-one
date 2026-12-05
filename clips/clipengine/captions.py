@@ -124,7 +124,7 @@ Style: Bar,Oswald,{int(46 * s)},{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,{_ts(0)},{_ts(length)},Small,,0,0,0,,{{\\pos({w // 2},{int(h * 0.25)})\\fad(150,0)}}THE PASTOR WHO
 Dialogue: 0,{_ts(0)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.5)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}BUILDS {{\\c{red}&}}APPS
-Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.77)})\\fad(200,0)}}LOOK WHAT IT CAN DO  |  LOOK WHAT IT CAN DO TO US
+Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.77)})\\fad(200,0)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US
 """
 
 
