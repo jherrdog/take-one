@@ -27,7 +27,7 @@ STRONG = re.compile(
 
 def snap(words: list[dict], start: float, end: float) -> tuple[float, float]:
     """Move a cut onto word edges so no word is clipped."""
-    inside = [w for w in words if w["e"] > start + 0.05 and w["s"] < end - 0.05]
+    inside = [w for w in words if start - 0.01 <= (w["s"] + w["e"]) / 2 <= end + 0.01]
     if not inside:
         return start, end
     s = inside[0]["s"]
