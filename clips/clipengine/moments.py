@@ -80,7 +80,7 @@ Pick the {n} best moments for vertical Shorts/Reels/TikTok:
 - makes sense to someone who never saw the episode: no "like I said", no dangling "this" or "he" without context
 - the first sentence must hook in under 3 seconds (a bold claim, a question, a surprising result, a story already moving)
 - ends on a payoff or a line that lands, not mid-thought
-- mix the build half ("look what it can do") and the reflection half ("look what it can do to us")
+- mix the build half ("look at what AI can do") and the reflection half ("look at what AI can do to us")
 - no two clips overlap
 
 For each clip write a title (max 7 words, punchy, for the on-screen hook and the post title), a caption (1-2 sentences in the host's own voice, plain language, no clickbait), and 3-5 hashtags.
