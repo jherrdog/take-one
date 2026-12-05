@@ -1,0 +1,46 @@
+name: Clip engine
+
+on:
+  push:
+    paths: ["clips/**", ".github/workflows/clips.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libxml2-utils
+          pip install -q -r clips/requirements.txt
+
+      - name: Quick self-test (sync, captions, timeline)
+        run: python3 clips/tests/selftest.py
+
+      - name: Speech model (also published for cloud runs)
+        run: |
+          python3 - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download("Systran/faster-whisper-small.en", local_dir="models/small.en")
+          PY
+          tar -czf whisper-small.en.tar.gz -C models small.en
+          echo "CLIPENGINE_WHISPER_DIR=$PWD/models/small.en" >> $GITHUB_ENV
+
+      - name: End-to-end test on real footage
+        run: ./clips/tests/real_footage.sh "$RUNNER_TEMP/real"
+
+      - name: Publish results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/real/Clips"
+          shopt -s nullglob; files=(*.mp4 *.png *.fcpxml *.md *.json *.txt)
+          gh release delete clip-engine-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create clip-engine-test "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
+            --prerelease --title "Clip engine: latest test run" --target "$GITHUB_SHA" \
+            --notes "Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
