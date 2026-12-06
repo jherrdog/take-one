@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import captions
+from . import broll, captions
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
@@ -368,7 +368,8 @@ def srt(words_edit: list[dict], path: Path, offset: float) -> None:
 
 def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig_w: int, orig_h: int,
            shots: list[dict], hook: Path, title: Path, outro: Path, hook_len: float, title_len: float,
-           outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str) -> None:
+           outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str,
+           inserts: list[dict] | None = None) -> None:
     from urllib.parse import quote
     from xml.sax.saxutils import quoteattr
 
@@ -393,6 +394,11 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
         res.append(f'<asset id="{aid}" name={quoteattr(p.stem)} start="0s" duration="{f30(ln)}" hasVideo="1" format="r1" videoSources="1" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">'
                    f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + p.name))}/></asset>')
+    inserts = inserts or []
+    for k, ins in enumerate(inserts):
+        res.append(f'<asset id="s{k + 1}" name={quoteattr(ins["file"].stem)} start="0s" duration="{f30(ins["e"] - ins["s"])}" '
+                   f'hasVideo="1" format="r1" videoSources="1">'
+                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/screen/" + ins["file"].name))}/></asset>')
     spine, pos = [], 0.0
     spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
     pos += hook_len
@@ -411,8 +417,14 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
         while ch and ch[0][0] < (pos - main0) + d - 0.01:
             ct, cn = ch.pop(0)
             marks += f'<chapter-marker start="{src_t(sh["s"] + max(0, ct - (pos - main0)))}" duration="{fd}" value={quoteattr(cn)}/>'
+        edit0 = pos - main0
+        conn = ""
+        for k, ins in enumerate(inserts):   # screen cut-ins ride on the lane above, starting inside this shot
+            if edit0 - 1e-4 <= ins["s"] < edit0 + d - 1e-4:
+                conn += (f'<asset-clip ref="s{k + 1}" lane="1" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
+                         f'name={quoteattr("Screen: " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
-        spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{marks}{adj}</asset-clip>')
+        spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
     spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
     pos += outro_len
@@ -458,6 +470,12 @@ def main(argv=None) -> int:
     ap.add_argument("--closing-bed", type=int, default=1,
                     help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
     ap.add_argument("--mac-dir", help="folder on the Mac where these files will live (for the timeline)")
+    ap.add_argument("--screen", action="append", default=[],
+                    help="screen recording, Take One take folder or folder of them to cut to (default: the "
+                         "episode's Screen folder, or episode.json's screen.sources)")
+    ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
+    ap.add_argument("--model", default=__import__("os").environ.get("CLIPENGINE_MODEL", "small.en"),
+                    help="speech model for the screen recordings' narration")
     args = ap.parse_args(argv)
 
     clips = Path(args.clips)
@@ -502,6 +520,17 @@ def main(argv=None) -> int:
         sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
         sh["src_w"], sh["src_h"] = src.width, src.height
 
+    # screen recordings: cut to the build whenever he talks about it
+    inserts = []
+    if not args.no_screen:
+        idxs, names = broll.load_sources(args.screen, Path(args.video), clips, plan, args.model)
+        if idxs:
+            inserts = broll.plan_inserts(plan, idxs, names, sents, words, set(plan.get("drop_sentences", [])),
+                                         to_edit, clips)
+            sdir = clips / "screen"
+            sdir.mkdir(exist_ok=True)
+            broll.render_all(inserts, idxs, sdir, work)
+
     # video, shot by shot
     vparts = []
     for i, sh in enumerate(shots):
@@ -543,9 +572,15 @@ def main(argv=None) -> int:
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
-      run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav),
+      ins_in, chain, last = [], "", "0:v"
+      for k, ins in enumerate(inserts):
+          ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
+          chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
+                    f"{ins['e'] - 0.001:.4f})'[o{k}];")
+          last = f"o{k}"
+      run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
          "-filter_complex",
-         f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
+         chain + f"[{last}]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
          "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
@@ -612,7 +647,9 @@ def main(argv=None) -> int:
     (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
     meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
-            "offset": offset}
+            "offset": offset,
+            "screen_cut_ins": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
+                                "label": i["label"], "sentence": i["sentence"], **i["render"]} for i in inserts]}
     (clips / "episode.json").write_text(json.dumps(meta, indent=1))
     if args.original:
         num, den = (int(x) for x in args.original_fps.split("/"))
@@ -622,7 +659,7 @@ def main(argv=None) -> int:
             (clips / f"episode-{p.name}").write_bytes(p.read_bytes())
         fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", args.original, num, den, ow, oh, shots,
                hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
-               chapters_edit, plan["title"], args.mac_dir or str(clips))
+               chapters_edit, plan["title"], args.mac_dir or str(clips), inserts)
     print(json.dumps(meta, indent=1))
     return 0
 

@@ -32,6 +32,11 @@ if ! command -v ffmpeg >/dev/null; then
   brew install ffmpeg
 fi
 
+if ! command -v tesseract >/dev/null && command -v brew >/dev/null; then
+  say_step "Installing tesseract, for reading screen recordings (once)"
+  brew install tesseract || echo "  (skipped: screen recordings will be matched by what you say in them)"
+fi
+
 if ! command -v uv >/dev/null; then
   say_step "Installing uv, a small Python manager (once)"
   curl -LsSf https://astral.sh/uv/install.sh | sh
