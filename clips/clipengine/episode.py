@@ -140,7 +140,7 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
     return shots
 
 
-ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42}
+ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
 def face_center(samples, t0, t1, src_w, src_h):
@@ -391,12 +391,15 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
            f'<asset id="a1" name="Camera" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
            f'<media-rep kind="original-media" src={quoteattr(url(original))}/></asset>']
     for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
+        if ln <= 0:
+            continue
         res.append(f'<asset id="{aid}" name={quoteattr(p.stem)} start="0s" duration="{f30(ln)}" hasVideo="1" format="r1" videoSources="1" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">'
                    f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + p.name))}/></asset>')
     spine, pos = [], 0.0
     spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
     pos += hook_len
-    spine.append(f'<asset-clip ref="a3" offset="{f30(pos)}" name="Title" start="0s" duration="{f30(title_len)}" format="r1"/>')
+    if title_len > 0:
+        spine.append(f'<asset-clip ref="a3" offset="{f30(pos)}" name="Title" start="0s" duration="{f30(title_len)}" format="r1"/>')
     pos += title_len
     main0 = pos
     ch = list(chapters_edit)
@@ -553,6 +556,8 @@ def main(argv=None) -> int:
 
     hook = clips / "hook-cold-open.mp4"
     hook_len = probe(hook).duration
+    co_meta = clips / "coldopen.json"
+    hook_has_title = co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False)
     title_len, outro_len = 3.4, 12.0
     from . import coldopen as co
     # title card: a soft chord that carries on from the cold open's sting
@@ -564,7 +569,10 @@ def main(argv=None) -> int:
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"
     joined = work / "episode_video.mp4"
-    concat([hook, title_card, main_final, outro], joined, copy=False)
+    if hook_has_title:                     # the cold open already lands on the title: no second card
+        title_len = 0.0
+    seq = [hook, main_final, outro] if hook_has_title else [hook, title_card, main_final, outro]
+    concat(seq, joined, copy=False)
 
     # sound: the parts' own audio, plus a score under the closing words that swells into the outro
     def pcm(p: Path) -> np.ndarray:
@@ -573,7 +581,8 @@ def main(argv=None) -> int:
         x = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, 2) / 32768
         n = int(round(probe(p).duration * SR))
         return np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
-    parts_a = [pcm(hook), pcm(title_card), pcm(main_final), pcm(outro)]
+    parts_a = [pcm(hook), pcm(title_card) if not hook_has_title else np.zeros((0, 2), np.float32),
+               pcm(main_final), pcm(outro)]
     audio_all = np.concatenate(parts_a)
     main_at = len(parts_a[0]) + len(parts_a[1])
     main_end = main_at + len(parts_a[2])

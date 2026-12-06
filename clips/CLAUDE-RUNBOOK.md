@@ -33,10 +33,16 @@ Copy the mp4s, `POST THESE.md` and the fcpxml to `/mnt/project-files/podcast/cli
 
 ## C. "Make it a full episode"
 After A or B (transcript.json and clips exist in the Clips folder):
-1. Write `coldopen.json` (see `clipengine/coldopen.py`): 10-14 of his real lines in story order.
-   Shape: the most arresting line first (section `S`, no music), a context line (who he is),
-   story teasers (`A`, some cut mid-thought), the emotional run (`B`), the hardest line in
-   silence (`S`), the rise (`C`, quick lines), the last line over the peak (`D`).
+1. Write `coldopen.json` (see `clipengine/coldopen.py`; worked example:
+   `examples-coldopen-wedding-funeral.json`): 12-16 of his real lines, about 55-60 s, NOT in
+   story order. The shape: HOOK (the surprising flip, `xtight`, `kw` big text, section `A`) ->
+   WHO and why we care, at their best, a laugh if there is one (`L`, `grade: warm`) -> THE TURN,
+   music cut dead on the bad news (`S` + `hardcut`, `grade: mono` from here) -> THE LOW (`B`,
+   then `S` for the hardest line, add `tail` so it breathes) -> THE RISE, colour back (`C`)
+   -> CLIFFHANGER, the line that asks the episode's question, ideally the title (`D`).
+   Never include the answer or the ending: the cold open asks, the episode answers.
+   Set `title_lines` so it lands on the episode title (episode.py then skips its own card).
+   Pauses over 0.6 s inside a line are cut out automatically.
 2. `python3 -m clipengine.coldopen <video> --clips <Clips> --plan coldopen.json` (needs
    `fluidsynth` and the FluidR3 GM soundfont: `apt-get install fluidsynth fluid-soundfont-gm`,
    `brew install fluidsynth` on a Mac, plus `pip install mido`). Writes hook-cold-open.mp4.

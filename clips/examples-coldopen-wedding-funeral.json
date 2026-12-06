@@ -1,0 +1,145 @@
+{
+ "title_lines": [
+  "A wedding and a funeral",
+  "on the same day"
+ ],
+ "bites": [
+  {
+   "s": 172,
+   "from": "and I got to officiate",
+   "frame": "xtight",
+   "push": true,
+   "section": "A",
+   "boom": false,
+   "kw": {
+    "wedding": "HIS WEDDING."
+   }
+  },
+  {
+   "s": 173,
+   "frame": "tight",
+   "push": true,
+   "section": "A",
+   "kw": {
+    "funeral": "HIS FUNERAL."
+   },
+   "lead": 0.08
+  },
+  {
+   "s": 19,
+   "frame": "medium",
+   "grade": "warm",
+   "section": "L"
+  },
+  {
+   "s": 52,
+   "frame": "wide",
+   "grade": "warm",
+   "section": "L",
+   "kw": {
+    "player": "NOT OUR BEST PLAYER",
+    "person": "OUR MOST IMPORTANT PERSON"
+   }
+  },
+  {
+   "s": 42,
+   "e": 43,
+   "frame": "tight",
+   "grade": "warm",
+   "section": "L"
+  },
+  {
+   "s": 74,
+   "frame": "medium",
+   "push": true,
+   "grade": "warm",
+   "section": "L"
+  },
+  {
+   "s": 31,
+   "frame": "tight",
+   "grade": "mono",
+   "push": true,
+   "section": "S",
+   "hardcut": true,
+   "kw": {
+    "mass": "A MASS ON YOUR LUNGS",
+    "cancer": "CANCER HOSPITAL"
+   }
+  },
+  {
+   "s": 95,
+   "from": "he got diagnosed",
+   "frame": "medium",
+   "grade": "mono",
+   "section": "B",
+   "kw": {
+    "third": "FOR THE THIRD TIME"
+   }
+  },
+  {
+   "s": 109,
+   "from": "Jeremy",
+   "frame": "xtight",
+   "grade": "mono",
+   "push": true,
+   "section": "B",
+   "lead": 0.25
+  },
+  {
+   "s": 177,
+   "frame": "tight",
+   "grade": "mono",
+   "section": "S",
+   "boom": false,
+   "kw": {
+    "sucks": "THAT STORY SUCKS."
+   },
+   "tail": 0.9
+  },
+  {
+   "s": 180,
+   "frame": "xtight",
+   "grade": "mono",
+   "push": true,
+   "section": "S",
+   "boom": false
+  },
+  {
+   "s": 195,
+   "e": 196,
+   "frame": "wide",
+   "section": "C"
+  },
+  {
+   "s": 200,
+   "e": 203,
+   "frame": "medium",
+   "section": "C"
+  },
+  {
+   "s": 204,
+   "e": 207,
+   "frame": "tight",
+   "push": true,
+   "section": "C",
+   "kw": {
+    "second": "SECOND CANCER.",
+    "fire": "MORE FIRE."
+   }
+  },
+  {
+   "s": 225,
+   "from": "it'll feel like",
+   "frame": "xtight",
+   "push": true,
+   "section": "D",
+   "boom": false,
+   "kw": {
+    "wedding": "A WEDDING",
+    "funeral": "AND A FUNERAL",
+    "day": "ON THE SAME DAY."
+   }
+  }
+ ]
+}
