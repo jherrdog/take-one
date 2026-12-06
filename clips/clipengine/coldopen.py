@@ -1,21 +1,29 @@
 """A cinematic cold open in the style of the big interview shows, with an original score.
 
-The shape (studied from Diary of a CEO's openings):
-  1. open cold on the most arresting line, no music for a beat
-  2. who is talking and why it matters (context line)
-  3. a story arc in teasers: short lines, some cut mid-thought; a cut every 2.5-4 s
-  4. a low "boom" on most cuts to mask the edit and set the rhythm
-  5. the hardest line lands in silence: the music drops out
-  6. the rise: music builds under a run of quick lines
-  7. the last line over the peak, then cut to black, a breath of silence, then the show's title
+The shape (studied from Diary of a CEO's trailers and YouTube retention research):
+  1. HOOK: open mid-thought on the most surprising line (the flip), extreme close-up,
+     big keyword text, no intro, no logo
+  2. WHO and WHY CARE: the person at the centre, shown at their best; warm, bright music
+     and a laugh if there is one (the high before the low)
+  3. THE TURN: the music cuts out dead on the bad news; picture drains to black and white
+  4. THE LOW: the hardest lines sit in silence or near it; never explain, never resolve
+  5. THE RISE: colour and music come back under a run of quick, defiant lines
+  6. CLIFFHANGER: the last line opens the episode's question (often the title itself)
+     over the peak, then the hit and straight onto the episode title (no second card)
+Never give away the answer: the cold open asks, the episode answers.
 
     python -m clipengine.coldopen <video> --clips <Clips folder> --plan coldopen.json
 
 coldopen.json lists the bites in order:
-  {"bites": [{"s": 5, "e": 5, "from": "optional first words", "frame": "wide|medium|tight",
-              "push": true, "boom": true, "black": 0.4, "section": "A|B|C|D"}, ...]}
-Sections drive the score: A = opening/story (soft piano and strings), B = emotional (sparse),
-S = silence (music out), C = the rise (pulse and build), D = the peak (big resolving chord).
+  {"title_lines": ["optional", "ends on the episode title"],
+   "bites": [{"s": 5, "e": 5, "from": "optional first words", "to": "optional last words",
+              "frame": "wide|medium|tight|xtight", "push": true, "boom": true, "black": 0.4,
+              "grade": "mono|warm", "kw": {"word": "BIG TEXT"}, "hardcut": true,
+              "section": "A|L|B|S|C|D"}, ...]}
+Sections drive the score: A = opening/story (soft piano and strings), L = light (bright, warm,
+major), B = emotional (sparse), S = silence (music out; "hardcut" kills it dead on the first
+word), C = the rise (pulse and build), D = the peak (big resolving chord).
+"kw" swaps the rolling captions for big keyword text: each spoken trigger word puts up its text.
 
 Music is composed here, note by note, and played with the FluidR3 General MIDI soundfont
 (MIT licence), so it is original and safe to publish anywhere.
@@ -37,7 +45,7 @@ from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
-from .episode import ZOOM, face_center, crop_for, load_audio, write_wav, SR
+from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, write_wav, SR
 
 FPS = 30
 W, H = 1920, 1080
@@ -60,11 +68,35 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
                 if got == target:
                     ws = ws[i:]
                     break
-        start = ws[0]["s"] - b.get("lead", 0.12)
-        end = ws[-1]["e"] + b.get("tail", 0.18)
-        out.append({**b, "start": round(start, 3), "end": round(end, 3),
-                    "text": " ".join(w["w"] for w in ws)})
+        if b.get("to"):
+            target = [re.sub(r"[^a-z']", "", x) for x in b["to"].lower().split()]
+            for i in range(len(ws) - len(target), -1, -1):
+                got = [re.sub(r"[^a-z']", "", x["w"].lower()) for x in ws[i:i + len(target)]]
+                if got == target:
+                    ws = ws[:i + len(target)]
+                    break
+        # a pause inside a line kills the pace: cut it out, and change framing so it reads as a cut
+        pieces, cur = [], [ws[0]]
+        for w in ws[1:]:
+            if w["s"] - cur[-1]["e"] > MAX_PAUSE:
+                pieces.append(cur)
+                cur = []
+            cur.append(w)
+        pieces.append(cur)
+        for k, pw in enumerate(pieces):
+            nb = dict(b)
+            if k > 0:
+                nb.update(boom=False, push=False, hardcut=False, lead=0.08,
+                          frame=NEXT_FRAME.get(out[-1].get("frame", "wide"), "medium"))
+            start = pw[0]["s"] - nb.get("lead", 0.12)
+            end = pw[-1]["e"] + (b.get("tail", 0.18) if k == len(pieces) - 1 else 0.12)
+            out.append({**nb, "start": round(start, 3), "end": round(end, 3),
+                        "text": " ".join(w["w"] for w in pw), "words": pw})
     return out
+
+
+MAX_PAUSE = 0.6
+NEXT_FRAME = {"wide": "medium", "medium": "tight", "tight": "medium", "xtight": "tight"}
 
 
 # ---------- sound design ----------
@@ -174,6 +206,25 @@ def compose(sections: list[tuple[str, float, float]], total: float, final_hit: f
                     if t + i * 0.8 < b - 0.2:
                         sc.note(t + i * 0.8, 1.4, p, 58 - i * 4, PIANO)
                 t += span
+                k += 1
+        elif name == "L":     # light: the high before the low; bright major, bouncing piano
+            beat = 60 / 100
+            sc.ramp(a, min(b, a + 2), STRINGS, 50, 80)
+            prog = ["F", "C", "Bb", "C"]
+            t, k = a, 0
+            while t < b - 0.05:
+                ch = CHORDS[prog[(k // 4) % 4]]
+                if k % 4 == 0:
+                    d = min(beat * 4, b - t)
+                    for p in ch[1:4]:
+                        sc.note(t, d + 0.05, p, 50, STRINGS)
+                    sc.note(t, d + 0.05, ch[0] - 12, 52, CELLO)
+                # piano: root-fifth-tenth broken chord in eighths, up high and light
+                fig = [ch[0] + 12, ch[1] + 12, ch[2] + 12, ch[3] + 12]
+                for j in range(2):
+                    if t + j * beat / 2 < b - 0.05:
+                        sc.note(t + j * beat / 2, beat * 0.45, fig[(2 * k + j) % 4] + 12, 62 if j == 0 else 50, PIANO)
+                t += beat
                 k += 1
         elif name == "B":     # emotional: held minor chord, single piano notes far apart
             sc.ramp(a, b, STRINGS, 72, 52)
@@ -311,6 +362,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,Anton,84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
+Style: KW,Anton,170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
 Style: Box,Arial,10,{black},{black},{black},{black},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
@@ -324,6 +376,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         rel = [{**x, "s": x["s"] - b["start"] + pos, "e": x["e"] - b["start"] + pos} for x in words
                if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]
         end_t = pos + (b["end"] - b["start"])
+        if b.get("kw"):                     # big keyword text in place of rolling captions
+            keys = {k.lower(): v for k, v in b["kw"].items()}
+            hits = [(x["s"], keys[re.sub(r"[^a-z']", "", x["w"].lower())]) for x in rel
+                    if re.sub(r"[^a-z']", "", x["w"].lower()) in keys]
+            for k, (st, txt) in enumerate(hits):
+                en = hits[k + 1][0] if k + 1 < len(hits) else end_t
+                L.append(f"Dialogue: 2,{captions._ts(st)},{captions._ts(en)},KW,,0,0,0,,"
+                         f"{{\\fscx70\\fscy70\\t(0,120,\\fscx104\\fscy104)\\t(120,220,\\fscx100\\fscy100)}}{captions._clean(txt)}")
+            continue
         pg = captions.pages(rel, max_words=4, max_chars=24)
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else end_t
@@ -337,6 +398,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 pop = r"{\fscx90\fscy90\t(0,80,\fscx100\fscy100)}" if i == 0 else ""
                 L.append(f"Dialogue: 1,{captions._ts(st)},{captions._ts(en)},Cap,,0,0,0,,{pop}{txt}")
     return head + "\n".join(L) + "\n"
+
+
+def card_ass_title(lines: list[str], length: float) -> str:
+    """The cold open lands on the episode's own title (brand line above it): one card, not two."""
+    return card_ass("title", lines, length)
 
 
 def brand_card_ass(length: float) -> str:
@@ -372,7 +438,8 @@ def main(argv=None) -> int:
     final_hit = tl[-1][0] + (tl[-1][2] / FPS) - 0.15      # under the last word's tail
     tail_black = 0.5                                         # a quick dip to black while the hit rings
     card_at = last_end + tail_black
-    card_len = 3.0
+    title_lines = plan.get("title_lines")
+    card_len = 3.4 if title_lines else 3.0
     total = card_at + card_len
     print(f"cold open: {len(bites)} lines, {card_at:.1f}s before the title card, {total:.1f}s in all")
 
@@ -403,6 +470,8 @@ def main(argv=None) -> int:
         frame = b.get("frame", "wide")
         cw, ch, x, y = crop_for(frame, fc, src.width, src.height)
         out = work / f"bite{i:02d}.mp4"
+        grade = {"mono": "hue=s=0,eq=contrast=1.14:brightness=-0.03,",
+                 "warm": "eq=saturation=1.12,colorbalance=rs=0.05:gs=0.01:bs=-0.05,"}.get(b.get("grade"), "")
         if b.get("push"):
             # slow push-in from this framing to ~8% tighter, centred on the face
             z1 = 1.08
@@ -412,16 +481,16 @@ def main(argv=None) -> int:
         else:
             vf = f"crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos"
         run(["ffmpeg", "-y", "-v", "error", "-ss", f"{b['start']:.3f}", "-i", str(src.path),
-             "-vf", f"fps={FPS},{vf},setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
+             "-vf", f"fps={FPS},{vf},{grade}vignette=PI/5,setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
         parts.append(out)
         if b.get("black"):
             parts.append(black_clip(b["black"], f"black{i:02d}.mp4"))
     parts.append(black_clip(tail_black, "tail.mp4"))
     card = work / "card.mp4"
-    card_ass = work / "card.ass"
-    card_ass.write_text(brand_card_ass(card_len))
+    card_file = work / "card.ass"
+    card_file.write_text(card_ass_title(title_lines, card_len) if title_lines else brand_card_ass(card_len))
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
-         "-t", f"{card_len:.3f}", "-vf", f"ass='{_ass_path(card_ass)}':fontsdir='{_ass_path(FONTS_DIR)}'",
+         "-t", f"{card_len:.3f}", "-vf", f"ass='{_ass_path(card_file)}':fontsdir='{_ass_path(FONTS_DIR)}'",
          *_encode_args(crf=18), str(card)])
     parts.append(card)
     joined = work / "joined.mp4"
@@ -469,6 +538,8 @@ def main(argv=None) -> int:
             target[ia:ib] = -23
         elif name == "B":
             target[ia:ib] = -25
+        elif name == "L":
+            target[ia:ib] = -21
         elif name == "C":
             target[ia:ib] = np.linspace(-22, -15, max(0, min(ib, len(target)) - ia))
         elif name == "D":
@@ -483,11 +554,12 @@ def main(argv=None) -> int:
     music[o:o + len(sting)] += sting[:n - o] * 1.1
     # silence where the plan says so (the hardest line), with short fades
     env = np.ones(n, np.float32)
+    hard = {round(p0, 3) for p0, b, _ in tl if b.get("hardcut")}
     for name, a, b in merged:
         if name == "S":
             ia, ib = int(a * SR), int(b * SR)
             env[ia:ib] = 0
-            f = int(0.25 * SR)
+            f = int((0.03 if round(a, 3) in hard else 0.25) * SR)
             env[max(0, ia - f):ia] = np.minimum(env[max(0, ia - f):ia], np.linspace(1, 0, ia - max(0, ia - f)))
             env[ib:ib + f] = np.minimum(env[ib:ib + f], np.linspace(0, 1, len(env[ib:ib + f])))
     # duck the music under the voice (smoothed)
@@ -521,6 +593,7 @@ def main(argv=None) -> int:
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
          "-ar", "48000", "-movflags", "+faststart", "-t", f"{total:.3f}", str(final)])
     (clips / "coldopen.json").write_text(json.dumps({"length": round(total, 2), "title_at": round(card_at, 2),
+                                                     "title_card": bool(title_lines),
                                                      "lines": [b["text"] for _, b, _ in tl]}, indent=1))
     print(f"wrote {final}")
     return 0
