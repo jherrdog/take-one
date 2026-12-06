@@ -126,3 +126,15 @@ def parse_tc(v) -> float:
     for p in parts:
         t = t * 60 + p
     return t
+
+
+def movavg(x, k: int):
+    """Centred moving average (same length as x), O(n) with a running sum."""
+    x = np.asarray(x, dtype=np.float64)
+    k = max(1, int(k))
+    c = np.cumsum(np.concatenate([np.zeros(1), x]))
+    half = k // 2
+    idx = np.arange(len(x))
+    lo = np.clip(idx - half, 0, len(x))
+    hi = np.clip(idx - half + k, 0, len(x))
+    return ((c[hi] - c[lo]) / k).astype(np.float32)

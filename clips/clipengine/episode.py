@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import wave
 from pathlib import Path
 
@@ -26,7 +27,7 @@ import numpy as np
 
 from . import captions
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
-from .media import probe, run
+from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
 
@@ -34,9 +35,9 @@ FPS = 30
 W, H = 1920, 1080
 SR = 48000
 
-LONG_GAP = 0.9      # pauses longer than this get shortened
-KEEP_TAIL = 0.22    # silence kept after the last word before a cut
-KEEP_LEAD = 0.30    # silence kept before the first word after a cut
+LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
+KEEP_TAIL = 0.12    # silence kept after the last word before a cut
+KEEP_LEAD = 0.14    # silence kept before the first word after a cut
 MAX_SHOT = 11.0     # longest single framing before a camera change
 
 
@@ -328,11 +329,11 @@ def pad_music(length: float, fade_in: float = 0.8, fade_out: float = 2.0, vol: f
     return (x / max(1e-6, np.abs(x).max()) * vol).astype(np.float32)
 
 
-def render_card(kind: str, title: str, length: float, work: Path) -> Path:
+def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
     ass = work / f"{kind}.ass"
     ass.write_text(card_ass(kind, title, length))
     music = work / f"{kind}.wav"
-    write_wav(music, pad_music(length))
+    write_wav(music, pad_music(length) if sound is None else sound)
     out = work / f"{kind}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
@@ -453,6 +454,9 @@ def main(argv=None) -> int:
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", default="60000/1001")
     ap.add_argument("--original-size", default="3840x2160")
+    ap.add_argument("--reuse-main", action="store_true", help="keep an already rendered main edit")
+    ap.add_argument("--closing-bed", type=int, default=1,
+                    help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
     ap.add_argument("--mac-dir", help="folder on the Mac where these files will live (for the timeline)")
     args = ap.parse_args(argv)
 
@@ -538,7 +542,8 @@ def main(argv=None) -> int:
     verdict_at = to_edit(by_id[vs]["s"]) if vs in by_id else None
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav),
+    if not (args.reuse_main and main_final.exists()):
+      run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav),
          "-filter_complex",
          f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
          "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
@@ -549,14 +554,57 @@ def main(argv=None) -> int:
     hook = clips / "hook-cold-open.mp4"
     hook_len = probe(hook).duration
     title_len, outro_len = 3.4, 12.0
-    title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work)
-    outro = render_card("outro", plan["title"], outro_len, work)
+    from . import coldopen as co
+    # title card: a soft chord that carries on from the cold open's sting
+    t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)
+    title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
+                             (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
+    outro = render_card("outro", plan["title"], outro_len, work, np.zeros(int(outro_len * SR), np.float32))
 
+    # picture: one encode of the four parts
     episode = clips / "episode.mp4"
-    concat([hook, title_card, main_final, outro], episode, copy=False)
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(episode), "-c", "copy", "-movflags", "+faststart",
-         str(work / "ep_fs.mp4")])
-    (work / "ep_fs.mp4").replace(episode)
+    joined = work / "episode_video.mp4"
+    concat([hook, title_card, main_final, outro], joined, copy=False)
+
+    # sound: the parts' own audio, plus a score under the closing words that swells into the outro
+    def pcm(p: Path) -> np.ndarray:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(p), "-vn", "-ac", "2", "-ar", str(SR),
+                              "-f", "s16le", "-"], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, 2) / 32768
+        n = int(round(probe(p).duration * SR))
+        return np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
+    parts_a = [pcm(hook), pcm(title_card), pcm(main_final), pcm(outro)]
+    audio_all = np.concatenate(parts_a)
+    main_at = len(parts_a[0]) + len(parts_a[1])
+    main_end = main_at + len(parts_a[2])
+    ch_i = args.closing_bed if args.closing_bed > 0 else len(chapters_edit)
+    bed_from = main_at + int(chapters_edit[ch_i - 1][0] * SR) if ch_i > 1 else main_at
+    bed_len = (len(audio_all) - bed_from) / SR
+    last_word = max(w["e"] for w in words_edit)
+    swell = (main_at - bed_from) / SR + last_word + 0.3
+    bed = co.render_score(co.bed_score(bed_len, swell_at=swell), work, "closing_bed", bed_len)
+    bed = co.level(bed, np.full(len(bed), -3.0))                          # steady loudness, then set below
+    bed = bed / max(1e-6, np.sqrt(np.mean(bed ** 2)))
+    t = np.arange(len(bed)) / SR
+    voice = np.abs(audio_all[bed_from:bed_from + len(bed)].mean(axis=1))
+    k = int(0.2 * SR)
+    venv = movavg(voice, k)
+    level = np.where(t < (main_end - bed_from) / SR, 10 ** (-27 / 20), 10 ** (-16 / 20))  # under talk / outro
+    for qc in plan.get("quiet_chapters", []):                             # let the hardest part sit in silence
+        a0 = (main_at - bed_from) / SR + chapters_edit[qc - 1][0]
+        b0 = (main_at - bed_from) / SR + (chapters_edit[qc][0] if qc < len(chapters_edit) else main_len)
+        level[(t >= a0) & (t < b0)] = 0
+    sm = int(1.5 * SR)
+    level = movavg(level, sm)
+    level *= np.minimum(1, t / 4.0)                                       # fade in
+    level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
+    audio_all[bed_from:bed_from + len(bed)] += bed * level[:, None]
+    audio_all /= max(1.0, np.abs(audio_all).max() / 0.97)
+    mix = work / "episode_audio.wav"
+    write_wav(mix, audio_all.reshape(-1), channels=2)
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
+         str(episode)])
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)

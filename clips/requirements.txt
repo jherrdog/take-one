@@ -3,3 +3,4 @@ opencv-python-headless>=4.9,<5
 numpy>=1.26
 anthropic>=2.0
 pydantic>=2
+mido>=1.3
