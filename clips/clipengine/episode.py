@@ -177,8 +177,45 @@ def _ts(t: float) -> str:
     return captions._ts(t)
 
 
+PITCH_URL = "PASTORWHOBUILDSAPPS.COM/PITCH"
+
+
+def is_pitch(title: str) -> bool:
+    """The Pitch an App segment: any chapter whose name says "pitch an app"."""
+    return "pitch an app" in title.lower()
+
+
+def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) -> list[str]:
+    """Graphics for the Pitch an App segment, which runs from `start` to `end` in edit time.
+
+    plan["pitch"] (all optional): {"app": "the app's name", "from": "Sarah, Dayton OH",
+    "verdict": "BUILD IT", "verdict_sentence": 123}
+    """
+    p = plan.get("pitch") or {}
+    out = []
+    mv = r"\move(-900,{y},70,{y},0,300)\fad(0,300)"
+    a, b = start + 0.4, min(end, start + 6.0)
+    out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},PitchK,,0,0,0,,{{{mv.format(y=70)}}}PITCH AN APP")
+    out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=150)}}}"
+               f"{captions._clean(p.get('app') or 'You pitch it. I build it.')}")
+    if p.get("from") and end - start > 10:
+        c, d = b + 0.6, min(end, b + 6.6)
+        slide = r"\move(-700,{y},90,{y},0,260)\fad(0,250)"
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=860)}}}PITCHED BY")
+        out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=920)}}}{captions._clean(p['from'])}")
+    if p.get("verdict") and verdict_at is not None and start <= verdict_at < end:
+        v, w = verdict_at + 0.2, min(end, verdict_at + 3.6)
+        stamp = r"\pos(1660,300)\frz-8\fscx160\fscy160\t(0,140,\fscx100\fscy100)\fad(0,250)"
+        out.append(f"Dialogue: 3,{_ts(v)},{_ts(w)},Stamp,,0,0,0,,{{{stamp}}}{captions._clean(p['verdict']).upper()}")
+    if end - start > 20:  # the call to pitch, in the last stretch of the segment
+        c, d = max(start + 8, end - 9.0), end - 0.4
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS  {PITCH_URL}")
+    return out
+
+
 def graphics_ass(plan: dict, words_edit: list[dict], chapters_edit: list[tuple[float, str]],
-                 emphasis_edit: list[tuple[float, float]], total: float) -> str:
+                 emphasis_edit: list[tuple[float, float]], total: float,
+                 verdict_at: float | None = None) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
     out = [f"""[Script Info]
 ScriptType: v4.00+
@@ -195,6 +232,9 @@ Style: ChapK,Oswald,34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0
 Style: ChapT,Anton,70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
 Style: Bug,Oswald,26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
 Style: Cap,Anton,96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
+Style: PitchK,Anton,60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
+Style: Stamp,Anton,120,{cream},{cream},{red},{red},0,0,0,0,100,100,2,0,3,22,0,5,0,0,0,1
+Style: Url,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,8,0,0,60,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -208,6 +248,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{plan['host_role']}")
     # chapter cards (skip the first: it opens on the host lower third)
     for i, (t, title) in enumerate(chapters_edit):
+        if is_pitch(title):
+            end = chapters_edit[i + 1][0] if i + 1 < len(chapters_edit) else total
+            out += pitch_ass(plan, t, end, verdict_at)
+            continue
         if i == 0:
             continue
         a, b = t + 0.4, t + 4.6
@@ -269,7 +313,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         L.append(f"Dialogue: 0,{_ts(0)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},140)\\fad(250,400)}}THE PASTOR WHO")
         L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},300)\\fad(250,400)}}BUILDS {{\\c{red}&}}APPS")
         L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},470)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
-        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},1000)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
+        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
+        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 
@@ -404,7 +449,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.episode")
     ap.add_argument("video", help="the camera video (any size; 16:9)")
     ap.add_argument("--clips", required=True, help="the clip engine's output folder (transcript.json, hook-cold-open.mp4)")
-    ap.add_argument("--plan", required=True, help="episode.json: title, host, drop_sentences, chapters, emphasis")
+    ap.add_argument("--plan", required=True, help="episode.json: title, host, drop_sentences, chapters, emphasis, pitch")
     ap.add_argument("--audio", help="sound source if not the video's own")
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", default="60000/1001")
@@ -493,7 +538,9 @@ def main(argv=None) -> int:
     write_wav(voice_wav, voice)
 
     gfx = work / "graphics.ass"
-    gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len))
+    vs = (plan.get("pitch") or {}).get("verdict_sentence")
+    verdict_at = to_edit(by_id[vs]["s"]) if vs in by_id else None
+    gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
       run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav),
