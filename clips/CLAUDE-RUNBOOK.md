@@ -30,3 +30,11 @@ python3 -m clipengine <upload> --out /tmp/clips --transcribe-only
 python3 -m clipengine <upload> --out /tmp/clips --moments /tmp/clips/moments.json
 ```
 Copy the mp4s, `POST THESE.md` and the fcpxml to `/mnt/project-files/podcast/clips/<episode>/` and attach them. The fcpxml points at cloud paths there: he relinks in Final Cut (File › Relink Files), or render the timeline on his Mac instead.
+
+## Pitch an App (every episode)
+Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. When you write `episode.json` for `python -m clipengine.episode`:
+- Name that chapter with the words "Pitch an App" (for example `[212, "Pitch an App"]`). The engine then swaps the usual chapter card for the segment's own graphics: an orange PITCH AN APP card, a "Pitched by" lower third, a verdict stamp, and a "Pitch yours: pastorwhobuildsapps.com/pitch" bar in the last few seconds.
+- Add `"pitch": {"app": "<the app's name>", "from": "<first name, town, exactly as the pitcher OK'd it>", "verdict": "BUILD IT", "verdict_sentence": <sentence id where he gives the call>}`. Every key is optional. Leave `from` out if the pitcher asked to stay anonymous, and never guess a name.
+- Episode 1 has no listener pitches yet: there the segment opens the line ("pitch me an app"), so leave `from` and `verdict` out.
+- Add a line to the YouTube description: "Pitch me an app: https://pastorwhobuildsapps.com/pitch/"
+The outro card always carries the pitch link.
