@@ -30,3 +30,20 @@ python3 -m clipengine <upload> --out /tmp/clips --transcribe-only
 python3 -m clipengine <upload> --out /tmp/clips --moments /tmp/clips/moments.json
 ```
 Copy the mp4s, `POST THESE.md` and the fcpxml to `/mnt/project-files/podcast/clips/<episode>/` and attach them. The fcpxml points at cloud paths there: he relinks in Final Cut (File › Relink Files), or render the timeline on his Mac instead.
+
+## C. "Make it a full episode"
+After A or B (transcript.json and clips exist in the Clips folder):
+1. Write `coldopen.json` (see `clipengine/coldopen.py`): 10-14 of his real lines in story order.
+   Shape: the most arresting line first (section `S`, no music), a context line (who he is),
+   story teasers (`A`, some cut mid-thought), the emotional run (`B`), the hardest line in
+   silence (`S`), the rise (`C`, quick lines), the last line over the peak (`D`).
+2. `python3 -m clipengine.coldopen <video> --clips <Clips> --plan coldopen.json` (needs
+   `fluidsynth` and the FluidR3 GM soundfont: `apt-get install fluidsynth fluid-soundfont-gm`,
+   `brew install fluidsynth` on a Mac, plus `pip install mido`). Writes hook-cold-open.mp4.
+3. Write `episode.json`: title, title_lines, host, host_role, drop_sentences (old intros,
+   "I think I'm done now"), chapters [[sentence, title]...], emphasis [sentence ids].
+4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
+   the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
+   cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
+5. Thumbnail: a still of his face + Anton headline on cream, rendered with Playwright (1280x720).
+   Upload kit: title, description in his words, chapters, tags. Never invent his stories.
