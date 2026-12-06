@@ -260,9 +260,9 @@ def render_hook(bites: list[dict], src: Sources, words: list[dict], work: Path, 
          "-filter_complex",
          f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
          f"[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[voice];[1:a]volume=0.32,aformat=channel_layouts=stereo[m];"
-         f"[voice][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]",
+         f"[voice][m]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
-         "-movflags", "+faststart", str(final)])
+         "-ar", "48000", "-movflags", "+faststart", str(final)])
     log(f"  hook: {len(bites)} soundbites, {total:.1f}s")
     return {"file": final.name, "length": round(total, 2),
             "soundbites": [{"start": b["start"], "end": b["end"], "text": b.get("text", "")} for b in bites]}

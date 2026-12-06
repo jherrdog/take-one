@@ -1,0 +1,536 @@
+"""A finished, watchable full episode from one take.
+
+    python -m clipengine.episode <video> --clips <Clips folder> --plan episode.json
+
+Needs the clip engine's output first (transcript.json and hook-cold-open.mp4 in the
+Clips folder). Writes, into that folder:
+  episode.mp4                 cold open, title card, tight edit with graphics, outro
+  episode-thumbnail.png       is made separately (see thumbnail.py)
+  episode.srt                 subtitles for the edited episode
+  episode-chapters.txt        YouTube chapters
+  episode - Final Cut.fcpxml  the edit, pointing at the original camera file
+
+The tight edit: long silences are shortened (not removed), every jump cut changes
+framing (wide / closer) so it reads as a two-camera shoot, and the cut points land
+on the quietest moment near each pause so no breath or word is clipped.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import wave
+from pathlib import Path
+
+import numpy as np
+
+from . import captions
+from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .media import probe, run
+from .reframe import track
+from .render import _ass_path, _encode_args, concat
+
+FPS = 30
+W, H = 1920, 1080
+SR = 48000
+
+LONG_GAP = 0.9      # pauses longer than this get shortened
+KEEP_TAIL = 0.22    # silence kept after the last word before a cut
+KEEP_LEAD = 0.30    # silence kept before the first word after a cut
+MAX_SHOT = 11.0     # longest single framing before a camera change
+
+
+# ---------- audio helpers ----------
+
+def load_audio(path: Path, work: Path) -> np.ndarray:
+    wav = work / "voice48k.wav"
+    if not wav.exists():
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR),
+             "-af", "highpass=f=70", str(wav)])
+    with wave.open(str(wav)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    return x
+
+
+def write_wav(path: Path, x: np.ndarray, channels: int = 1) -> None:
+    pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(pcm.tobytes())
+
+
+def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
+    """Time of the quietest 20 ms window in [t-lo, t+hi]."""
+    a, b = int(max(0, t - lo) * SR), int(min(len(x) / SR, t + hi) * SR)
+    if b - a < 2000:
+        return t
+    win = 960
+    seg = x[a:b]
+    n = (len(seg) - win) // 240
+    if n <= 0:
+        return t
+    rms = np.array([np.sqrt(np.mean(seg[i * 240:i * 240 + win] ** 2)) for i in range(n)])
+    i = int(np.argmin(rms))
+    return (a + i * 240 + win / 2) / SR
+
+
+# ---------- the edit ----------
+
+def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float) -> list[dict]:
+    """Pieces of the source to keep, in order: [{s, e}] in source seconds."""
+    keep_words = []
+    for s in sents:
+        if s["id"] in drop:
+            continue
+        keep_words.extend(words[s["w0"]:s["w1"] + 1])
+    keep_words.sort(key=lambda w: w["s"])
+    # sentences that were dropped leave a hole: treat it as a long gap
+    pieces, cur_s = [], keep_words[0]["s"] - KEEP_LEAD
+    for a, b in zip(keep_words, keep_words[1:]):
+        gap = b["s"] - a["e"]
+        dropped_between = any(w["s"] > a["e"] and w["e"] < b["s"] for w in words)
+        if gap > LONG_GAP or dropped_between:
+            cut_out = quietest(audio, a["e"] + KEEP_TAIL, 0.08, 0.12)
+            cut_in = quietest(audio, b["s"] - KEEP_LEAD, 0.12, 0.08)
+            if cut_in - cut_out > 0.12:
+                pieces.append({"s": cur_s, "e": cut_out})
+                cur_s = cut_in
+    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + 0.6)})
+    # snap to frames
+    out = []
+    for p in pieces:
+        s = round(max(0, p["s"]) * FPS) / FPS
+        e = round(p["e"] * FPS) / FPS
+        if e - s >= 2 / FPS:
+            out.append({"s": s, "e": e})
+    return out
+
+
+def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple[float, float]]) -> list[dict]:
+    """Split pieces into shots; every jump cut and every ~8-11 s changes framing."""
+    shots = []
+    for p in pieces:
+        bounds = [p["s"]]
+        # natural pause points inside a long piece
+        pauses = [(a["e"] + b["s"]) / 2 for a, b in zip(words, words[1:])
+                  if p["s"] + 4 < a["e"] < p["e"] - 3 and (b["s"] - a["e"] > 0.18 or re.search(r"[.?!,]$", a["w"]))]
+        t = p["s"]
+        while p["e"] - t > MAX_SHOT + 3:
+            cands = [x for x in pauses if t + 6 <= x <= t + MAX_SHOT]
+            if not cands:
+                break
+            t = round(min(cands, key=lambda x: abs(x - (t + 8.5))) * FPS) / FPS
+            bounds.append(t)
+        bounds.append(p["e"])
+        for a, b in zip(bounds, bounds[1:]):
+            shots.append({"s": a, "e": b, "jump": a == p["s"]})
+    # framing: alternate wide / medium; emphasis lines go tight
+    look = ["wide", "medium"]
+    k = 0
+    for sh in shots:
+        tight = any(sh["s"] - 0.3 <= es and ee <= sh["e"] + 0.3 for es, ee in emphasis_times)
+        sh["frame"] = "tight" if tight and (sh["e"] - sh["s"]) < 14 else look[k % 2]
+        k += 1
+        # never the same framing twice in a row
+        if shots.index(sh) > 0 and shots[shots.index(sh) - 1]["frame"] == sh["frame"]:
+            sh["frame"] = "medium" if sh["frame"] != "medium" else "wide"
+    return shots
+
+
+ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42}
+
+
+def face_center(samples, t0, t1, src_w, src_h):
+    # the host sits still: ignore detections far from where the face usually is (mics, photos on the wall)
+    alld = [d for _, d in samples if d]
+    if alld:
+        mx, my = float(np.median([d[0] for d in alld])), float(np.median([d[1] for d in alld]))
+        good = lambda d: abs(d[0] - mx) < 0.08 and abs(d[1] - my) < 0.08
+    else:
+        good = lambda d: True
+    pts = [d for t, d in samples if t0 - 2 <= t <= t1 + 2 and d and good(d)]
+    if not pts:
+        pts = [d for d in alld if good(d)]
+    if not pts:
+        return src_w / 2, src_h * 0.4, src_h * 0.2
+    return (float(np.median([d[0] for d in pts])) * src_w, float(np.median([d[1] for d in pts])) * src_h,
+            float(np.median([d[2] for d in pts])) * src_h)
+
+
+def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
+    z = ZOOM[frame]
+    cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
+    cx, cy, fh = fc
+    if frame == "wide":
+        return cw, ch, 0, 0
+    x = int(np.clip(cx - cw / 2, 0, src_w - cw))
+    y = int(np.clip(cy - ch * 0.38, 0, src_h - ch))
+    return cw, ch, x, y
+
+
+# ---------- graphics ----------
+
+def _ts(t: float) -> str:
+    return captions._ts(t)
+
+
+def graphics_ass(plan: dict, words_edit: list[dict], chapters_edit: list[tuple[float, str]],
+                 emphasis_edit: list[tuple[float, float]], total: float) -> str:
+    cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+    out = [f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Name,Anton,86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
+Style: Role,Oswald,38,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: ChapK,Oswald,34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
+Style: ChapT,Anton,70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
+Style: Bug,Oswald,26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
+Style: Cap,Anton,96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""]
+    # corner bug, the whole way through
+    out.append(f"Dialogue: 0,{_ts(1.0)},{_ts(total)},Bug,,0,0,0,,{{\\alpha&H50&\\fad(600,0)}}THE PASTOR WHO BUILDS APPS")
+    # host lower third
+    t0, t1 = 2.5, 8.5
+    slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{plan['host']}")
+    out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{plan['host_role']}")
+    # chapter cards (skip the first: it opens on the host lower third)
+    for i, (t, title) in enumerate(chapters_edit):
+        if i == 0:
+            continue
+        a, b = t + 0.4, t + 4.6
+        mv = r"\move(-700,{y},70,{y},0,280)\fad(0,300)"
+        out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},ChapK,,0,0,0,,{{{mv.format(y=70)}}}CHAPTER {i + 1}")
+        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=135)}}}{captions._clean(title)}")
+    # big captions on the lines that matter
+    for es, ee in emphasis_edit:
+        rel = [w for w in words_edit if w["s"] >= es - 0.02 and w["e"] <= ee + 0.02]
+        pg = captions.pages(rel, max_words=5, max_chars=30)
+        for k, page in enumerate(pg):
+            stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else min(total, page[-1]["e"] + 0.45)
+            for i, x in enumerate(page):
+                st = page[0]["s"] if i == 0 else x["s"]
+                en = page[i + 1]["s"] if i + 1 < len(page) else stop
+                if en <= st:
+                    continue
+                txt = " ".join((r"{\c" + red + "&}" + captions._clean(y["w"]) + r"{\r}") if j == i
+                               else captions._clean(y["w"]) for j, y in enumerate(page))
+                pop = r"{\fscx88\fscy88\t(0,90,\fscx100\fscy100)}" if i == 0 else ""
+                out.append(f"Dialogue: 1,{_ts(st)},{_ts(en)},Cap,,0,0,0,,{pop}{txt}")
+    return "\n".join(out) + "\n"
+
+
+def card_ass(kind: str, title: str, length: float) -> str:
+    cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Small,Oswald,50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
+Style: Big,Anton,200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
+Style: Mid,Anton,260,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
+Style: Bar,Oswald,42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
+Style: Url,Oswald,52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    L = []
+    if kind == "title":
+        if isinstance(title, list):          # lines given by the plan
+            line1 = captions._clean(title[0])
+            rest = captions._clean(title[1]).split()
+        else:
+            words = captions._clean(title).split()
+            cut = max(1, len(words) // 2)
+            line1, rest = " ".join(words[:cut]), words[cut:]
+        line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}THE PASTOR WHO BUILDS APPS")
+        L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
+        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},700)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line2} {{\\c{red}&}}{last}")
+    else:  # outro: lockup in the top half, room below for YouTube's end screen
+        L.append(f"Dialogue: 0,{_ts(0)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},140)\\fad(250,400)}}THE PASTOR WHO")
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},300)\\fad(250,400)}}BUILDS {{\\c{red}&}}APPS")
+        L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},470)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
+        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},1000)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
+    return head + "\n".join(L) + "\n"
+
+
+def pad_music(length: float, fade_in: float = 0.8, fade_out: float = 2.0, vol: float = 0.22) -> np.ndarray:
+    """A warm, quiet chord pad (D major add9) for cards."""
+    t = np.arange(int(length * SR)) / SR
+    x = np.zeros_like(t)
+    for f, a in ((73.42, 1.0), (146.83, 0.6), (220.0, 0.45), (293.66, 0.35), (369.99, 0.25), (329.63, 0.2)):
+        x += a * (np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 1.003 * t))
+    env = np.minimum(1, t / fade_in) * np.minimum(1, np.maximum(0, (length - t) / fade_out))
+    x = x * env * (0.85 + 0.15 * np.sin(2 * np.pi * 0.25 * t))
+    return (x / max(1e-6, np.abs(x).max()) * vol).astype(np.float32)
+
+
+def render_card(kind: str, title: str, length: float, work: Path) -> Path:
+    ass = work / f"{kind}.ass"
+    ass.write_text(card_ass(kind, title, length))
+    music = work / f"{kind}.wav"
+    write_wav(music, pad_music(length))
+    out = work / f"{kind}.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
+         "-i", str(music), "-t", f"{length:.3f}",
+         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'", *_encode_args(crf=18),
+         "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(out)])
+    return out
+
+
+# ---------- outputs ----------
+
+def srt(words_edit: list[dict], path: Path, offset: float) -> None:
+    def ts(t):
+        ms = int(round((t + offset) * 1000))
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+    cues, cur = [], []
+    for w in words_edit:
+        cur.append(w)
+        text = " ".join(x["w"] for x in cur)
+        if len(text) > 38 or re.search(r"[.?!]$", w["w"]):
+            cues.append(cur)
+            cur = []
+    if cur:
+        cues.append(cur)
+    lines = []
+    for i, c in enumerate(cues, 1):
+        lines += [str(i), f"{ts(c[0]['s'])} --> {ts(c[-1]['e'] + 0.15)}", " ".join(x["w"] for x in c), ""]
+    path.write_text("\n".join(lines))
+
+
+def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig_w: int, orig_h: int,
+           shots: list[dict], hook: Path, title: Path, outro: Path, hook_len: float, title_len: float,
+           outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str) -> None:
+    from urllib.parse import quote
+    from xml.sax.saxutils import quoteattr
+
+    def f30(t):
+        return f"{round(t * FPS) * 100}/3000s"
+
+    fd = f"{orig_fps_den}/{orig_fps_num}s"
+
+    def src_t(t):  # on the original camera's frame grid
+        n = round(t * orig_fps_num / orig_fps_den)
+        return f"{n * orig_fps_den}/{orig_fps_num}s"
+
+    def url(p):
+        return "file://" + quote(p)
+
+    main_len = sum(s["e"] - s["s"] for s in shots)
+    total = hook_len + title_len + main_len + outro_len
+    res = [f'<format id="r1" name="FFVideoFormat1080p30" frameDuration="100/3000s" width="1920" height="1080" colorSpace="1-1-1 (Rec. 709)"/>',
+           f'<format id="r2" name="FFVideoFormatRateUndefined" frameDuration="{fd}" width="{orig_w}" height="{orig_h}" colorSpace="1-1-1 (Rec. 709)"/>',
+           f'<asset id="a1" name="Camera" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
+           f'<media-rep kind="original-media" src={quoteattr(url(original))}/></asset>']
+    for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
+        res.append(f'<asset id="{aid}" name={quoteattr(p.stem)} start="0s" duration="{f30(ln)}" hasVideo="1" format="r1" videoSources="1" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">'
+                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + p.name))}/></asset>')
+    spine, pos = [], 0.0
+    spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
+    pos += hook_len
+    spine.append(f'<asset-clip ref="a3" offset="{f30(pos)}" name="Title" start="0s" duration="{f30(title_len)}" format="r1"/>')
+    pos += title_len
+    main0 = pos
+    ch = list(chapters_edit)
+    for sh in shots:
+        d = sh["e"] - sh["s"]
+        scale = ZOOM[sh["frame"]]
+        cw, chh, x, y = sh["crop"]
+        # position in FCP's units: percent of frame height, from centre
+        px = -((x + cw / 2) - sh["src_w"] / 2) / sh["src_h"] * 100 * scale
+        py = ((y + chh / 2) - sh["src_h"] / 2) / sh["src_h"] * 100 * scale
+        marks = ""
+        while ch and ch[0][0] < (pos - main0) + d - 0.01:
+            ct, cn = ch.pop(0)
+            marks += f'<chapter-marker start="{src_t(sh["s"] + max(0, ct - (pos - main0)))}" duration="{fd}" value={quoteattr(cn)}/>'
+        adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
+        spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{marks}{adj}</asset-clip>')
+        pos += d
+    spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
+    pos += outro_len
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.9">
+  <resources>
+    {chr(10).join('    ' + r for r in res)}
+  </resources>
+  <library>
+    <event name={quoteattr(name)}>
+      <project name={quoteattr(name + " - episode edit")}>
+        <sequence format="r1" duration="{f30(pos)}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+          <spine>
+            {chr(10).join('            ' + s for s in spine)}
+          </spine>
+        </sequence>
+      </project>
+    </event>
+  </library>
+</fcpxml>
+"""
+    path.write_text(xml)
+
+
+def fmt_chapter(t: float) -> str:
+    t = int(t)
+    h, rem = divmod(t, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="clipengine.episode")
+    ap.add_argument("video", help="the camera video (any size; 16:9)")
+    ap.add_argument("--clips", required=True, help="the clip engine's output folder (transcript.json, hook-cold-open.mp4)")
+    ap.add_argument("--plan", required=True, help="episode.json: title, host, drop_sentences, chapters, emphasis")
+    ap.add_argument("--audio", help="sound source if not the video's own")
+    ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
+    ap.add_argument("--original-fps", default="60000/1001")
+    ap.add_argument("--original-size", default="3840x2160")
+    ap.add_argument("--mac-dir", help="folder on the Mac where these files will live (for the timeline)")
+    args = ap.parse_args(argv)
+
+    clips = Path(args.clips)
+    work = clips / ".work" / "episode"
+    work.mkdir(parents=True, exist_ok=True)
+    plan = json.loads(Path(args.plan).read_text())
+    tr = json.loads((clips / "transcript.json").read_text())
+    words, sents = tr["words"], tr["sentences"]
+    src = probe(Path(args.video))
+    audio = load_audio(Path(args.audio or args.video), work)
+
+    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
+    by_id = {s["id"]: s for s in sents}
+    emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
+    shots = plan_shots(pieces, words, emph_src)
+    kept = sum(p["e"] - p["s"] for p in pieces)
+    print(f"edit: {len(pieces)} pieces, {len(shots)} shots, {kept / 60:.1f} min kept of {src.duration / 60:.1f}")
+
+    # source time -> edit time
+    def to_edit(t: float) -> float | None:
+        acc = 0.0
+        for p in pieces:
+            if p["s"] - 0.001 <= t <= p["e"] + 0.001:
+                return acc + (t - p["s"])
+            if t < p["s"]:
+                return acc
+            acc += p["e"] - p["s"]
+        return None
+
+    words_edit = []
+    for w in words:
+        if any(p["s"] <= w["s"] and w["e"] <= p["e"] + 0.05 for p in pieces):
+            words_edit.append({**w, "s": to_edit(w["s"]), "e": to_edit(min(w["e"], next(p["e"] for p in pieces if p["s"] <= w["s"] <= p["e"])))})
+    chapters_edit = [(to_edit(by_id[i]["s"]) or 0.0, name) for i, name in plan["chapters"]]
+    chapters_edit[0] = (0.0, chapters_edit[0][1])
+    emph_edit = [(to_edit(a), to_edit(b)) for a, b in emph_src if to_edit(a) is not None and to_edit(b) is not None]
+
+    # framing from the face position
+    samples = track(src.path, 0, src.duration, fps=0.5)
+    for sh in shots:
+        fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
+        sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
+        sh["src_w"], sh["src_h"] = src.width, src.height
+
+    # video, shot by shot
+    vparts = []
+    for i, sh in enumerate(shots):
+        p = work / f"shot{i:04d}.mp4"
+        nf = round((sh["e"] - sh["s"]) * FPS)
+        if not p.exists():
+            cw, ch, x, y = sh["crop"]
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{sh['s']:.4f}", "-i", str(src.path),
+                 "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
+                 "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
+        vparts.append(p)
+        if i % 40 == 0:
+            print(f"  shots {i}/{len(shots)}", flush=True)
+    main_v = work / "main_video.mp4"
+    concat(vparts, main_v)
+
+    # audio, piece by piece with 6 ms crossfades at every cut
+    fade = int(0.006 * SR)
+    chunks = []
+    for sh in shots:
+        a, n = int(round(sh["s"] * SR)), int(round(round((sh["e"] - sh["s"]) * FPS) / FPS * SR))
+        seg = audio[a:a + n].copy()
+        if len(seg) < n:
+            seg = np.pad(seg, (0, n - len(seg)))
+        if sh["jump"]:
+            seg[:fade] *= np.linspace(0, 1, fade)
+        chunks.append(seg)
+    for k in range(len(chunks) - 1):
+        if shots[k + 1]["jump"]:
+            chunks[k][-fade:] *= np.linspace(1, 0, fade)
+    voice = np.concatenate(chunks)
+    main_len = len(voice) / SR
+    voice_wav = work / "main_voice.wav"
+    write_wav(voice_wav, voice)
+
+    gfx = work / "graphics.ass"
+    gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len))
+    main_final = work / "main_final.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav),
+         "-filter_complex",
+         f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
+         "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
+         "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
+         "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
+         "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
+
+    hook = clips / "hook-cold-open.mp4"
+    hook_len = probe(hook).duration
+    title_len, outro_len = 3.4, 12.0
+    title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work)
+    outro = render_card("outro", plan["title"], outro_len, work)
+
+    episode = clips / "episode.mp4"
+    concat([hook, title_card, main_final, outro], episode, copy=False)
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(episode), "-c", "copy", "-movflags", "+faststart",
+         str(work / "ep_fs.mp4")])
+    (work / "ep_fs.mp4").replace(episode)
+
+    offset = hook_len + title_len
+    srt(words_edit, clips / "episode.srt", offset)
+    ch_lines = ["0:00 Cold open"] + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
+    (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
+    meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
+            "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
+            "offset": offset}
+    (clips / "episode.json").write_text(json.dumps(meta, indent=1))
+    if args.original:
+        num, den = (int(x) for x in args.original_fps.split("/"))
+        ow, oh = (int(x) for x in args.original_size.split("x"))
+        # move title/outro cards next to the episode so the timeline can find them
+        for p in (title_card, outro):
+            (clips / f"episode-{p.name}").write_bytes(p.read_bytes())
+        fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", args.original, num, den, ow, oh, shots,
+               hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
+               chapters_edit, plan["title"], args.mac_dir or str(clips))
+    print(json.dumps(meta, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
