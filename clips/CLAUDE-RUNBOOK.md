@@ -51,6 +51,7 @@ After A or B (transcript.json and clips exist in the Clips folder):
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
    the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
    cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
+   **Screen recordings of the build** are cut in automatically (see "Screen cut-ins" below).
 5. Thumbnail: a still of his face + Anton headline on cream, rendered with Playwright (1280x720).
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
@@ -61,3 +62,14 @@ Every episode has a **Pitch an App** segment near the end: Jeremy reads one list
 - Episode 1 has no listener pitches yet: there the segment opens the line ("pitch me an app"), so leave `from` and `verdict` out.
 - Add a line to the YouTube description: "Pitch me an app: https://pastorwhobuildsapps.com/pitch/"
 The outro card always carries the pitch link.
+
+## Screen cut-ins (the build, while he talks about it)
+When Jeremy recorded the build beforehand, `clipengine.episode` cuts to it every time he talks about a moment of it on camera: the lead-up fast-forwards (faster through idle stretches, with a FAST-FORWARD 6X badge), the moment itself plays at normal speed with a push-in on what changed, a label (THE ASK, THE BUILD, FIRST RUN, THE BUG, THE FIX, IT WORKS) slides in, and his voice keeps going underneath.
+- Where it finds the recordings: the episode's `Screen` folder (`~/Movies/Pastor Who Builds Apps/<Episode>/Screen/`, next to Raw/Clips/Episode: Take One take folders or plain video files), or `--screen <path>` (repeatable), or episode.json `"screen": {"sources": [...]}`. Recordings uploaded to the project: pass them with `--screen`. `--no-screen` turns it off.
+- How it matches: what he said while recording the screen (transcribed), the words on screen (tesseract OCR, if installed), and what happens on screen (big changes, things settling after activity, his ✅ Good bit markers). Story order is preferred. A silent screen recording with no tesseract can't be matched: then pin cut-ins by hand.
+- Preview without rendering the episode: `python3 -m clipengine.broll --clips <Clips> --plan episode.json --video <camera video> [--render]`. It writes `Clips/screen-inserts.json` (each cut-in with the sentence, the screen time `at`, the label, and the shared words). Check it against the transcript: drop a wrong one, fix an `at`.
+- To pin them (then no automatic ones are added), copy the good ones into episode.json:
+  `"screen": {"inserts": [{"sentence": 41, "end_sentence": 43, "source": "screen.mov", "at": "12:30", "label": "THE BUG"}]}`.
+  `at` is the screen moment that plays at normal speed; the cut-in covers sentences 41-43 (3-16 s).
+- Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode.json`.
+- Tell Jeremy what to record (he asked): Take One while he builds, talking out loud; the ask, the build, first run, the bug, the fix, the reveal; ✅ Good bit when something works; big text, one window, Do Not Disturb.
