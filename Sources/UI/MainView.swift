@@ -35,7 +35,7 @@ struct MainView: View {
                 Text("ONE").foregroundStyle(.red)
             }
             .font(.system(size: 22, weight: .black))
-            Text("for The Pastor Who Builds Apps")
+            Text("for Pastor Builds Apps")
                 .font(.callout).foregroundStyle(.secondary)
             Spacer()
             StatusPill()

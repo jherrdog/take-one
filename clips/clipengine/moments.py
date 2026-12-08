@@ -71,7 +71,7 @@ def normalize(moments: dict, transcript: dict) -> dict:
 
 # ---------- 2. Claude via the API ----------
 
-PROMPT = """You are the clip producer for "The Pastor Who Builds Apps", a podcast where a pastor builds real apps with AI and talks about what it means for faith and people. Tone: "let's talk about cool stuff", never preachy.
+PROMPT = """You are the clip producer for "Pastor Builds Apps", a podcast where a pastor builds real apps with AI and talks about what it means for faith and people. Tone: "let's talk about cool stuff", never preachy.
 
 Below is the episode transcript, one sentence per line: id, [start-end], text.{markers}
 

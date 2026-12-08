@@ -1,6 +1,6 @@
 # Take One
 
-A native Mac screen recorder built for **The Pastor Who Builds Apps**. It records your screen, camera, mic and Mac sound as **separate, perfectly lined-up files**, lets you drop markers with hotkeys while you work, and hands the whole take to Final Cut Pro or DaVinci Resolve as a ready-made timeline.
+A native Mac screen recorder built for **Pastor Builds Apps**. It records your screen, camera, mic and Mac sound as **separate, perfectly lined-up files**, lets you drop markers with hotkeys while you work, and hands the whole take to Final Cut Pro or DaVinci Resolve as a ready-made timeline.
 
 ![icon](Resources/AppIcon.png)
 

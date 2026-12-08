@@ -20,7 +20,7 @@ if [[ $# -lt 1 ]]; then
   set -- "$INPUT"
 fi
 
-printf "\033[1mThe Pastor Who Builds Apps · clip engine\033[0m\n"
+printf "\033[1mPastor Builds Apps · clip engine\033[0m\n"
 
 if ! command -v ffmpeg >/dev/null; then
   say_step "Installing ffmpeg (once)"
