@@ -240,7 +240,7 @@ Style: Url,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
     # corner bug, the whole way through
-    out.append(f"Dialogue: 0,{_ts(1.0)},{_ts(total)},Bug,,0,0,0,,{{\\alpha&H50&\\fad(600,0)}}THE PASTOR WHO BUILDS APPS")
+    out.append(f"Dialogue: 0,{_ts(1.0)},{_ts(total)},Bug,,0,0,0,,{{\\alpha&H50&\\fad(600,0)}}PASTOR BUILDS APPS")
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
@@ -289,7 +289,7 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Small,Oswald,50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
 Style: Big,Anton,200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
-Style: Mid,Anton,260,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
+Style: Mid,Anton,220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
 Style: Bar,Oswald,42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
 Style: Url,Oswald,52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
 
@@ -306,13 +306,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             cut = max(1, len(words) // 2)
             line1, rest = " ".join(words[:cut]), words[cut:]
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}THE PASTOR WHO BUILDS APPS")
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}PASTOR BUILDS APPS")
         L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
         L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},700)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line2} {{\\c{red}&}}{last}")
     else:  # outro: lockup in the top half, room below for YouTube's end screen
-        L.append(f"Dialogue: 0,{_ts(0)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},140)\\fad(250,400)}}THE PASTOR WHO")
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},300)\\fad(250,400)}}BUILDS {{\\c{red}&}}APPS")
-        L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},470)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
+        L.append(f"Dialogue: 0,{_ts(0)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},110)\\fad(250,400)}}PASTOR")
+        L.append(f"Dialogue: 0,{_ts(0.05)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},246)\\fad(250,400)}}BUILDS")
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},382)\\fad(250,400)}}{{\\c{red}&}}APPS")
+        L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},530)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
         L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
         L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP  {PITCH_URL}")
     return head + "\n".join(L) + "\n"

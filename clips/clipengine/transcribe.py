@@ -25,7 +25,7 @@ def transcribe(audio_wav: Path, out_json: Path, model: str = "small.en", log=pri
     segments, info = m.transcribe(
         audio, language="en", word_timestamps=True, vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 400}, beam_size=5,
-        initial_prompt="The Pastor Who Builds Apps. A podcast about faith, AI, Claude, apps and church.",
+        initial_prompt="Pastor Builds Apps. A podcast about faith, AI, Claude, apps and church.",
     )
     words = []
     for seg in segments:

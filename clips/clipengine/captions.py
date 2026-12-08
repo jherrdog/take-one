@@ -72,12 +72,12 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
         title_end = min(3.6, clip_len)
         t = _clean(title)
         lines.append(f"Dialogue: 2,{_ts(0)},{_ts(title_end)},Kicker,,0,0,0,,"
-                     r"{\fad(120,150)}THE PASTOR WHO BUILDS APPS")
+                     r"{\fad(120,150)}PASTOR BUILDS APPS")
         lines.append(f"Dialogue: 2,{_ts(0)},{_ts(title_end)},Title,,0,0,0,,"
                      r"{\fad(120,150)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + t)
     if show_brand and clip_len > title_end + 1:
         lines.append(f"Dialogue: 1,{_ts(title_end)},{_ts(clip_len)},Bug,,0,0,0,,"
-                     r"{\fad(250,0)\alpha&H30&}THE PASTOR WHO BUILDS APPS")
+                     r"{\fad(250,0)\alpha&H30&}PASTOR BUILDS APPS")
 
     rel = [{**w, "s": w["s"] - clip_start, "e": w["e"] - clip_start} for w in words
            if w["e"] > clip_start and w["s"] < clip_start + clip_len]
@@ -116,15 +116,15 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Small,Oswald,{int(84 * s)},{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
 Style: Big,Anton,{int(300 * s)},{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
 Style: Bar,Oswald,{int(46 * s)},{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,{int(14 * s)},0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,{_ts(0)},{_ts(length)},Small,,0,0,0,,{{\\pos({w // 2},{int(h * 0.25)})\\fad(150,0)}}THE PASTOR WHO
-Dialogue: 0,{_ts(0)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.5)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}BUILDS {{\\c{red}&}}APPS
-Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.77)})\\fad(200,0)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US
+Dialogue: 0,{_ts(0)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}PASTOR
+Dialogue: 0,{_ts(0.06)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17 + 190 * s)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}BUILDS
+Dialogue: 0,{_ts(0.12)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17 + 380 * s)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}{{\\c{red}&}}APPS
+Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.72)})\\fad(200,0)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US
 """
 
 
