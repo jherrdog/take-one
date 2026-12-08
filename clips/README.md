@@ -23,6 +23,10 @@ Everything lands in a `Clips` folder next to the recording.
 
 Record the build beforehand in Take One, talking out loud as you go, and put the take (or any screen recording) in the episode's `Screen` folder. When the episode is made, every time you talk about a moment of the build on camera, the picture cuts to it: the slow stretches fast-forward, the moment itself plays at normal speed with a push-in on what changed, a label slides in (THE ASK, THE BUG, IT WORKS…), and your voice keeps going underneath. What makes it work best: say what you're doing while you build, press ✅ Good bit when something works, and make the text big.
 
+## Journey packs (the story of the build, ready before you record)
+
+Every episode can have a journey pack in its `Journey` folder (`journey.json` plus `screens/`): the real steps of how that build happened, each with your own question, the real answer, the decision, and remade screens. Show HQ shows the highlights as the episode's filming flow. When the episode is made, each step lands on the line where you talk about it, in story order: chat steps animate (your message types in, the reply pops in), screens whip in and push in, and the decision slides up as THE CALL. Steps you don't mention, or that haven't happened yet, are skipped. In Final Cut they sit on their own lane with a marker per step.
+
 ## Who picks the moments
 
 1. **Claude, in the project** (best): Claude reads the transcript and writes `moments.json`.
@@ -52,6 +56,7 @@ make-clips.sh <folder or video> [--count 5] [--angle2 side.mov] [--audio mic.wav
 | Reframe to 9:16 | `clipengine/reframe.py` | Finds your face; locked-off shots like a camera operator, slow pans only if you move |
 | Shots and angles | `clipengine/render.py` | Cuts on pauses every 4 to 8 seconds, alternating angles |
 | Captions | `clipengine/captions.py` | Anton on cream with black outline, the spoken word in red, fillers ("um") dropped |
+| Journey packs | `clipengine/journey.py` | Matches each step of the episode's journey pack to your line, renders the animated chat, screen and THE CALL inserts |
 | Screen cut-ins | `clipengine/broll.py` | Matches what you say on camera to the screen recording (its narration, OCR, on-screen changes), speed-ramps the lead-up |
 | Timeline | `clipengine/fcpxml.py` | FCPXML 1.9, checked against Apple's DTD |
 

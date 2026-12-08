@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import broll, captions
+from . import broll, captions, journey
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
@@ -401,7 +401,7 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     for k, ins in enumerate(inserts):
         res.append(f'<asset id="s{k + 1}" name={quoteattr(ins["file"].stem)} start="0s" duration="{f30(ins["e"] - ins["s"])}" '
                    f'hasVideo="1" format="r1" videoSources="1">'
-                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/screen/" + ins["file"].name))}/></asset>')
+                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + ins.get("dir", "screen") + "/" + ins["file"].name))}/></asset>')
     spine, pos = [], 0.0
     spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
     pos += hook_len
@@ -425,8 +425,12 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
         conn = ""
         for k, ins in enumerate(inserts):   # screen cut-ins ride on the lane above, starting inside this shot
             if edit0 - 1e-4 <= ins["s"] < edit0 + d - 1e-4:
-                conn += (f'<asset-clip ref="s{k + 1}" lane="1" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
-                         f'name={quoteattr("Screen: " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
+                kind = "Journey" if ins.get("kind") == "journey" else "Screen"
+                conn += (f'<asset-clip ref="s{k + 1}" lane="{2 if kind == "Journey" else 1}" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
+                         f'name={quoteattr(kind + ": " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
+                if kind == "Journey":   # a marker on his line, so every step is easy to find in Final Cut
+                    marks += (f'<marker start="{src_t(sh["s"] + ins["s"] - edit0)}" duration="{fd}" '
+                              f'value={quoteattr("Step " + str(ins["step"]["n"]) + ": " + ins["label"])}/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
         spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
@@ -478,6 +482,9 @@ def main(argv=None) -> int:
                     help="screen recording, Take One take folder or folder of them to cut to (default: the "
                          "episode's Screen folder, or episode.json's screen.sources)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
+    ap.add_argument("--journey", help="the episode's journey pack (journey.json); default: episode.json's "
+                    "\"journey\", or a Journey folder next to Clips")
+    ap.add_argument("--no-journey", action="store_true", help="no journey-pack inserts")
     ap.add_argument("--model", default=__import__("os").environ.get("CLIPENGINE_MODEL", "small.en"),
                     help="speech model for the screen recordings' narration")
     args = ap.parse_args(argv)
@@ -534,6 +541,20 @@ def main(argv=None) -> int:
             sdir = clips / "screen"
             sdir.mkdir(exist_ok=True)
             broll.render_all(inserts, idxs, sdir, work)
+            for ins in inserts:
+                ins["dir"] = "screen"
+
+    # journey pack: the remade screens, questions and decisions of how the build happened,
+    # each landing on the line where he talks about that step
+    jins = []
+    pack_path = None if args.no_journey else (Path(args.journey) if args.journey else
+                                               journey.find_pack(Path(args.video), clips, plan))
+    if pack_path and pack_path.exists():
+        pack = journey.load_pack(pack_path)
+        jins = journey.plan_inserts(pack, sents, set(plan.get("drop_sentences", [])), to_edit, clips,
+                                    busy=[(i["s"], i["e"]) for i in inserts])
+        journey.render_all(jins, clips / "journey")
+    inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
     # video, shot by shot
     vparts = []
@@ -576,7 +597,8 @@ def main(argv=None) -> int:
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
-      ins_in, chain, last = [], "", "0:v"
+      # graphics first, inserts on top: a full-screen insert covers the name bar and the bug
+      ins_in, chain, last = [], f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];", "g"
       for k, ins in enumerate(inserts):
           ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
           chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
@@ -584,7 +606,7 @@ def main(argv=None) -> int:
           last = f"o{k}"
       run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
          "-filter_complex",
-         chain + f"[{last}]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
+         chain + f"[{last}]null[v];"
          "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
@@ -659,7 +681,11 @@ def main(argv=None) -> int:
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
             "offset": offset,
             "screen_cut_ins": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
-                                "label": i["label"], "sentence": i["sentence"], **i["render"]} for i in inserts]}
+                                "label": i["label"], "sentence": i["sentence"], **i["render"]}
+                               for i in inserts if i.get("kind") != "journey"],
+            "journey_steps": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
+                               "step": i["step"]["n"], "label": i["label"], "sentence": i["sentence"]}
+                              for i in inserts if i.get("kind") == "journey"]}
     (clips / "episode.json").write_text(json.dumps(meta, indent=1))
     if args.original:
         num, den = (int(x) for x in args.original_fps.split("/"))

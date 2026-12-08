@@ -73,3 +73,12 @@ When Jeremy recorded the build beforehand, `clipengine.episode` cuts to it every
   `at` is the screen moment that plays at normal speed; the cut-in covers sentences 41-43 (3-16 s).
 - Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode.json`.
 - Tell Jeremy what to record (he asked): Take One while he builds, talking out loud; the ask, the build, first run, the bug, the fix, the reveal; ✅ Good bit when something works; big text, one window, Do Not Disturb.
+
+## Journey packs (every episode)
+
+Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets added to that episode's journey pack, without being asked.
+- Source of truth: project files `podcast/episodes/<episode id>/journey.json` + `screens/`; Show HQ db doc `journey/<episode id>` (same steps; screens as `journey/<id>/<file>.jpg` published in the Show HQ artifact); on the Mac `~/Movies/Pastor Who Builds Apps/<Episode>/Journey/`.
+- Step: `{n, id, act, date, label, highlight, question[] (his words, verbatim), answer (real reply, trimmed with …), decision, talk ([brackets] for his story), cue, screens[], status?: "waiting"}`. 6 to 8 highlights per episode, simple, things the audience relates to. Never invent his stories.
+- Add a step: `python -m clipengine.journey add <journey.json> --label "..." --question "..." --answer "..." --decision "..." --cue "..." [--screen file.png] [--highlight]`, or fill a waiting step with `--fill <id>`.
+- Check where steps land: `python -m clipengine.journey <journey.json> --clips <Clips>`; quick look at the pack: `--sample out.mp4 [--highlights]`.
+- The episode maker finds the pack by itself (episode.json `"journey"`, or the episode's `Journey` folder); `--no-journey` turns it off. Review `Clips/journey-inserts.json`.
