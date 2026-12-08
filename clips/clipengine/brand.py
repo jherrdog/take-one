@@ -5,6 +5,15 @@ CREAM = "#F5F0E6"
 BLACK = "#1a1a1a"
 RED = "#FF4F00"  # International Orange, matches the site and YouTube
 FONTS_DIR = Path(__file__).resolve().parent.parent / "fonts"
+# The PBA badge (Alfa Slab PB, orange A, cream disc, pink ring). Source: podcast/brand/pba-mark.
+BADGE = Path(__file__).resolve().parent.parent / "assets" / "pba-badge.png"
+
+
+def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9) -> str:
+    """filter_complex piece: lays the looped badge input over `src`, fading in at `start`."""
+    return (f"[{badge_in}]scale={size}:{size},format=rgba,colorchannelmixer=aa={opacity},"
+            f"fade=t=in:st={start:.2f}:d=0.6:alpha=1[pba];"
+            f"[{src}][pba]overlay=x={x}:y={y}:shortest=1[{out}]")
 
 
 def ass_color(hex_rgb: str, alpha: int = 0) -> str:

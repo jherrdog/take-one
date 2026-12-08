@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import captions
-from .brand import FONTS_DIR, CREAM, ffmpeg_color
+from .brand import FONTS_DIR, CREAM, ffmpeg_color, BADGE, badge_overlay
 from .media import VideoInfo, run
 from .reframe import shot_window, track
 
@@ -137,14 +137,18 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
 
     title = clip.get("title") or ""
     ass = cdir / "captions.ass"
-    ass.write_text(captions.build_ass(words, start, length, title))
+    # brand bug = the PBA badge, overlaid below once the title card is gone
+    ass.write_text(captions.build_ass(words, start, length, title, show_brand=False))
+    badge_from = min(3.6, length) if title else 0.0
     name = f"clip-{n:02d}-{slug(title)}"
     final = out_dir / f"{name}.mp4"
     a_start = start + src.audio_offset
-    vf = f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'"
+    fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
+          + badge_overlay("g", "2:v", "v", 150, "(W-w)/2", "120", badge_from))
     af = f"loudnorm=I=-14:TP=-1.2:LRA=11,afade=t=in:d=0.04,afade=t=out:st={max(0, length - 0.35):.2f}:d=0.35"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-ss", f"{max(0, a_start):.3f}", "-t", f"{length:.3f}",
-         "-i", str(src.audio), "-map", "0:v", "-map", "1:a", "-vf", vf, "-af", af,
+         "-i", str(src.audio), "-loop", "1", "-i", str(BADGE),
+         "-filter_complex", fc, "-map", "[v]", "-map", "1:a", "-af", af,
          *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
          "-movflags", "+faststart", "-shortest", str(final)])
     thumb = out_dir / f"{name}.jpg"
