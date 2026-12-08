@@ -89,10 +89,10 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
     if pitch_reminder and clip_len > 8:
         # Pitch an App rule (Jeremy): every pitch must be 3 sentences or less. Last 4 s of the clip.
         a = max(title_end + 0.5, clip_len - 4.0)
-        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\fad(200,0)}}PITCH AN APP")
+        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},320)\\fad(200,0)}}PITCH AN APP")
         lines.append(f"Dialogue: 3,{_ts(a + 0.1)},{_ts(clip_len)},Title,,0,0,0,,"
-                     r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + PITCH_RULE)
-        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\fad(200,0)}}{PITCH_URL}")
+                     f"{{\\an8\\pos({W // 2},395)}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + PITCH_RULE)
+        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},540)\\fad(200,0)}}{PITCH_URL}")
     pg = pages(rel)
     for k, page in enumerate(pg):
         p_start = max(0.0, page[0]["s"])

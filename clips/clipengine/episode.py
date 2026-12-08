@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import broll, captions, journey
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
@@ -240,8 +240,7 @@ Style: Url,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
-    # corner bug, the whole way through
-    out.append(f"Dialogue: 0,{_ts(1.0)},{_ts(total)},Bug,,0,0,0,,{{\\alpha&H50&\\fad(600,0)}}PASTOR BUILDS APPS")
+    # corner bug: the PBA badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
@@ -598,14 +597,19 @@ def main(argv=None) -> int:
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
-      # graphics first, inserts on top: a full-screen insert covers the name bar and the bug
-      ins_in, chain, last = [], f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];", "g"
+      # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
+      # the watermark (journey inserts carry their own badge in the same corner)
+      badge_in = len(inserts) + 2
+      ins_in, last = [], "g"
+      chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
+               + badge_overlay("g0", f"{badge_in}:v", "g", 118, "W-w-40", "36", 1.0) + ";")
       for k, ins in enumerate(inserts):
           ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
           chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
                     f"{ins['e'] - 0.001:.4f})'[o{k}];")
           last = f"o{k}"
       run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
+         "-loop", "1", "-i", str(BADGE),
          "-filter_complex",
          chain + f"[{last}]null[v];"
          "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
