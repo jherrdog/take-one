@@ -73,3 +73,16 @@ When Jeremy recorded the build beforehand, `clipengine.episode` cuts to it every
   `at` is the screen moment that plays at normal speed; the cut-in covers sentences 41-43 (3-16 s).
 - Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode.json`.
 - Tell Jeremy what to record (he asked): Take One while he builds, talking out loud; the ask, the build, first run, the bug, the fix, the reveal; ✅ Good bit when something works; big text, one window, Do Not Disturb.
+
+## Filming viewer cue markers (chapters and good bits for free)
+Jeremy films with the PBA app's **Filming viewer** (a Keynote-style cue deck). After the clap it logs
+every beat he moves to and every G (good bit) / X (cut this) as seconds after the clap, in
+`<Episode>/Raw/cue-markers.json` on the Mac (also db doc `film/<episode id>` in the PBA app artifact,
+readable from the cloud with db_get). Episode 1 has two takes: part `a` (today) and part `b` (the reveal,
+recorded after he watches the cut).
+- `python3 -m clipengine.cues <cue-markers.json> --video <camera A> --clips <Clips> [--part a] [--plan episode.json]`
+  finds the clap in camera A's sound, prints the chapters (sentence ids) and the marks as video times,
+  writes `Clips/cue-marks.json`, and fills `chapters` in episode.json if it has none.
+- `clipengine.episode` does the same on its own when episode.json has no `chapters` (or pass `--cues`).
+- Use the good bits as strong candidates for the cold open and the vertical clips, and treat cut marks
+  as lines to drop (check the transcript first). His own marks beat the built-in scorer.

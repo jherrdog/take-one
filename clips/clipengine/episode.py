@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import broll, captions
+from . import broll, captions, cues
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
@@ -476,6 +476,8 @@ def main(argv=None) -> int:
     ap.add_argument("--screen", action="append", default=[],
                     help="screen recording, Take One take folder or folder of them to cut to (default: the "
                          "episode's Screen folder, or episode.json's screen.sources)")
+    ap.add_argument("--cues", help="cue-markers.json from the PBA app's filming viewer (default: found next to the "
+                    "video or in the episode's Raw folder; used for chapters when episode.json has none)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
     ap.add_argument("--model", default=__import__("os").environ.get("CLIPENGINE_MODEL", "small.en"),
                     help="speech model for the screen recordings' narration")
@@ -512,6 +514,12 @@ def main(argv=None) -> int:
     for w in words:
         if any(p["s"] <= w["s"] and w["e"] <= p["e"] + 0.05 for p in pieces):
             words_edit.append({**w, "s": to_edit(w["s"]), "e": to_edit(min(w["e"], next(p["e"] for p in pieces if p["s"] <= w["s"] <= p["e"])))})
+    if not plan.get("chapters") or args.cues:              # the filming viewer's beat log, if he used it
+        info = cues.apply(plan, Path(args.video), clips, sents, work, Path(args.cues) if args.cues else None)
+        if info:
+            print(f"cues: clap at {info['clap']}s, {len(info.get('chapters', []))} chapters, {len(info['marks'])} marks")
+    if not plan.get("chapters"):
+        plan["chapters"] = [[sents[0]["id"], plan.get("title", "Episode")]]
     chapters_edit = [(to_edit(by_id[i]["s"]) or 0.0, name) for i, name in plan["chapters"]]
     chapters_edit[0] = (0.0, chapters_edit[0][1])
     emph_edit = [(to_edit(a), to_edit(b)) for a, b in emph_src if to_edit(a) is not None and to_edit(b) is not None]

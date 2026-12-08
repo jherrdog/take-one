@@ -79,3 +79,18 @@ info = broll.render_insert(idx, ins[0]["at"], 2.0, "IT WORKS", tmp / "cut.mp4", 
 assert abs(probe(tmp / "cut.mp4").duration - 2.0) < 0.1, info
 print(f"screen cut-ins: ok (lands at {ins[0]['at']}s, fast-forward {speed:.1f}x)")
 print("all good")
+
+# filming viewer cue markers: the clap in a.mp4 is at 2 s; viewer time 0 = the clap
+from clipengine import cues  # noqa: E402
+clap_t, strength = cues.find_clap(tmp / "a.mp4", tmp / "cuework")
+print(f"cues: clap found at {clap_t:.2f}s (strength {strength:.1f})")
+assert abs(clap_t - 2.0) < 0.05, clap_t
+sents = [{"id": i, "s": 2.5 + i * 3.0, "e": 4.5 + i * 3.0, "text": f"line {i}"} for i in range(12)]
+take = {"clapAt": 1, "cues": [{"t": 0.9, "chapter": ""}, {"t": 2.0, "chapter": "Hello"},
+                              {"t": 3.0, "chapter": "Why"}, {"t": 30.0, "chapter": "Pitch an App"}],
+        "marks": [{"t": 10.0, "kind": "good", "beat": "why"}]}
+ch = cues.chapters(take, clap_t, sents, min_gap=0.5)
+assert [n for _, n in ch] == ["Hello", "Why", "Pitch an App"], ch
+assert ch[-1][0] == 10, ch   # 2 + 30 - 2 = 30 s -> first sentence starting at or after 30 s is id 10 (32.5 s)
+assert cues.marks(take, clap_t)[0]["t"] == round(clap_t + 10.0, 2)
+print("cues: chapters and marks ok")
