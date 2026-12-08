@@ -177,7 +177,7 @@ def _ts(t: float) -> str:
     return captions._ts(t)
 
 
-PITCH_URL = "PASTORWHOBUILDSAPPS.COM/PITCH"
+PITCH_URL = "PASTORBUILDSAPPS.COM/PITCH"
 
 
 def is_pitch(title: str) -> bool:
@@ -313,7 +313,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         L.append(f"Dialogue: 0,{_ts(0.05)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},246)\\fad(250,400)}}BUILDS")
         L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},382)\\fad(250,400)}}{{\\c{red}&}}APPS")
         L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},530)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
-        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
+        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORBUILDSAPPS.COM")
         L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
