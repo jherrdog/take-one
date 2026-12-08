@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import broll, captions
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
@@ -239,8 +239,7 @@ Style: Url,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
-    # corner bug, the whole way through
-    out.append(f"Dialogue: 0,{_ts(1.0)},{_ts(total)},Bug,,0,0,0,,{{\\alpha&H50&\\fad(600,0)}}PASTOR BUILDS APPS")
+    # corner bug: the PBA badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
@@ -582,9 +581,12 @@ def main(argv=None) -> int:
           chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
                     f"{ins['e'] - 0.001:.4f})'[o{k}];")
           last = f"o{k}"
+      badge_in = len(inserts) + 2
       run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
+         "-loop", "1", "-i", str(BADGE),
          "-filter_complex",
-         chain + f"[{last}]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
+         chain + f"[{last}]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
+         + badge_overlay("g", f"{badge_in}:v", "v", 118, "W-w-40", "36", 1.0) + ";"
          "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
