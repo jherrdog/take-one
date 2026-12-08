@@ -15,3 +15,8 @@ def ass_color(hex_rgb: str, alpha: int = 0) -> str:
 
 def ffmpeg_color(hex_rgb: str) -> str:
     return "0x" + hex_rgb.lstrip("#")
+
+
+# Pitch an App (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.
+PITCH_URL = "PASTORWHOBUILDSAPPS.COM/PITCH"
+PITCH_RULE = "3 SENTENCES OR LESS"

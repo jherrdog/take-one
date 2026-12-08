@@ -177,7 +177,7 @@ def _ts(t: float) -> str:
     return captions._ts(t)
 
 
-PITCH_URL = "PASTORWHOBUILDSAPPS.COM/PITCH"
+from .brand import PITCH_URL, PITCH_RULE
 
 
 def is_pitch(title: str) -> bool:
@@ -198,6 +198,7 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},PitchK,,0,0,0,,{{{mv.format(y=70)}}}PITCH AN APP")
     out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=150)}}}"
                f"{captions._clean(p.get('app') or 'You pitch it. I build it.')}")
+    out.append(f"Dialogue: 2,{_ts(a + 0.5)},{_ts(b)},Role,,0,0,0,,{{{mv.format(y=250)}}}THE RULE: {PITCH_RULE}")
     if p.get("from") and end - start > 10:
         c, d = b + 0.6, min(end, b + 6.6)
         slide = r"\move(-700,{y},90,{y},0,260)\fad(0,250)"
@@ -209,7 +210,7 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
         out.append(f"Dialogue: 3,{_ts(v)},{_ts(w)},Stamp,,0,0,0,,{{{stamp}}}{captions._clean(p['verdict']).upper()}")
     if end - start > 20:  # the call to pitch, in the last stretch of the segment
         c, d = max(start + 8, end - 9.0), end - 0.4
-        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS  {PITCH_URL}")
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS IN {PITCH_RULE}  {PITCH_URL}")
     return out
 
 
@@ -315,7 +316,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},382)\\fad(250,400)}}{{\\c{red}&}}APPS")
         L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},530)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
         L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORWHOBUILDSAPPS.COM")
-        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP  {PITCH_URL}")
+        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 
