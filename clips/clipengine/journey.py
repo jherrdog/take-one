@@ -276,7 +276,7 @@ _BADGES: dict = {}
 
 
 def _badge(size: int):
-    """The official PBA badge (pink ring, cream, Alfa Slab PBA), cached per size."""
+    """The official PBA badge (Alfa Slab One PBA on cream, pink ring; from podcast/brand/pba-mark), cached per size."""
     if size not in _BADGES:
         try:
             _BADGES[size] = Image.open(BADGE_PATH).convert("RGBA").resize((size, size), Image.LANCZOS)
