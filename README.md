@@ -6,7 +6,7 @@ A native Mac screen recorder built for **Pastor Builds Apps**. It records your s
 
 ## What a take looks like
 
-Every recording is a folder in `~/Movies/Take One/`:
+Every recording is a folder in `~/Movies/Pastor Who Builds Apps/Recordings/` (`~/Movies/Take One` is a link to it), next to everything else made for the show:
 
 ```
 Take 2026-12-04 21.30.05/
