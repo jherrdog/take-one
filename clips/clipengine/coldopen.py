@@ -50,7 +50,18 @@ from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, write_wa
 FPS = 30
 W, H = 1920, 1080
 BAR = 104                 # cinematic letterbox, 2.2:1 picture
-SOUNDFONT = "/usr/share/sounds/sf2/FluidR3_GM.sf2"
+def _find_soundfont() -> str | None:
+    """FluidR3 GM: apt's path in the cloud; on the Mac, where make-clips.sh puts it (or Homebrew's share)."""
+    import glob
+    import os
+    cands = [os.environ.get("CLIPENGINE_SOUNDFONT") or "", "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+             str(Path.home() / "Library/Application Support/Take One/FluidR3_GM.sf2"),
+             *sorted(glob.glob("/opt/homebrew/share/soundfonts/*.sf[23]")),
+             *sorted(glob.glob("/usr/local/share/soundfonts/*.sf[23]"))]
+    return next((c for c in cands if c and Path(c).exists()), None)
+
+
+SOUNDFONT = _find_soundfont() or "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 
 # ---------- picking the exact words ----------
@@ -288,6 +299,11 @@ def render_score(sc: Score, work: Path, name: str, length: float) -> np.ndarray:
     mid = work / f"{name}.mid"
     sc.write(mid, PROGRAMS)
     wav = work / f"{name}.wav"
+    import shutil
+    if not (shutil.which("fluidsynth") and Path(SOUNDFONT).exists()):
+        # no synth on this machine: a plainer built-in voice, so the episode still gets made
+        print("  (music: fluidsynth or its soundfont isn't installed here; using the simple built-in sound)")
+        return _simple_render(sc, length)
     subprocess.run(["fluidsynth", "-ni", "-g", "0.8", "-r", str(SR), "-F", str(wav), SOUNDFONT, str(mid)],
                    check=True, capture_output=True)
     with wave.open(str(wav)) as w:
@@ -297,6 +313,32 @@ def render_score(sc: Score, work: Path, name: str, length: float) -> np.ndarray:
     if len(x) < n:
         x = np.pad(x, ((0, n - len(x)), (0, 0)))
     return x[:n]
+
+
+def _simple_render(sc: Score, length: float) -> np.ndarray:
+    """Every note as soft additive tones with an envelope: a warm pad, not an orchestra."""
+    n = int(length * SR)
+    out = np.zeros(n, np.float32)
+    on = {}
+    for tick, kind, ch, a, b in sorted(sc.ev, key=lambda e: (e[0], e[1])):
+        t = tick / sc.TPB
+        if kind == 1:
+            on[(ch, a)] = (t, b)
+        elif kind == 0 and (ch, a) in on:
+            t0, vel = on.pop((ch, a))
+            i0, i1 = int(t0 * SR), min(n, int((t + 0.6) * SR))
+            if i1 <= i0:
+                continue
+            tt = np.arange(i1 - i0) / SR
+            f = 440.0 * 2 ** ((a - 69) / 12)
+            tone = np.sin(2 * np.pi * f * tt) + 0.35 * np.sin(4 * np.pi * f * tt) + 0.15 * np.sin(6 * np.pi * f * tt)
+            dur = max(0.05, t - t0)
+            env = np.minimum(1, tt / 0.04) * np.where(tt < dur, 1.0, np.exp(-(tt - dur) / 0.25)) * np.exp(-tt / 6)
+            out[i0:i1] += (0.08 * vel / 127 * tone * env).astype(np.float32)
+    peak = np.abs(out).max()
+    if peak > 0.9:
+        out *= 0.9 / peak
+    return np.stack([out, out], axis=1)
 
 
 def level(x: np.ndarray, target_db: np.ndarray, win: float = 1.2, max_gain_db: float = 30) -> np.ndarray:

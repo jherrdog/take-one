@@ -37,6 +37,24 @@ if ! command -v tesseract >/dev/null && command -v brew >/dev/null; then
   brew install tesseract || echo "  (skipped: screen recordings will be matched by what you say in them)"
 fi
 
+if ! command -v fluidsynth >/dev/null && command -v brew >/dev/null; then
+  say_step "Installing fluidsynth, for the cold open's music (once)"
+  brew install fluid-synth || echo "  (skipped: the music will use a simpler built-in sound)"
+fi
+SF="$SUPPORT/FluidR3_GM.sf2"
+if [[ ! -f "$SF" ]] && command -v fluidsynth >/dev/null; then
+  say_step "Getting the music instruments (FluidR3 GM soundfont, MIT licence, once)"
+  TMPD="$(mktemp -d)"
+  if curl -fsSL -o "$TMPD/sf.deb" "http://archive.ubuntu.com/ubuntu/pool/universe/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb" \
+     && (cd "$TMPD" && tar -xf sf.deb && tar -xf data.tar.* ./usr/share/sounds/sf2/FluidR3_GM.sf2) \
+     && mkdir -p "$SUPPORT" && mv "$TMPD/usr/share/sounds/sf2/FluidR3_GM.sf2" "$SF"; then
+    echo "  ok"
+  else
+    echo "  (couldn't get it: the music will use a simpler built-in sound)"
+  fi
+  rm -rf "$TMPD"
+fi
+
 if ! command -v uv >/dev/null; then
   say_step "Installing uv, a small Python manager (once)"
   curl -LsSf https://astral.sh/uv/install.sh | sh
