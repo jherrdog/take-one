@@ -131,6 +131,10 @@ Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets add
    (stereo, -14 LUFS). Fix every red check before asking for approval.
 3. Jeremy approves in the PBA app (Approve & post). That writes `Publish/approval.json` with exactly
    what may go out, the final words, and an optional go-live time.
-4. Only when Jeremy then says "post it" (his words, in the project): post the items in approval.json and
-   nothing else, one platform at a time, and record each link in approval.json `posted`. No
-   approval.json, or an item not in it: don't post it.
+4. Only when Jeremy then says "post it" (his words, in the project): on his Mac run
+   `"$HOME/Library/Application Support/Take One/clip-engine-env/bin/python" -m clipengine.post "<Episode>"`
+   from `/Applications/Take One.app/Contents/Resources/clip-engine` (`--dry-run` first to check). It posts
+   only approval.json's items through Upload-Post (YouTube, Shorts, TikTok, Instagram + Facebook, X) and
+   records each link in `posted`, so a re-run never posts twice. Spotify has no upload API: Jeremy drags
+   the episode into Spotify for Creators (Claude fills the words). No approval.json, or an item not in
+   it: don't post it. `--rehearsal` = the YouTube episode only, as Private.
