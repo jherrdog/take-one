@@ -40,7 +40,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 echo "▸ Adding the clip engine…"
 ENGINE="$APP/Contents/Resources/clip-engine"
 mkdir -p "$ENGINE"
-cp -R clips/clipengine clips/fonts clips/assets clips/make-clips.sh clips/requirements.txt "$ENGINE/"
+cp -R clips/clipengine clips/fonts clips/assets clips/make-clips.sh clips/make-publish.sh clips/requirements.txt "$ENGINE/"
 find "$ENGINE" -name '__pycache__' -prune -exec rm -rf {} +
 
 echo "▸ Making the icon…"

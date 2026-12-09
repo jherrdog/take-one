@@ -118,3 +118,19 @@ Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets add
 - Add a step: `python -m clipengine.journey add <journey.json> --label "..." --question "..." --answer "..." --decision "..." --cue "..." [--screen file.png] [--highlight]`, or fill a waiting step with `--fill <id>`.
 - Check where steps land: `python -m clipengine.journey <journey.json> --clips <Clips>`; quick look at the pack: `--sample out.mp4 [--highlights]`.
 - The episode maker finds the pack by itself (episode.json `"journey"`, or the episode's `Journey` folder); `--no-journey` turns it off. Review `Clips/journey-inserts.json`.
+
+## Get an episode ready to post ("post it" comes later)
+
+1. After the episode (`clipengine.episode` / `clipengine.join`) and the clips are made, write
+   `<Episode>/Publish/publish-plan.json` from the transcript: title, episode number, YouTube
+   `description`, Spotify `show_notes`, `tags`, and per-clip caption fixes (`clips: {"2": {...}}`).
+   Use Jeremy's real words; never write "Pastor Jeremy".
+2. Run `python -m clipengine.publish "<Episode>"` (on the Mac: `make-publish.sh "<Episode>"`, or the
+   PBA app's episode page > Approve & post > Get it ready to post). It writes `Publish/publish.json`,
+   `APPROVE AND POST.md`, the podcast MP3 (-16 LUFS, chapters, cover) and post-ready clip copies
+   (stereo, -14 LUFS). Fix every red check before asking for approval.
+3. Jeremy approves in the PBA app (Approve & post). That writes `Publish/approval.json` with exactly
+   what may go out, the final words, and an optional go-live time.
+4. Only when Jeremy then says "post it" (his words, in the project): post the items in approval.json and
+   nothing else, one platform at a time, and record each link in approval.json `posted`. No
+   approval.json, or an item not in it: don't post it.

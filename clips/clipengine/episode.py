@@ -44,6 +44,13 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 
 # ---------- audio helpers ----------
 
+# Pro voice polish before the compressor (2026-12-09, for the basement studio): rumble and furnace
+# hum below 80 Hz out, gentle noise reduction that follows the room's noise floor, a little less
+# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+, then soften harsh "s" sounds.
+VOICE_POLISH = ("highpass=f=80:poles=2,afftdn=nr=8:nf=-50:tn=1,"
+                "equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=3500:t=q:w=1.4:g=1.5,deesser=i=0.35:m=0.5:f=0.5")
+
+
 def load_audio(path: Path, work: Path) -> np.ndarray:
     work.mkdir(parents=True, exist_ok=True)
     wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)}.wav"
@@ -711,7 +718,7 @@ def main(argv=None) -> int:
          "-loop", "1", "-i", str(BADGE),
          "-filter_complex",
          chain + f"[{last}]null[v];"
-         "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
+         f"[1:a]{VOICE_POLISH},acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
@@ -776,6 +783,9 @@ def main(argv=None) -> int:
     mix = work / "episode_audio.wav"
     write_wav(mix, audio_all.reshape(-1), channels=2)
     run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
+         # a peak limiter at -1.5 dB so the AAC file stays under -1 dBTP (YouTube/Spotify spec; the
+         # practice episode measured -0.3 dBTP without it)
+         "-af", "alimiter=limit=0.84:attack=2:release=50:level=false",
          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
          str(episode)])
 
