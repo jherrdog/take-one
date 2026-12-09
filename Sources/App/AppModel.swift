@@ -110,7 +110,15 @@ final class AppModel: ObservableObject {
     // MARK: Episodes from the PBA app
 
     func checkEpisodeHandoff() {
-        guard !isBusy, let h = EpisodeHandoff.take() else { return }
+        guard !isBusy else { return }
+        let h: EpisodeHandoff
+        do {
+            guard let got = try EpisodeHandoff.take() else { return }
+            h = got
+        } catch {
+            errorMessage = "The PBA app sent an episode, but Take One couldn't read it. Press Record with Take One again; if it keeps happening, tell Claude. (\(error))"
+            return
+        }
         try? FileManager.default.createDirectory(at: h.rawURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: h.clipsURL, withIntermediateDirectories: true)
         if episode == nil { folderBeforeEpisode = saveFolder }
