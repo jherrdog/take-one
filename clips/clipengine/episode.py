@@ -512,8 +512,8 @@ def main(argv=None) -> int:
     ap.add_argument("--angle2-original", help="path of the second camera's original file on the Mac, for the timeline")
     ap.add_argument("--one-camera", action="store_true", help="ignore a second camera")
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
-    ap.add_argument("--original-fps", default="60000/1001")
-    ap.add_argument("--original-size", default="3840x2160")
+    ap.add_argument("--original-fps", help="the original's frame rate, e.g. 30/1 (default: read from it, or the video)")
+    ap.add_argument("--original-size", help="the original's size, e.g. 3840x2160 (default: read from it, or the video)")
     ap.add_argument("--reuse-main", action="store_true", help="keep an already rendered main edit")
     ap.add_argument("--closing-bed", type=int, default=1,
                     help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
@@ -775,18 +775,44 @@ def main(argv=None) -> int:
                               for i in inserts if i.get("kind") == "journey"]}
     # what was made (not the plan: Claude often keeps the plan, episode.json, in this same folder)
     (clips / "episode-made.json").write_text(json.dumps(meta, indent=1))
-    if args.original:
-        num, den = (int(x) for x in args.original_fps.split("/"))
-        ow, oh = (int(x) for x in args.original_size.split("x"))
+    # the Final Cut timeline: always made. On the Mac the video IS the original; from the cloud, pass
+    # --original with the Mac path (and its fps/size if that file isn't here to read)
+    original = args.original or str(Path(args.video).resolve())
+    if True:
+        here = Path(original) if Path(original).exists() else Path(args.video)
+        o = probe(here)
+        fr = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                  "-of", "csv=p=0", str(here)]).stdout.strip() or "30/1"
+        num, den = (int(x) for x in (args.original_fps or fr).split("/"))
+        ow, oh = (int(x) for x in (args.original_size or f"{o.width}x{o.height}").split("x"))
         # move title/outro cards next to the episode so the timeline can find them
         for p in (title_card, outro):
             (clips / f"episode-{p.name}").write_bytes(p.read_bytes())
-        fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", args.original, num, den, ow, oh, shots,
+        fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", original, num, den, ow, oh, shots,
                hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
                chapters_edit, plan["title"], args.mac_dir or str(clips), inserts,
                (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None)
+    deliver(clips, plan["title"])
     print(json.dumps(meta, indent=1))
     return 0
+
+
+def deliver(clips: Path, title: str) -> Path | None:
+    """Put the finished episode where Jeremy looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
+    root = next((d for d in [clips, *clips.resolve().parents][:4] if (d / "Raw").is_dir()), None)
+    if root is None:
+        return None
+    out = root / "Episode"
+    out.mkdir(exist_ok=True)
+    safe = re.sub(r'[\\/:*?"<>|]', "", title).strip() or "Episode"
+    import shutil
+    for src, name in ((clips / "episode.mp4", f"{safe}.mp4"), (clips / "episode.srt", f"{safe}.srt"),
+                      (clips / "episode-chapters.txt", "episode-chapters.txt"),
+                      (clips / f"{title} - Final Cut episode.fcpxml", f"{safe} - Final Cut episode.fcpxml")):
+        if src.exists():
+            shutil.copy2(src, out / name)
+    print(f"episode: copied to {out}")
+    return out
 
 
 if __name__ == "__main__":

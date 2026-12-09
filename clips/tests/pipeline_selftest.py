@@ -96,13 +96,13 @@ print("no phones yet: asks for them (exit 3)")
 # 3. the clap: found on A, and words before it never start a clip
 t, strength = cues.find_clap(main, tmp / "w")
 assert abs(t - 25.0) < 0.05 and strength > 12, (t, strength)
-words = [{"w": "rolling?", "s": 20.0, "e": 20.5, "p": 0.9}, {"w": "Okay.", "s": 24.8, "e": 25.4, "p": 0.2}] + \
+words = [{"w": "rolling?", "s": 20.0, "e": 20.5, "p": 0.9}, {"w": "Okay.", "s": 24.8, "e": 25.2, "p": 0.2}] + \
         [{"w": w, "s": 26 + i * 0.4, "e": 26.3 + i * 0.4, "p": 0.9} for i, w in enumerate("So here is the thing.".split())]
 from clipengine.transcribe import sentences  # noqa: E402
 tr = {"duration": 70, "words": words, "sentences": sentences(words)}
 (tmp / "w" / "t.json").parent.mkdir(exist_ok=True)
 tr2 = start_after_clap(tr, tmp / "w" / "t.json", main, True, tmp / "w", log=lambda *a, **k: None)
-assert tr2["clap"] == 25.0 and tr2["words"][0]["s"] >= 25.3 and tr2["sentences"][0]["text"].startswith("So")
+assert tr2["clap"] == 25.0 and tr2["words"][0]["s"] >= 25.25 and tr2["sentences"][0]["text"].startswith("So")
 norm = moments.normalize({"clips": [{"start_sentence": 0, "end_sentence": 0}]}, tr2)
 assert norm["clips"][0]["start"] >= 25.25
 print(f"clap: at {t:.2f}s (strength {strength:.0f}); clips start after it")

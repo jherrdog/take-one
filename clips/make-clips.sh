@@ -62,8 +62,10 @@ status=$?
 set -e
 
 if [[ $status -eq 0 ]]; then
-  open "$OUT"
-  [[ -f "$OUT/POST THESE.md" ]] && open -e "$OUT/POST THESE.md"
+  if [[ -z "${CLIPS_NO_OPEN:-}" ]]; then   # Take One opens the episode's copy itself
+    open "$OUT"
+    [[ -f "$OUT/POST THESE.md" ]] && open -e "$OUT/POST THESE.md"
+  fi
   printf "\n\033[1;32m✓ Done.\033[0m Your clips are open in Finder. You can close this window.\n"
 elif [[ $status -eq 3 ]]; then
   printf "\033[1mWaiting for the phone videos (see above).\033[0m You can close this window.\n"

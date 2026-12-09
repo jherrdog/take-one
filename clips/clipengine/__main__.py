@@ -91,16 +91,21 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
             if audio is None and info.get("micFile"):
                 audio = src / info["micFile"]
             args.audio_in_sync = bool(cam)       # Take One's mic runs on the same clock as its own camera
-            if not cam and src.parent.name.lower() == "raw":
-                # filming an episode: the cameras are the two phones; Take One has the screen and the mic
+            if src.parent.name.lower() == "raw":
+                # filming an episode: the cameras are the two phones; Take One has the screen and the mic.
+                # The phones beat a Mac camera Take One may also have recorded.
                 from . import phones
                 cams = phones.find(src, info)
-                if not cams:
+                if not cams and not cam:
                     raise NeedPhones(src.parent)
+            else:
+                cams = []
+            if cams:
                 main = cams[0]
                 if angle2 is None and len(cams) > 1:
                     angle2 = cams[1]
                 args.audio_in_sync = False
+                info = {**info, "cameraFile": main.name}   # so it isn't counted again as an extra video
             markers = read_markers(src / "markers.csv")
             title = title or info.get("title")
             extra = [p for p in src.iterdir() if is_video(p) and p.name not in
@@ -116,10 +121,6 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
             if audio is None:
                 auds = [p for p in src.iterdir() if p.suffix.lower() in AUDIO_EXT]
                 audio = auds[0] if len(auds) == 1 else None
-        if angle2 is None and not extra and src.parent.name.lower() == "raw" and take_json.exists():
-            # recording for an episode: the side phone's video sits loose in the episode's Raw folder
-            extra = sorted((p for p in src.parent.iterdir() if p.is_file() and not p.name.startswith(".")
-                            and is_video(p)), key=lambda p: p.stat().st_size, reverse=True)
         if angle2 is None and extra:
             side = [p for p in extra if any(k in p.stem.lower() for k in ("side", "angle", "cam2", "camera2", "b-cam", "bcam", "wide"))]
             angle2 = (side or extra)[0]

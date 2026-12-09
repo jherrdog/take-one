@@ -402,7 +402,7 @@ struct EpisodeBanner: View {
                     Button("Done with this episode") { model.endEpisode() }
                         .disabled(model.isBusy)
                 }
-                Text("Takes save to this episode's Raw folder. When you stop, the clips are made and land in its Clips folder, where the PBA app shows them.")
+                Text("Takes save to this episode's Raw folder. Filming on the phones? When you stop, AirDrop both phone videos to this Mac and press Make clips: Take One finds them (Downloads is fine), lines them up with the clap and puts the clips in the episode's Clips folder, where the PBA app shows them.")
                     .font(.callout).foregroundStyle(.secondary)
                 if !ep.cues.isEmpty {
                     CueCard(cues: ep.cues, index: min(model.cueIndex, ep.cues.count - 1))

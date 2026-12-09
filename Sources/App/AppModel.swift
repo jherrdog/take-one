@@ -414,8 +414,13 @@ final class AppModel: ObservableObject {
 
         // Recording for an episode: make the clips right away and put them in the episode's Clips folder.
         if let ep = episode, let take = takes.first(where: { $0.folderName == folder.lastPathComponent }) {
-            status = "Saved \(takeTitle). Making clips for \(ep.displayName)…"
-            makeClips(take, into: ep.clipsURL)
+            if take.cameraFile != nil {
+                status = "Saved \(takeTitle). Making clips for \(ep.displayName)…"
+                makeClips(take, into: ep.clipsURL)
+            } else {
+                // Filmed on the two phones: their videos have to reach the Mac first.
+                status = "Saved \(takeTitle). AirDrop both phone videos to this Mac, then press Make clips."
+            }
         }
     }
 
@@ -493,6 +498,13 @@ final class AppModel: ObservableObject {
             return
         }
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        // A take in an episode's Raw folder always sends its clips to that episode's Clips folder,
+        // also when Make clips is pressed again later (say, after the phone videos came in).
+        var episodeClips = episodeClips
+        let parent = folder(for: take).deletingLastPathComponent()
+        if episodeClips == nil, parent.lastPathComponent == "Raw" {
+            episodeClips = parent.deletingLastPathComponent().appendingPathComponent("Clips", isDirectory: true)
+        }
         var script = """
         #!/bin/bash
         clear
@@ -505,8 +517,9 @@ final class AppModel: ObservableObject {
             script = """
             #!/bin/bash
             clear
-            /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path)) && \\
-              [ -d \(q(made)) ] && mkdir -p \(q(into)) && /usr/bin/ditto \(q(made)) \(q(into)) && \\
+            CLIPS_NO_OPEN=1 /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path)) && \\
+              [ -d \(q(made)) ] && mkdir -p \(q(into)) && /usr/bin/rsync -a --exclude .work \(q(made))/ \(q(into))/ && \\
+              open \(q(into)) && \\
               printf "\\n\\033[1;32m✓ The clips are in the episode's Clips folder. The PBA app shows them on the episode page.\\033[0m\\n"
 
             """
