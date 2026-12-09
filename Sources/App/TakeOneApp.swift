@@ -48,6 +48,9 @@ struct MenuBarContent: View {
                 .keyboardShortcut("x", modifiers: [.control, .option, .command])
             Button("📍 Marker") { model.addMarker(.note) }
                 .keyboardShortcut("m", modifiers: [.control, .option, .command])
+            if model.episode != nil {
+                Button("➡️ Next cue") { model.nextCue() }
+            }
         }
         Divider()
         if let last = model.takes.first {
