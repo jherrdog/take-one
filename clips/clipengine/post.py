@@ -30,8 +30,11 @@ def _secret(env: str, name: str, default: str | None = None) -> str | None:
     v = os.environ.get(env)
     if v:
         return v.strip()
-    f = SUPPORT / name
-    return f.read_text().strip() if f.exists() else default
+    # also where TextEdit tends to save it: one folder up, with .txt added
+    for f in (SUPPORT / name, SUPPORT / (name + ".txt"), SUPPORT.parent / name, SUPPORT.parent / (name + ".txt")):
+        if f.exists() and f.read_text().strip():
+            return f.read_text().strip()
+    return default
 
 
 def local_tz() -> str:
