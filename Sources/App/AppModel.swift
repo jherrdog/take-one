@@ -29,6 +29,10 @@ final class AppModel: ObservableObject {
     @Published var screenPreview: CGImage?
     @Published var micLevel: Float = -160
     @Published var screenPermission = CGPreflightScreenCaptureAccess()
+    /// Set when the PBA app hands over an episode: takes go to its Raw folder, clips to its Clips folder.
+    @Published var episode: EpisodeHandoff?
+    @Published var cueIndex = 0
+    var folderBeforeEpisode: URL?
 
     @Published var displays: [SCDisplay] = []
     @Published var windows: [SCWindow] = []
@@ -91,6 +95,49 @@ final class AppModel: ObservableObject {
 
         HotKeys.shared.register { [weak self] action in self?.handleHotKey(action) }
         reloadTakes()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.checkEpisodeHandoff() }
+        }
+    }
+
+    // MARK: Episodes from the PBA app
+
+    func checkEpisodeHandoff() {
+        guard !isBusy, let h = EpisodeHandoff.take() else { return }
+        try? FileManager.default.createDirectory(at: h.rawURL, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: h.clipsURL, withIntermediateDirectories: true)
+        if episode == nil { folderBeforeEpisode = saveFolder }
+        episode = h
+        cueIndex = 0
+        saveFolder = h.rawURL
+        status = "Ready for \(h.displayName)"
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func endEpisode() {
+        guard !isBusy else { return }
+        episode = nil
+        cueIndex = 0
+        if let f = folderBeforeEpisode { saveFolder = f }
+        folderBeforeEpisode = nil
+        status = "Ready"
+    }
+
+    /// Moves to the next cue. While recording, it also drops a marker named after the cue.
+    func nextCue() {
+        guard let ep = episode, cueIndex + 1 < ep.cues.count else { return }
+        cueIndex += 1
+        let cue = ep.cues[cueIndex]
+        if phase == .recording, let start = recordingStartedAt {
+            let t = Date().timeIntervalSince(start)
+            markers.append(Marker(kind: .note, time: t, title: cue.title))
+            Overlay.shared.toast("📍 \(cue.title)", on: activeDisplayID)
+        }
+    }
+
+    func previousCue() {
+        guard cueIndex > 0 else { return }
+        cueIndex -= 1
     }
 
     /// Read from capture threads, so it's guarded by a lock rather than the main actor.
@@ -110,6 +157,7 @@ final class AppModel: ObservableObject {
     // MARK: Setup
 
     func onAppear() async {
+        checkEpisodeHandoff()
         await requestPermissions()
         await refreshSources()
         reconfigureCapture()
@@ -356,6 +404,12 @@ final class AppModel: ObservableObject {
         reloadTakes()
         refreshStillPreview()
         NSSound(named: "Glass")?.play()
+
+        // Recording for an episode: make the clips right away and put them in the episode's Clips folder.
+        if let ep = episode, let take = takes.first(where: { $0.folderName == folder.lastPathComponent }) {
+            status = "Saved \(takeTitle). Making clips for \(ep.displayName)…"
+            makeClips(take, into: ep.clipsURL)
+        }
     }
 
     private func screenStreamStopped(_ error: Error) {
@@ -426,18 +480,30 @@ final class AppModel: ObservableObject {
 
     /// Cuts vertical clips, the cold-open hook and the edit timeline for a take.
     /// Runs in a Terminal window so progress is visible; the Clips folder opens when it's done.
-    func makeClips(_ take: TakeInfo) {
+    func makeClips(_ take: TakeInfo, into episodeClips: URL? = nil) {
         guard let engine = clipEngineFolder else {
             errorMessage = "This copy of Take One was built without the clip engine. Download the latest build."
             return
         }
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-        let script = """
+        var script = """
         #!/bin/bash
         clear
         exec /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path))
 
         """
+        if let dest = episodeClips {
+            // Copy the finished clips into the episode, where the PBA app shows them.
+            let made = clipsFolder(for: take).path, into = dest.appendingPathComponent(take.folderName, isDirectory: true).path
+            script = """
+            #!/bin/bash
+            clear
+            /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path)) && \\
+              [ -d \(q(made)) ] && mkdir -p \(q(into)) && /usr/bin/ditto \(q(made)) \(q(into)) && \\
+              printf "\\n\\033[1;32m✓ The clips are in the episode's Clips folder. The PBA app shows them on the episode page.\\033[0m\\n"
+
+            """
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("Make clips \(UUID().uuidString.prefix(6)).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)

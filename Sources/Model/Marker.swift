@@ -27,6 +27,8 @@ struct Marker: Codable, Identifiable, Hashable {
     var id = UUID()
     var kind: Kind
     var time: Double
+    /// The episode cue this marker starts (set when recording for a PBA app episode).
+    var title: String? = nil
 }
 
 /// Everything we know about a finished take. Saved as take.json in the take folder.

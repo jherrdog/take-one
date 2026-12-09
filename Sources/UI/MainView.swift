@@ -16,6 +16,7 @@ struct MainView: View {
                 .frame(width: 330)
                 Divider()
                 VStack(spacing: 14) {
+                    if model.episode != nil { EpisodeBanner() }
                     CombinedPreview()
                     RecordControls()
                     if model.isRecording || !model.markers.isEmpty { MarkerStrip() }
@@ -383,5 +384,59 @@ struct TakeRow: View {
         if cut > 0 { parts.append("✂️\(cut)") }
         if other > 0 { parts.append("📍\(other)") }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: Episode from the PBA app
+
+struct EpisodeBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let ep = model.episode {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "film").foregroundStyle(.orange)
+                    Text("Recording for \(ep.displayName)").bold()
+                    Spacer()
+                    Button("Done with this episode") { model.endEpisode() }
+                        .disabled(model.isBusy)
+                }
+                Text("Takes save to this episode's Raw folder. When you stop, the clips are made and land in its Clips folder, where the PBA app shows them.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if !ep.cues.isEmpty {
+                    CueCard(cues: ep.cues, index: min(model.cueIndex, ep.cues.count - 1))
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.12)))
+        }
+    }
+}
+
+struct CueCard: View {
+    @EnvironmentObject var model: AppModel
+    let cues: [EpisodeHandoff.Cue]
+    let index: Int
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Button { model.previousCue() } label: { Image(systemName: "chevron.left") }
+                .disabled(index == 0)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Cue \(index + 1) of \(cues.count)").font(.caption).foregroundStyle(.secondary)
+                Text(cues[index].title).font(.title3).bold()
+                if let line = cues[index].line, !line.isEmpty {
+                    Text(line).font(.callout).lineLimit(2)
+                }
+                if index + 1 < cues.count {
+                    Text("Next: \(cues[index + 1].title)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button("Next cue") { model.nextCue() }
+                .disabled(index + 1 >= cues.count)
+                .help("Moves to the next cue. While recording, it also marks the spot for the edit.")
+        }
     }
 }

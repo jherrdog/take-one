@@ -44,6 +44,12 @@ Double-click the `.fcpxml` (or use **Open in editor**). You get an event and pro
 ### Premiere Pro or anything else
 Drag the files into your project and line them all up at zero. They're already in sync. `markers.csv` lists every marker's timecode.
 
+### Recording an episode from the PBA app
+
+On an episode's page in the PBA app, press **Record with Take One**. Take One opens set up for that episode: takes save to the episode's `Raw` folder, the episode's cues show above the preview (**Next cue** moves on and, while recording, marks the spot), and when you stop, the clips are made and copied into the episode's `Clips` folder, where the PBA app lists them. **Done with this episode** puts the save folder back.
+
+The handoff is a small file, `~/Library/Application Support/Take One/episode.json`, which Take One reads and removes when it opens or comes to the front.
+
 ## Install
 
 ### Easiest: download the built app
