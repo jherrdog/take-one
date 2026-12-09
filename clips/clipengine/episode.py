@@ -25,10 +25,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import broll, captions, cues
+from . import broll, captions, cues, journey
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
+from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
 
 FPS = 30
@@ -43,14 +44,39 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 
 # ---------- audio helpers ----------
 
+# Pro voice polish before the compressor (2026-12-09, for the basement studio): rumble and furnace
+# hum below 80 Hz out, gentle noise reduction that follows the room's noise floor, a little less
+# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+, then soften harsh "s" sounds.
+VOICE_POLISH = ("highpass=f=80:poles=2,afftdn=nr=8:nf=-50:tn=1,"
+                "equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=3500:t=q:w=1.4:g=1.5,deesser=i=0.35:m=0.5:f=0.5")
+
+
 def load_audio(path: Path, work: Path) -> np.ndarray:
-    wav = work / "voice48k.wav"
+    work.mkdir(parents=True, exist_ok=True)
+    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)}.wav"
     if not wav.exists():
         run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR),
              "-af", "highpass=f=70", str(wav)])
     with wave.open(str(wav)) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
     return x
+
+
+def voice_track(video: Path, clips: Path, work: Path, audio_arg: str | None = None):
+    """The voice, on the camera's clock: the mic (Take One's MV7+ track) the clip engine used, if any,
+    lined up by sound; else the camera's own sound. Returns (samples, mic path, offset, used the mic)."""
+    made = json.loads((clips / "clips.json").read_text()) if (clips / "clips.json").exists() else {}
+    a_path = Path(audio_arg) if audio_arg else (Path(made["audio"]) if made.get("audio") and Path(made["audio"]).exists() else None)
+    if a_path and a_path.resolve() != Path(video).resolve():
+        a_off, conf = find_offset(Path(video), a_path, work)
+        if conf >= 4:
+            audio = load_audio(a_path, work)
+            n = int(round(a_off * SR))             # audio time = camera time + a_off
+            audio = audio[n:] if n >= 0 else np.concatenate([np.zeros(-n, np.float32), audio])
+            print(f"sound: {a_path.name}, lined up at {a_off:+.3f}s")
+            return audio, a_path, a_off, True
+        print(f"sound: weak match with {a_path.name} ({conf:.1f}); using the camera's own sound")
+    return load_audio(Path(video), work), a_path, 0.0, False
 
 
 def write_wav(path: Path, x: np.ndarray, channels: int = 1) -> None:
@@ -143,6 +169,34 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
 ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
+def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
+    """With a second camera, the "medium" shots cut to it (full frame), so the edit moves between the
+    front phone (wide, tight) and the side phone. A shot only goes to B if B was rolling for all of it.
+    Returns how many shots went to B."""
+    n = 0
+    for sh in shots:
+        sh["cam"] = "a"
+        if b_offset is None or sh["frame"] != "medium":
+            continue
+        if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
+            sh["cam"], sh["frame"] = "b", "wide"
+            n += 1
+    return n
+
+
+def find_angle2(video: Path, clips: Path) -> Path | None:
+    """The side phone: the one the clip engine already used (Clips/clips.json), if it's still there."""
+    cj = clips / "clips.json"
+    if cj.exists():
+        try:
+            p = json.loads(cj.read_text()).get("second_angle")
+        except ValueError:
+            p = None
+        if p and Path(p).exists() and Path(p).resolve() != Path(video).resolve():
+            return Path(p)
+    return None
+
+
 def face_center(samples, t0, t1, src_w, src_h):
     # the host sits still: ignore detections far from where the face usually is (mics, photos on the wall)
     alld = [d for _, d in samples if d]
@@ -177,7 +231,7 @@ def _ts(t: float) -> str:
     return captions._ts(t)
 
 
-PITCH_URL = "PASTORBUILDSAPPS.COM/PITCH"
+from .brand import PITCH_URL, PITCH_RULE
 
 
 def is_pitch(title: str) -> bool:
@@ -198,6 +252,7 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},PitchK,,0,0,0,,{{{mv.format(y=70)}}}PITCH AN APP")
     out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=150)}}}"
                f"{captions._clean(p.get('app') or 'You pitch it. I build it.')}")
+    out.append(f"Dialogue: 2,{_ts(a + 0.5)},{_ts(b)},Role,,0,0,0,,{{{mv.format(y=250)}}}THE RULE: {PITCH_RULE}")
     if p.get("from") and end - start > 10:
         c, d = b + 0.6, min(end, b + 6.6)
         slide = r"\move(-700,{y},90,{y},0,260)\fad(0,250)"
@@ -209,7 +264,7 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
         out.append(f"Dialogue: 3,{_ts(v)},{_ts(w)},Stamp,,0,0,0,,{{{stamp}}}{captions._clean(p['verdict']).upper()}")
     if end - start > 20:  # the call to pitch, in the last stretch of the segment
         c, d = max(start + 8, end - 9.0), end - 0.4
-        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS  {PITCH_URL}")
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS IN {PITCH_RULE}  {PITCH_URL}")
     return out
 
 
@@ -314,7 +369,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},382)\\fad(250,400)}}{{\\c{red}&}}APPS")
         L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},530)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
         L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORBUILDSAPPS.COM")
-        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP  {PITCH_URL}")
+        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 
@@ -369,7 +424,7 @@ def srt(words_edit: list[dict], path: Path, offset: float) -> None:
 def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig_w: int, orig_h: int,
            shots: list[dict], hook: Path, title: Path, outro: Path, hook_len: float, title_len: float,
            outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str,
-           inserts: list[dict] | None = None) -> None:
+           inserts: list[dict] | None = None, angle2: tuple | None = None, mic: tuple | None = None) -> None:
     from urllib.parse import quote
     from xml.sax.saxutils import quoteattr
 
@@ -391,6 +446,12 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
            f'<format id="r2" name="FFVideoFormatRateUndefined" frameDuration="{fd}" width="{orig_w}" height="{orig_h}" colorSpace="1-1-1 (Rec. 709)"/>',
            f'<asset id="a1" name="Camera" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
            f'<media-rep kind="original-media" src={quoteattr(url(original))}/></asset>']
+    if angle2:   # the side phone: its picture rides on lane 1 over camera A, whose sound stays on the spine
+        res.append(f'<asset id="a5" name="Camera B" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
+                   f'<media-rep kind="original-media" src={quoteattr(url(angle2[0]))}/></asset>')
+    if mic:      # the MV7+ track from Take One: the episode's real sound, under every camera shot
+        res.append(f'<asset id="a6" name="Mic" start="0s" duration="{src_t(10_000)}" hasAudio="1" audioSources="1" '
+                   f'audioChannels="1" audioRate="48000"><media-rep kind="original-media" src={quoteattr(url(mic[0]))}/></asset>')
     for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
         if ln <= 0:
             continue
@@ -400,9 +461,10 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     for k, ins in enumerate(inserts):
         res.append(f'<asset id="s{k + 1}" name={quoteattr(ins["file"].stem)} start="0s" duration="{f30(ins["e"] - ins["s"])}" '
                    f'hasVideo="1" format="r1" videoSources="1">'
-                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/screen/" + ins["file"].name))}/></asset>')
+                   f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + ins.get("dir", "screen") + "/" + ins["file"].name))}/></asset>')
     spine, pos = [], 0.0
-    spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
+    if hook_len > 0:
+        spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
     pos += hook_len
     if title_len > 0:
         spine.append(f'<asset-clip ref="a3" offset="{f30(pos)}" name="Title" start="0s" duration="{f30(title_len)}" format="r1"/>')
@@ -424,12 +486,25 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
         conn = ""
         for k, ins in enumerate(inserts):   # screen cut-ins ride on the lane above, starting inside this shot
             if edit0 - 1e-4 <= ins["s"] < edit0 + d - 1e-4:
-                conn += (f'<asset-clip ref="s{k + 1}" lane="1" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
-                         f'name={quoteattr("Screen: " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
+                kind = "Journey" if ins.get("kind") == "journey" else "Screen"
+                conn += (f'<asset-clip ref="s{k + 1}" lane="{(2 if kind == "Journey" else 1) + (1 if angle2 else 0)}" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
+                         f'name={quoteattr(kind + ": " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
+                if kind == "Journey":   # a marker on his line, so every step is easy to find in Final Cut
+                    marks += (f'<marker start="{src_t(sh["s"] + ins["s"] - edit0)}" duration="{fd}" '
+                              f'value={quoteattr("Step " + str(ins["step"]["n"]) + ": " + ins["label"])}/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
+        if sh.get("cam") == "b" and angle2:
+            adj = ""
+            conn = (f'<asset-clip ref="a5" lane="1" offset="{src_t(sh["s"])}" name="Camera B" start="{src_t(sh["s"] + angle2[1])}" '
+                    f'duration="{f30(d)}" format="r2" tcFormat="NDF"><adjust-volume amount="-96dB"/></asset-clip>') + conn
+        if mic and sh["s"] + mic[1] >= 0:
+            adj += '<adjust-volume amount="-96dB"/>'          # the phone's own sound off; the mic plays
+            conn = (f'<asset-clip ref="a6" lane="-1" offset="{src_t(sh["s"])}" name="Mic" start="{src_t(sh["s"] + mic[1])}" '
+                    f'duration="{f30(d)}" audioRole="dialogue"/>') + conn
         spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
-    spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
+    if outro_len > 0:
+        spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
     pos += outro_len
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
@@ -466,9 +541,15 @@ def main(argv=None) -> int:
     ap.add_argument("--clips", required=True, help="the clip engine's output folder (transcript.json, hook-cold-open.mp4)")
     ap.add_argument("--plan", required=True, help="episode.json: title, host, drop_sentences, chapters, emphasis, pitch")
     ap.add_argument("--audio", help="sound source if not the video's own")
+    ap.add_argument("--angle2", help="second camera (side phone); default: the one the clip engine used")
+    ap.add_argument("--angle2-original", help="path of the second camera's original file on the Mac, for the timeline")
+    ap.add_argument("--one-camera", action="store_true", help="ignore a second camera")
+    ap.add_argument("--no-open", action="store_true",
+                    help="no cold open and no title card (a later part, e.g. Episode 1's part B; see clipengine.join)")
+    ap.add_argument("--no-outro", action="store_true", help="no outro card (a first part that another part follows)")
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
-    ap.add_argument("--original-fps", default="60000/1001")
-    ap.add_argument("--original-size", default="3840x2160")
+    ap.add_argument("--original-fps", help="the original's frame rate, e.g. 30/1 (default: read from it, or the video)")
+    ap.add_argument("--original-size", help="the original's size, e.g. 3840x2160 (default: read from it, or the video)")
     ap.add_argument("--reuse-main", action="store_true", help="keep an already rendered main edit")
     ap.add_argument("--closing-bed", type=int, default=1,
                     help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
@@ -479,6 +560,9 @@ def main(argv=None) -> int:
     ap.add_argument("--cues", help="cue-markers.json from the PBA app's filming viewer (default: found next to the "
                     "video or in the episode's Raw folder; used for chapters when episode.json has none)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
+    ap.add_argument("--journey", help="the episode's journey pack (journey.json); default: episode.json's "
+                    "\"journey\", or a Journey folder next to Clips")
+    ap.add_argument("--no-journey", action="store_true", help="no journey-pack inserts")
     ap.add_argument("--model", default=__import__("os").environ.get("CLIPENGINE_MODEL", "small.en"),
                     help="speech model for the screen recordings' narration")
     args = ap.parse_args(argv)
@@ -490,7 +574,7 @@ def main(argv=None) -> int:
     tr = json.loads((clips / "transcript.json").read_text())
     words, sents = tr["words"], tr["sentences"]
     src = probe(Path(args.video))
-    audio = load_audio(Path(args.audio or args.video), work)
+    audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
     by_id = {s["id"]: s for s in sents}
@@ -520,13 +604,34 @@ def main(argv=None) -> int:
             print(f"cues: clap at {info['clap']}s, {len(info.get('chapters', []))} chapters, {len(info['marks'])} marks")
     if not plan.get("chapters"):
         plan["chapters"] = [[sents[0]["id"], plan.get("title", "Episode")]]
+    elif by_id.get(plan["chapters"][0][0], sents[0])["s"] - sents[0]["s"] > 30:
+        # the first named beat comes well in: the talk before it gets its own chapter, not the beat's name
+        plan["chapters"] = [[sents[0]["id"], "Intro"]] + plan["chapters"]
     chapters_edit = [(to_edit(by_id[i]["s"]) or 0.0, name) for i, name in plan["chapters"]]
     chapters_edit[0] = (0.0, chapters_edit[0][1])
     emph_edit = [(to_edit(a), to_edit(b)) for a, b in emph_src if to_edit(a) is not None and to_edit(b) is not None]
 
+    # second camera: line it up by sound, then cut to it on the "medium" shots
+    b_src, b_off = None, None
+    a2 = None if args.one_camera else (Path(args.angle2) if args.angle2 else find_angle2(Path(args.video), clips))
+    if a2 and a2.exists():
+        b_off, conf = find_offset(Path(args.video), a2, work)
+        if conf >= 4:
+            b_src = probe(a2)
+        else:
+            print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
+            b_off = None
+    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0)
+    if b_src:
+        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it")
+
     # framing from the face position
     samples = track(src.path, 0, src.duration, fps=0.5)
     for sh in shots:
+        if sh["cam"] == "b":
+            sh["crop"] = crop_for("wide", (0, 0, 0), b_src.width, b_src.height)
+            sh["src_w"], sh["src_h"] = b_src.width, b_src.height
+            continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
         sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
         sh["src_w"], sh["src_h"] = src.width, src.height
@@ -541,6 +646,20 @@ def main(argv=None) -> int:
             sdir = clips / "screen"
             sdir.mkdir(exist_ok=True)
             broll.render_all(inserts, idxs, sdir, work)
+            for ins in inserts:
+                ins["dir"] = "screen"
+
+    # journey pack: the remade screens, questions and decisions of how the build happened,
+    # each landing on the line where he talks about that step
+    jins = []
+    pack_path = None if args.no_journey else (Path(args.journey) if args.journey else
+                                               journey.find_pack(Path(args.video), clips, plan))
+    if pack_path and pack_path.exists():
+        pack = journey.load_pack(pack_path)
+        jins = journey.plan_inserts(pack, sents, set(plan.get("drop_sentences", [])), to_edit, clips,
+                                    busy=[(i["s"], i["e"]) for i in inserts])
+        journey.render_all(jins, clips / "journey")
+    inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
     # video, shot by shot
     vparts = []
@@ -549,7 +668,8 @@ def main(argv=None) -> int:
         nf = round((sh["e"] - sh["s"]) * FPS)
         if not p.exists():
             cw, ch, x, y = sh["crop"]
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{sh['s']:.4f}", "-i", str(src.path),
+            vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
                  "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
@@ -583,41 +703,45 @@ def main(argv=None) -> int:
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
-      ins_in, chain, last = [], "", "0:v"
+      # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
+      # the watermark (journey inserts carry their own badge in the same corner)
+      badge_in = len(inserts) + 2
+      ins_in, last = [], "g"
+      chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
+               + badge_overlay("g0", f"{badge_in}:v", "g", 118, "W-w-40", "36", 1.0) + ";")
       for k, ins in enumerate(inserts):
           ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
           chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
                     f"{ins['e'] - 0.001:.4f})'[o{k}];")
           last = f"o{k}"
-      badge_in = len(inserts) + 2
       run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
          "-loop", "1", "-i", str(BADGE),
          "-filter_complex",
-         chain + f"[{last}]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
-         + badge_overlay("g", f"{badge_in}:v", "v", 118, "W-w-40", "36", 1.0) + ";"
-         "[1:a]acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
+         chain + f"[{last}]null[v];"
+         f"[1:a]{VOICE_POLISH},acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
 
     hook = clips / "hook-cold-open.mp4"
-    hook_len = probe(hook).duration
+    hook_len = 0.0 if args.no_open else probe(hook).duration
     co_meta = clips / "coldopen.json"
-    hook_has_title = co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False)
-    title_len, outro_len = 3.4, 12.0
+    hook_has_title = args.no_open or (co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False))
+    title_len, outro_len = 3.4, 0.0 if args.no_outro else 12.0
     from . import coldopen as co
     # title card: a soft chord that carries on from the cold open's sting
     t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)
     title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
                              (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
-    outro = render_card("outro", plan["title"], outro_len, work, np.zeros(int(outro_len * SR), np.float32))
+    outro = render_card("outro", plan["title"], 12.0, work, np.zeros(int(12.0 * SR), np.float32))
 
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"
     joined = work / "episode_video.mp4"
     if hook_has_title:                     # the cold open already lands on the title: no second card
         title_len = 0.0
-    seq = [hook, main_final, outro] if hook_has_title else [hook, title_card, main_final, outro]
+    seq = ([] if args.no_open else [hook]) + ([] if hook_has_title else [title_card]) + [main_final] \
+        + ([] if args.no_outro else [outro])
     concat(seq, joined, copy=False)
 
     # sound: the parts' own audio, plus a score under the closing words that swells into the outro
@@ -627,8 +751,9 @@ def main(argv=None) -> int:
         x = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, 2) / 32768
         n = int(round(probe(p).duration * SR))
         return np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
-    parts_a = [pcm(hook), pcm(title_card) if not hook_has_title else np.zeros((0, 2), np.float32),
-               pcm(main_final), pcm(outro)]
+    none = np.zeros((0, 2), np.float32)
+    parts_a = [none if args.no_open else pcm(hook), pcm(title_card) if not hook_has_title else none,
+               pcm(main_final), none if args.no_outro else pcm(outro)]
     audio_all = np.concatenate(parts_a)
     main_at = len(parts_a[0]) + len(parts_a[1])
     main_end = main_at + len(parts_a[2])
@@ -637,7 +762,7 @@ def main(argv=None) -> int:
     bed_len = (len(audio_all) - bed_from) / SR
     last_word = max(w["e"] for w in words_edit)
     swell = (main_at - bed_from) / SR + last_word + 0.3
-    bed = co.render_score(co.bed_score(bed_len, swell_at=swell), work, "closing_bed", bed_len)
+    bed = co.render_score(co.bed_score(bed_len, swell_at=None if args.no_outro else swell), work, "closing_bed", bed_len)
     bed = co.level(bed, np.full(len(bed), -3.0))                          # steady loudness, then set below
     bed = bed / max(1e-6, np.sqrt(np.mean(bed ** 2)))
     t = np.arange(len(bed)) / SR
@@ -658,30 +783,67 @@ def main(argv=None) -> int:
     mix = work / "episode_audio.wav"
     write_wav(mix, audio_all.reshape(-1), channels=2)
     run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
+         # a peak limiter at -1.5 dB so the AAC file stays under -1 dBTP (YouTube/Spotify spec; the
+         # practice episode measured -0.3 dBTP without it)
+         "-af", "alimiter=limit=0.84:attack=2:release=50:level=false",
          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
          str(episode)])
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)
-    ch_lines = ["0:00 Cold open"] + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
+    ch_lines = ([] if args.no_open else ["0:00 Cold open"]) + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
     (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
     meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
             "offset": offset,
             "screen_cut_ins": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
-                                "label": i["label"], "sentence": i["sentence"], **i["render"]} for i in inserts]}
-    (clips / "episode.json").write_text(json.dumps(meta, indent=1))
-    if args.original:
-        num, den = (int(x) for x in args.original_fps.split("/"))
-        ow, oh = (int(x) for x in args.original_size.split("x"))
+                                "label": i["label"], "sentence": i["sentence"], **i["render"]}
+                               for i in inserts if i.get("kind") != "journey"],
+            "journey_steps": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
+                               "step": i["step"]["n"], "label": i["label"], "sentence": i["sentence"]}
+                              for i in inserts if i.get("kind") == "journey"]}
+    # what was made (not the plan: Claude often keeps the plan, episode.json, in this same folder)
+    (clips / "episode-made.json").write_text(json.dumps(meta, indent=1))
+    # the Final Cut timeline: always made. On the Mac the video IS the original; from the cloud, pass
+    # --original with the Mac path (and its fps/size if that file isn't here to read)
+    original = args.original or str(Path(args.video).resolve())
+    if True:
+        here = Path(original) if Path(original).exists() else Path(args.video)
+        o = probe(here)
+        fr = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                  "-of", "csv=p=0", str(here)]).stdout.strip() or "30/1"
+        num, den = (int(x) for x in (args.original_fps or fr).split("/"))
+        ow, oh = (int(x) for x in (args.original_size or f"{o.width}x{o.height}").split("x"))
         # move title/outro cards next to the episode so the timeline can find them
         for p in (title_card, outro):
             (clips / f"episode-{p.name}").write_bytes(p.read_bytes())
-        fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", args.original, num, den, ow, oh, shots,
+        fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", original, num, den, ow, oh, shots,
                hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
-               chapters_edit, plan["title"], args.mac_dir or str(clips), inserts)
+               chapters_edit, plan["title"], args.mac_dir or str(clips), inserts,
+               (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None,
+               (str(a_path.resolve()), a_off) if mic_ok else None)
+    if not (args.no_open or args.no_outro):   # a part goes out through clipengine.join instead
+        deliver(clips, plan["title"])
     print(json.dumps(meta, indent=1))
     return 0
+
+
+def deliver(clips: Path, title: str) -> Path | None:
+    """Put the finished episode where Jeremy looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
+    root = next((d for d in [clips, *clips.resolve().parents][:4] if (d / "Raw").is_dir()), None)
+    if root is None:
+        return None
+    out = root / "Episode"
+    out.mkdir(exist_ok=True)
+    safe = re.sub(r'[\\/:*?"<>|]', "", title).strip() or "Episode"
+    import shutil
+    for src, name in ((clips / "episode.mp4", f"{safe}.mp4"), (clips / "episode.srt", f"{safe}.srt"),
+                      (clips / "episode-chapters.txt", "episode-chapters.txt"),
+                      (clips / f"{title} - Final Cut episode.fcpxml", f"{safe} - Final Cut episode.fcpxml")):
+        if src.exists():
+            shutil.copy2(src, out / name)
+    print(f"episode: copied to {out}")
+    return out
 
 
 if __name__ == "__main__":

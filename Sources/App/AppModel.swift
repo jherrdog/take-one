@@ -52,7 +52,14 @@ final class AppModel: ObservableObject {
     @Published var recordSystemAudio: Bool { didSet { defaults.set(recordSystemAudio, forKey: "systemAudio") } }
     @Published var showCursor: Bool { didSet { defaults.set(showCursor, forKey: "showCursor") } }
     @Published var makePreview: Bool { didSet { defaults.set(makePreview, forKey: "makePreview") } }
-    @Published var saveFolder: URL { didSet { defaults.set(saveFolder.path, forKey: "saveFolder"); reloadTakes() } }
+    @Published var saveFolder: URL {
+        didSet {
+            // While recording for an episode the folder is that episode's Raw folder: don't remember it,
+            // so Take One opens in the usual Recordings folder next time.
+            if episode == nil { defaults.set(saveFolder.path, forKey: "saveFolder") }
+            reloadTakes()
+        }
+    }
 
     static let none = "none"
 
@@ -103,7 +110,15 @@ final class AppModel: ObservableObject {
     // MARK: Episodes from the PBA app
 
     func checkEpisodeHandoff() {
-        guard !isBusy, let h = EpisodeHandoff.take() else { return }
+        guard !isBusy else { return }
+        let h: EpisodeHandoff
+        do {
+            guard let got = try EpisodeHandoff.take() else { return }
+            h = got
+        } catch {
+            errorMessage = "The PBA app sent an episode, but Take One couldn't read it. Press Record with Take One again; if it keeps happening, tell Claude. (\(error))"
+            return
+        }
         try? FileManager.default.createDirectory(at: h.rawURL, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: h.clipsURL, withIntermediateDirectories: true)
         if episode == nil { folderBeforeEpisode = saveFolder }
@@ -407,8 +422,13 @@ final class AppModel: ObservableObject {
 
         // Recording for an episode: make the clips right away and put them in the episode's Clips folder.
         if let ep = episode, let take = takes.first(where: { $0.folderName == folder.lastPathComponent }) {
-            status = "Saved \(takeTitle). Making clips for \(ep.displayName)…"
-            makeClips(take, into: ep.clipsURL)
+            if take.cameraFile != nil {
+                status = "Saved \(takeTitle). Making clips for \(ep.displayName)…"
+                makeClips(take, into: ep.clipsURL)
+            } else {
+                // Filmed on the two phones: their videos have to reach the Mac first.
+                status = "Saved \(takeTitle). AirDrop both phone videos to this Mac, then press Make clips."
+            }
         }
     }
 
@@ -486,6 +506,13 @@ final class AppModel: ObservableObject {
             return
         }
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        // A take in an episode's Raw folder always sends its clips to that episode's Clips folder,
+        // also when Make clips is pressed again later (say, after the phone videos came in).
+        var episodeClips = episodeClips
+        let parent = folder(for: take).deletingLastPathComponent()
+        if episodeClips == nil, parent.lastPathComponent == "Raw" {
+            episodeClips = parent.deletingLastPathComponent().appendingPathComponent("Clips", isDirectory: true)
+        }
         var script = """
         #!/bin/bash
         clear
@@ -498,8 +525,9 @@ final class AppModel: ObservableObject {
             script = """
             #!/bin/bash
             clear
-            /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path)) && \\
-              [ -d \(q(made)) ] && mkdir -p \(q(into)) && /usr/bin/ditto \(q(made)) \(q(into)) && \\
+            CLIPS_NO_OPEN=1 /bin/bash \(q(engine.appendingPathComponent("make-clips.sh").path)) \(q(folder(for: take).path)) && \\
+              [ -d \(q(made)) ] && mkdir -p \(q(into)) && /usr/bin/rsync -a --exclude .work \(q(made))/ \(q(into))/ && \\
+              open \(q(into)) && \\
               printf "\\n\\033[1;32m✓ The clips are in the episode's Clips folder. The PBA app shows them on the episode page.\\033[0m\\n"
 
             """

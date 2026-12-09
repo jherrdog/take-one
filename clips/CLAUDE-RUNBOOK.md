@@ -1,9 +1,32 @@
 # Runbook for Claude: "cut my clips"
 
+**Where results go (one folder, always):** everything made for the show lands on his Mac in
+`~/Movies/Pastor Who Builds Apps/`. Takes are in `Recordings/` (clips in each take's `Clips/`).
+Anything made outside a take goes in `~/Movies/Pastor Who Builds Apps/<Episode name>/` with
+`Raw/` (source video), `Clips/` (vertical clips, cold open, POST THESE.md, timeline) and
+`Episode/` (full episode, thumbnail, srt, UPLOAD KIT.md, FCPXML). Brand pictures go in `Brand/`,
+scratch work in `Leftovers - safe to delete/`. Show HQ's Files view lists this folder.
+
 When Jeremy says "cut my clips" (or similar) in the project:
 
+## Shoot day (an episode filmed with the PBA app's "Record with Take One")
+How a real episode shoot looks on his Mac, and what the engine does with it by itself:
+- `<Episode>/Raw/Take …/` is Take One's take: **screen + MV7+ mic only** (no camera). `<Episode>/Raw/cue-markers.json` is the filming viewer's log.
+- The cameras are **two iPhones** (Blackmagic Camera: `A001_…`, `B001_…`). He AirDrops them; they land in `~/Downloads`.
+- **Make clips** on that take (Take One's button, or `make-clips.sh "<take folder>"`): the engine finds the phone videos
+  whose recording started within 30 min before / 5 min after the take (Raw first, then Downloads and the top of Movies;
+  those are **moved into Raw**), A = main camera, B = second angle, Take One's mic = the sound (all lined up by sound),
+  skips everything up to the clap, reads Take One's Next-cue names and the viewer's G/X marks. No phone videos yet:
+  it says so and exits 3. Clips land in `<take>/Clips` and Take One copies them to `<Episode>/Clips/<take>/`.
+- Full episode: run C below on **phone A's file** with `--clips <Episode>/Clips/<take>`. It finds the mic and phone B
+  from that folder's `clips.json` and cuts between the phones (the medium shots go to B). The finished files are also
+  copied to `<Episode>/Episode/`. The plan can live in Clips as `episode.json`; the engine's report is `episode-made.json`.
+- **Episode 1 has two parts** (A today, B the reveal later): make part A with `--no-outro`, part B with `--no-open`
+  (its own Clips folder, its own `episode.json` with `"part": "b"`), then
+  `python3 -m clipengine.join "<A Clips>" "<B Clips>" --title "<title>"`. Each part picks its own phones and cue-log part by time.
+
 ## A. The recording is on his Mac (usual case)
-1. Find the take: connected folder `~/Movies/Take One/` (newest folder with `take.json`), or the folder he names.
+1. Find the take: connected folder `~/Movies/Pastor Who Builds Apps/Recordings/` (`~/Movies/Take One` links there; newest folder with `take.json`), or the folder he names.
 2. If `Clips/transcript.txt` is missing, ask him to press **Make clips** in Take One once (it transcribes and renders a first pass with the built-in picker), or run it through Remote Control: `"/Applications/Take One.app/Contents/Resources/clip-engine/make-clips.sh" "<take folder>"`.
 3. Read `Clips/transcript.txt` (one sentence per line: `S0012 [mm:ss-mm:ss] text`). Pick 3 to 5 clips and 5 hook soundbites yourself, following the rules in `clipengine/moments.py` (PROMPT). Use his ✅ Good bit markers (`markers.csv`).
 4. Write `Clips/moments.json`:
@@ -56,11 +79,11 @@ After A or B (transcript.json and clips exist in the Clips folder):
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
 ## Pitch an App (every episode)
-Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. When you write `episode.json` for `python -m clipengine.episode`:
+Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. **The rule (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.** The engine puts it on screen by itself (`brand.PITCH_RULE`): "The rule: 3 sentences or less" under the segment card, "Pitch yours in 3 sentences or less" in the closing bar and the outro, and a PITCH AN APP / 3 SENTENCES OR LESS end card on every vertical clip whose words mention pitching (`captions.build_ass(pitch_reminder=True)` forces it). When you write `episode.json` for `python -m clipengine.episode`:
 - Name that chapter with the words "Pitch an App" (for example `[212, "Pitch an App"]`). The engine then swaps the usual chapter card for the segment's own graphics: an orange PITCH AN APP card, a "Pitched by" lower third, a verdict stamp, and a "Pitch yours: pastorbuildsapps.com/pitch" bar in the last few seconds.
 - Add `"pitch": {"app": "<the app's name>", "from": "<first name, town, exactly as the pitcher OK'd it>", "verdict": "BUILD IT", "verdict_sentence": <sentence id where he gives the call>}`. Every key is optional. Leave `from` out if the pitcher asked to stay anonymous, and never guess a name.
 - Episode 1 has no listener pitches yet: there the segment opens the line ("pitch me an app"), so leave `from` and `verdict` out.
-- Add a line to the YouTube description: "Pitch me an app: https://pastorbuildsapps.com/pitch/"
+- Add a line to the YouTube description: "Pitch me an app in 3 sentences or less: https://pastorbuildsapps.com/pitch/"
 The outro card always carries the pitch link.
 
 ## Screen cut-ins (the build, while he talks about it)
@@ -71,7 +94,7 @@ When Jeremy recorded the build beforehand, `clipengine.episode` cuts to it every
 - To pin them (then no automatic ones are added), copy the good ones into episode.json:
   `"screen": {"inserts": [{"sentence": 41, "end_sentence": 43, "source": "screen.mov", "at": "12:30", "label": "THE BUG"}]}`.
   `at` is the screen moment that plays at normal speed; the cut-in covers sentences 41-43 (3-16 s).
-- Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode.json`.
+- Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode-made.json`.
 - Tell Jeremy what to record (he asked): Take One while he builds, talking out loud; the ask, the build, first run, the bug, the fix, the reveal; ✅ Good bit when something works; big text, one window, Do Not Disturb.
 
 ## Filming viewer cue markers (chapters and good bits for free)
@@ -86,3 +109,28 @@ recorded after he watches the cut).
 - `clipengine.episode` does the same on its own when episode.json has no `chapters` (or pass `--cues`).
 - Use the good bits as strong candidates for the cold open and the vertical clips, and treat cut marks
   as lines to drop (check the transcript first). His own marks beat the built-in scorer.
+
+## Journey packs (every episode)
+
+Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets added to that episode's journey pack, without being asked.
+- Source of truth: project files `podcast/episodes/<episode id>/journey.json` + `screens/`; Show HQ db doc `journey/<episode id>` (same steps; screens as `journey/<id>/<file>.jpg` published in the Show HQ artifact); on the Mac `~/Movies/Pastor Who Builds Apps/<Episode>/Journey/`.
+- Step: `{n, id, act, date, label, highlight, question[] (his words, verbatim), answer (real reply, trimmed with …), decision, talk ([brackets] for his story), cue, screens[], status?: "waiting"}`. 6 to 8 highlights per episode, simple, things the audience relates to. Never invent his stories.
+- Add a step: `python -m clipengine.journey add <journey.json> --label "..." --question "..." --answer "..." --decision "..." --cue "..." [--screen file.png] [--highlight]`, or fill a waiting step with `--fill <id>`.
+- Check where steps land: `python -m clipengine.journey <journey.json> --clips <Clips>`; quick look at the pack: `--sample out.mp4 [--highlights]`.
+- The episode maker finds the pack by itself (episode.json `"journey"`, or the episode's `Journey` folder); `--no-journey` turns it off. Review `Clips/journey-inserts.json`.
+
+## Get an episode ready to post ("post it" comes later)
+
+1. After the episode (`clipengine.episode` / `clipengine.join`) and the clips are made, write
+   `<Episode>/Publish/publish-plan.json` from the transcript: title, episode number, YouTube
+   `description`, Spotify `show_notes`, `tags`, and per-clip caption fixes (`clips: {"2": {...}}`).
+   Use Jeremy's real words; never write "Pastor Jeremy".
+2. Run `python -m clipengine.publish "<Episode>"` (on the Mac: `make-publish.sh "<Episode>"`, or the
+   PBA app's episode page > Approve & post > Get it ready to post). It writes `Publish/publish.json`,
+   `APPROVE AND POST.md`, the podcast MP3 (-16 LUFS, chapters, cover) and post-ready clip copies
+   (stereo, -14 LUFS). Fix every red check before asking for approval.
+3. Jeremy approves in the PBA app (Approve & post). That writes `Publish/approval.json` with exactly
+   what may go out, the final words, and an optional go-live time.
+4. Only when Jeremy then says "post it" (his words, in the project): post the items in approval.json and
+   nothing else, one platform at a time, and record each link in approval.json `posted`. No
+   approval.json, or an item not in it: don't post it.

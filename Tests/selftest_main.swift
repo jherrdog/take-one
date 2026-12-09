@@ -17,6 +17,7 @@ struct SelfTest {
             markers: [
                 Marker(kind: .good, time: 12.5),
                 Marker(kind: .cut, time: 40.01),
+                Marker(kind: .note, time: 60, title: "Pitch an App & \"more\""),
                 Marker(kind: .note, time: 125.36),
             ])
         print(b.xml(), terminator: "")

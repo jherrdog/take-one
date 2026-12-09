@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .brand import ass_color, BLACK, CREAM, RED
+from .brand import ass_color, BLACK, CREAM, RED, PITCH_RULE, PITCH_URL
 from .transcribe import FILLERS
 
 W, H = 1080, 1920
@@ -57,6 +57,7 @@ Style: Cap,Anton,132,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,9,4,
 Style: Title,Anton,{title_size},{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,20,0,8,90,90,300,1
 Style: Kicker,Oswald,40,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,12,0,8,90,90,215,1
 Style: Bug,Oswald,32,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,9,0,8,90,90,140,1
+Style: Rule,Oswald,36,{cream},{cream},{black},{black},1,0,0,0,100,100,3,0,3,10,0,8,60,60,430,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -64,7 +65,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str | None,
-              caption_y: int = 1290, show_brand: bool = True) -> str:
+              caption_y: int = 1290, show_brand: bool = True, pitch_reminder: bool | None = None) -> str:
+    """Captions for one vertical clip. A clip that talks about pitching (or pitch_reminder=True)
+    ends on the Pitch an App rule card: 3 sentences or less, and where to pitch."""
     red = ass_color(RED)
     lines = [header()]
     title_end = 0.0
@@ -81,6 +84,15 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
 
     rel = [{**w, "s": w["s"] - clip_start, "e": w["e"] - clip_start} for w in words
            if w["e"] > clip_start and w["s"] < clip_start + clip_len]
+    if pitch_reminder is None:
+        pitch_reminder = any(re.sub(r"[^a-z]", "", w["w"].lower()).startswith("pitch") for w in rel)
+    if pitch_reminder and clip_len > 8:
+        # Pitch an App rule (Jeremy): every pitch must be 3 sentences or less. Last 4 s of the clip.
+        a = max(title_end + 0.5, clip_len - 4.0)
+        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},320)\\fad(200,0)}}PITCH AN APP")
+        lines.append(f"Dialogue: 3,{_ts(a + 0.1)},{_ts(clip_len)},Title,,0,0,0,,"
+                     f"{{\\an8\\pos({W // 2},395)}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + PITCH_RULE)
+        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},540)\\fad(200,0)}}{PITCH_URL}")
     pg = pages(rel)
     for k, page in enumerate(pg):
         p_start = max(0.0, page[0]["s"])

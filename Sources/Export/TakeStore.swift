@@ -5,7 +5,23 @@ enum TakeStore {
     static var defaultFolder: URL {
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
-        return movies.appendingPathComponent("Take One", isDirectory: true)
+        // Everything for the show lives in one folder: Movies/Pastor Who Builds Apps.
+        // Movies/Take One stays as a link to Recordings, so older paths keep working.
+        let home = movies.appendingPathComponent("Pastor Who Builds Apps", isDirectory: true)
+        let recordings = home.appendingPathComponent("Recordings", isDirectory: true)
+        let old = movies.appendingPathComponent("Take One", isDirectory: true)
+        let fm = FileManager.default
+        if let kind = try? fm.attributesOfItem(atPath: old.path)[.type] as? FileAttributeType,
+           kind == .typeDirectory,
+           let items = try? fm.contentsOfDirectory(atPath: old.path),
+           items.contains(where: { !$0.hasPrefix(".") }) {
+            return old // a real Take One folder with recordings in it: keep using it
+        }
+        try? fm.createDirectory(at: recordings, withIntermediateDirectories: true)
+        if (try? fm.attributesOfItem(atPath: old.path)) == nil {
+            try? fm.createSymbolicLink(atPath: old.path, withDestinationPath: "Pastor Who Builds Apps/Recordings")
+        }
+        return recordings
     }
 
     static func newTakeFolder(in root: URL, date: Date = Date()) -> (url: URL, title: String) {

@@ -28,6 +28,13 @@ def log(*a, **k):
     print(*a, **k, flush=True)
 
 
+class NeedPhones(SystemExit):
+    """A take for an episode, but the phone videos aren't on the Mac yet."""
+    def __init__(self, raw: Path):
+        super().__init__(3)
+        self.raw = raw
+
+
 def is_video(p: Path) -> bool:
     if p.suffix.lower() in VIDEO_EXT:
         return True
@@ -40,14 +47,31 @@ def is_video(p: Path) -> bool:
 
 
 def read_markers(csv_path: Path) -> list[dict]:
+    kinds = {"good bit": "good", "cut this": "cut"}
+    tj = csv_path.parent / "take.json"
+    if tj.exists():   # take.json has every marker, with the episode cue's name when there is one
+        try:
+            ms = json.loads(tj.read_text()).get("markers")
+        except (ValueError, OSError):
+            ms = None
+        if ms is not None:
+            out = []
+            for m in sorted(ms, key=lambda m: m.get("time", 0)):
+                kind = m.get("kind", "note")
+                title = (m.get("title") or "").strip()
+                label = title or {"good": "Good bit", "cut": "Cut this"}.get(kind, "Marker")
+                out.append({"t": float(m["time"]), "label": label, "kind": kind if kind in ("good", "cut") else "note",
+                            **({"cue": title} if title else {})})
+            return out
     if not csv_path.exists():
         return []
-    kinds = {"good bit": "good", "cut this": "cut"}
     out = []
     with csv_path.open() as f:
         for row in csv.DictReader(f):
             label = (row.get("type") or "Marker").strip()
-            out.append({"t": float(row["seconds"]), "label": label, "kind": kinds.get(label.lower(), "note")})
+            name = (row.get("name") or "").strip()
+            out.append({"t": float(row["seconds"]), "label": name or label, "kind": kinds.get(label.lower(), "note"),
+                        **({"cue": name} if name else {})})
     return out
 
 
@@ -66,7 +90,25 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
             main = src / cam if cam else src / info.get("screenFile", "screen.mov")
             if audio is None and info.get("micFile"):
                 audio = src / info["micFile"]
+            args.audio_in_sync = bool(cam)       # Take One's mic runs on the same clock as its own camera
+            if src.parent.name.lower() == "raw":
+                # filming an episode: the cameras are the two phones; Take One has the screen and the mic.
+                # The phones beat a Mac camera Take One may also have recorded.
+                from . import phones
+                cams = phones.find(src, info)
+                if not cams and not cam:
+                    raise NeedPhones(src.parent)
+            else:
+                cams = []
+            if cams:
+                main = cams[0]
+                if angle2 is None and len(cams) > 1:
+                    angle2 = cams[1]
+                args.audio_in_sync = False
+                info = {**info, "cameraFile": main.name}   # so it isn't counted again as an extra video
             markers = read_markers(src / "markers.csv")
+            if src.parent.name.lower() == "raw":   # "Episode 1 - Title", not "Take 2026-12-09 ..."
+                title = title or src.parent.parent.name
             title = title or info.get("title")
             extra = [p for p in src.iterdir() if is_video(p) and p.name not in
                      {info.get("cameraFile"), info.get("screenFile"), "preview.mp4"}]
@@ -89,6 +131,38 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
     return main, angle2, audio, markers, title or main.parent.name if src.is_dir() else (title or main.stem)
 
 
+def start_after_clap(transcript: dict, tjson: Path, main_path: Path, two_cams: bool, work: Path, log=print) -> dict:
+    """Leave the clap (and any "are we rolling?" before it) out of the clips.
+
+    Jeremy claps on camera to start every episode take. When he's filming for an episode (the filming
+    viewer's cue log is there) or with two cameras, find the clap and drop the words before it from the
+    transcript, so no clip or hook starts with a clap. Saved back, so moments.json ids stay in step.
+    """
+    if "clap" in transcript:
+        return transcript
+    try:
+        from . import cues
+        if not (two_cams or cues.find_for(main_path)):
+            return transcript
+        t, strength = cues.find_clap(main_path, work, search=90.0)
+    except Exception:
+        return transcript
+    floor = t + 0.25                    # the clap's ring
+    before = sum(1 for w in transcript["words"] if w["e"] <= floor)
+    if strength < 12 or before > 25:   # not a clap, or not at the start: leave the transcript alone
+        return transcript
+    words = [dict(w) for w in transcript["words"] if w["e"] > floor]
+    for w in words:
+        w["s"] = max(w["s"], floor)
+    from .transcribe import sentences, write_readable
+    dropped = len(transcript["words"]) - len(words)
+    transcript = {**transcript, "words": words, "sentences": sentences(words), "clap": round(t, 2)}
+    tjson.write_text(json.dumps(transcript, indent=0))
+    write_readable(transcript, tjson.with_suffix(".txt"))
+    log(f"  clap at {t:.1f}s: clips start after it" + (f" ({dropped} words before it left out)" if dropped else ""))
+    return transcript
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="a Take One take folder, a folder of camera files, or one video")
@@ -107,7 +181,14 @@ def main(argv=None) -> int:
 
     need("ffmpeg")
     t_start = time.time()
-    main_path, angle2_path, audio_path, markers, title = resolve_inputs(args)
+    try:
+        main_path, angle2_path, audio_path, markers, title = resolve_inputs(args)
+    except NeedPhones as np_:
+        log("\nThis take is the Mac side of an episode (screen and mic). The picture is on the two phones,")
+        log("and their videos aren't on this Mac yet.\n")
+        log("  1. AirDrop both phone videos to this Mac (they land in Downloads; that's fine).")
+        log(f"  2. Press Make clips again. Take One finds them and moves them into {np_.raw}.\n")
+        return 3
     src_root = Path(args.input).expanduser()
     out = Path(args.out).expanduser() if args.out else (src_root if src_root.is_dir() else src_root.parent) / "Clips"
     work = out / ".work"
@@ -128,10 +209,29 @@ def main(argv=None) -> int:
         if conf < 4:
             log("  ! weak match between the two cameras; using one camera. (Clap once on camera at the start.)")
             a2_v = None
-    if audio_path and audio_path.suffix.lower() in AUDIO_EXT and (src_root / "take.json").exists() is False:
+    if audio_path and not getattr(args, "audio_in_sync", False) and audio_path.suffix.lower() in AUDIO_EXT | VIDEO_EXT:
         # a separate recorder: line it up the same way
         audio_offset, conf = find_offset(main_path, audio_path, work)
         log(f"  separate audio lined up at {audio_offset:+.3f}s (match strength {conf:.1f})")
+        if (src_root / "take.json").exists() and markers:
+            # Take One's markers run on the mic's clock: move them onto the camera's
+            markers = [{**m, "t": round(m["t"] - audio_offset, 3)} if m.get("from") != "filming viewer" else m
+                       for m in markers]
+
+    # the filming viewer's good bits and cuts (Raw/cue-markers.json), lined up by the clap
+    try:
+        from . import cues
+        cf = cues.find_for(main_path)
+        take = cues.pick_take(cues.load(cf), video=main_path) if cf else None
+        if take and take.get("marks"):
+            clap_t, strength = cues.find_clap(main_path, work)
+            vm = [{"t": m["t"], "label": {"good": "Good bit", "cut": "Cut this"}.get(m["kind"], "Marker"),
+                   "kind": m["kind"] if m["kind"] in ("good", "cut") else "note", "from": "filming viewer"}
+                  for m in cues.marks(take, clap_t)]
+            markers = sorted(markers + vm, key=lambda m: m["t"])
+            log(f"  filming viewer: {len(vm)} marks, clap at {clap_t:.1f}s")
+    except Exception as exc:   # never let the cue log stop the clips
+        log(f"  (skipped the filming viewer's marks: {exc})")
 
     # 1. transcript (cached)
     tjson = out / "transcript.json"
@@ -143,6 +243,16 @@ def main(argv=None) -> int:
         wav = extract_audio(audio_src, work / "speech.wav", 16000, start=max(0, audio_offset))
         from .transcribe import transcribe
         transcript = transcribe(wav, tjson, args.model, log)
+        if audio_offset < 0:   # the mic started after the camera: put the words on the camera's clock
+            shift = -audio_offset
+            for w in transcript["words"]:
+                w["s"], w["e"] = round(w["s"] + shift, 3), round(w["e"] + shift, 3)
+            for x in transcript["sentences"]:
+                x["s"], x["e"] = round(x["s"] + shift, 3), round(x["e"] + shift, 3)
+            from .transcribe import write_readable
+            tjson.write_text(json.dumps(transcript, indent=0))
+            write_readable(transcript, tjson.with_suffix(".txt"))
+    transcript = start_after_clap(transcript, tjson, main_path, angle2_path is not None, work, log)
     words = transcript["words"]
     if args.transcribe_only:
         log(f"Transcript saved: {tjson.with_suffix('.txt')}")
@@ -180,6 +290,8 @@ def main(argv=None) -> int:
 
     report = {"episode": title, "made": dt.datetime.now().isoformat(timespec="seconds"),
               "source": str(main_path), "second_angle": str(angle2_path) if a2_v else None,
+              "second_angle_offset": round(a2_off, 3) if a2_v else None,
+              "audio": str(audio_path) if audio_path else None, "audio_offset": round(audio_offset, 3),
               "picked_by": picks.get("picked_by"), "clips": done, "hook": hook, "timeline": fx_path.name,
               "minutes": round((time.time() - t_start) / 60, 1)}
     (out / "clips.json").write_text(json.dumps(report, indent=2))
