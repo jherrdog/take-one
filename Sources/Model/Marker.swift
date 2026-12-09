@@ -29,6 +29,12 @@ struct Marker: Codable, Identifiable, Hashable {
     var time: Double
     /// The episode cue this marker starts (set when recording for a PBA app episode).
     var title: String? = nil
+
+    /// What the edit shows for this marker: the episode cue's name ("Cue: Who Zach was"), else the kind.
+    var displayName: String {
+        if let t = title?.trimmingCharacters(in: .whitespaces), !t.isEmpty { return "Cue: \(t)" }
+        return kind.label
+    }
 }
 
 /// Everything we know about a finished take. Saved as take.json in the take folder.

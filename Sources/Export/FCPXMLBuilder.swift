@@ -144,7 +144,7 @@ struct FCPXMLBuilder {
             case .note: attrs = ""
             }
             out += """
-                          <marker start="\(time(frames: f))" duration="\(time(frames: 1))" value="\(esc(m.kind.label))"\(attrs)/>
+                          <marker start="\(time(frames: f))" duration="\(time(frames: 1))" value="\(esc(m.displayName))"\(attrs)/>
 
             """
         }
@@ -194,9 +194,10 @@ struct FCPXMLBuilder {
 /// Plain-text marker list for the take folder (works with any editor, and easy to read).
 enum MarkerList {
     static func csv(_ markers: [Marker], fps: Int) -> String {
-        var s = "timecode,seconds,type\n"
+        var s = "timecode,seconds,type,name\n"
         for m in markers.sorted(by: { $0.time < $1.time }) {
-            s += "\(Timecode.smpte(m.time, fps: fps)),\(String(format: "%.3f", m.time)),\(m.kind.label)\n"
+            let name = (m.title ?? "").replacingOccurrences(of: "\"", with: "\"\"")
+            s += "\(Timecode.smpte(m.time, fps: fps)),\(String(format: "%.3f", m.time)),\(m.kind.label),\"\(name)\"\n"
         }
         return s
     }

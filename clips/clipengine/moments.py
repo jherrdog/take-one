@@ -47,6 +47,7 @@ def normalize(moments: dict, transcript: dict) -> dict:
     """Accept times as seconds, "mm:ss", or sentence ids; snap to words."""
     words, sents = transcript["words"], transcript["sentences"]
     by_id = {s["id"]: s for s in sents}
+    floor = transcript["clap"] + 0.25 if "clap" in transcript else 0.0   # never open on the clap
 
     def resolve(item, key_t, key_s, edge):
         if item.get(key_s) is not None:
@@ -59,12 +60,14 @@ def normalize(moments: dict, transcript: dict) -> dict:
         s = resolve(c, "start", "start_sentence", "s")
         e = resolve(c, "end", "end_sentence", "e")
         s, e = snap(words, s, e)
+        s = max(s, floor)
         clips.append({**c, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)})
     bites = []
     for b in moments.get("soundbites", []):
         s = resolve(b, "start", "start_sentence", "s")
         e = resolve(b, "end", "end_sentence", "e")
         s, e = snap(words, s, e)
+        s = max(s, floor)
         bites.append({**b, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)})
     return {"picked_by": moments.get("picked_by", "file"), "clips": clips, "soundbites": bites}
 
@@ -146,9 +149,43 @@ def claude_pick(transcript: dict, n: int, markers: list[dict], log=print) -> dic
 
 # ---------- 3. built-in scorer ----------
 
+_DANGLING = {"the", "a", "an", "to", "and", "of", "that", "in", "on", "for", "with", "but", "or", "so", "my",
+             "his", "her", "their", "our", "your", "is", "was", "be", "been", "have", "had", "just", "like", "at",
+             "i", "we", "he", "she", "they", "it", "this", "even", "then", "by", "from", "as", "able", "going",
+             "want", "about", "gonna", "were", "are"}
+
+
+def short_title(sents: list[dict], max_words: int = 7) -> str:
+    """A title that reads as a whole thought: a short sentence, or the opening clause of one, from the
+    clip. Never a phrase cut off in the middle."""
+    def clean(t: str) -> str:
+        return re.sub(r"\s+", " ", t).strip(" ,.;:-")
+    options = []
+    for k, s in enumerate(sents):
+        first = re.split(r"(?<=[,;:])\s+", s["text"])[0]
+        for cand in {clean(s["text"]), clean(first)}:
+            words = cand.split()
+            if 3 <= len(words) <= max_words + 2 and words[0].lower().strip(",.") not in WEAK_START \
+                    and words[-1].lower() not in _DANGLING:
+                score = (2 * len(STRONG.findall(cand)) + (2 if "?" in s["text"] and cand == clean(s["text"]) else 0)
+                         - 0.3 * k + (1 if k == 0 else 0) - (1.5 if len(words) > max_words else 0))
+                options.append((score, cand))
+    if options:
+        return max(options, key=lambda o: o[0])[1]
+    words = clean(sents[0]["text"]).split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    cut = words[:max_words]
+    while len(cut) > 4 and cut[-1].lower().strip(",.") in {"the", "a", "an", "to", "of", "and", "or", "but", "in",
+                                                            "on", "for", "with", "at", "by", "from", "as", "that"}:
+        cut.pop()
+    return " ".join(cut) + "…"
+
+
 def heuristic_pick(transcript: dict, n: int, markers: list[dict]) -> dict:
     words, sents = transcript["words"], transcript["sentences"]
     good = [m["t"] for m in markers if m["kind"] == "good"]
+    cuts = [m["t"] for m in markers if m["kind"] == "cut"]
     cands = []
     for i, a in enumerate(sents):
         first = a["text"].split()[0].lower().strip(",.") if a["text"].split() else ""
@@ -160,6 +197,8 @@ def heuristic_pick(transcript: dict, n: int, markers: list[dict]) -> dict:
             if dur > MAX_LEN:
                 break
             if dur < MIN_LEN or not re.search(r"[.?!]$", b["text"]):
+                continue
+            if any(a["s"] - 2 <= c <= b["e"] + 2 for c in cuts):   # he pressed "Cut this" in here
                 continue
             seg = sents[i:j + 1]
             text = " ".join(s["text"] for s in seg)
@@ -188,7 +227,7 @@ def heuristic_pick(transcript: dict, n: int, markers: list[dict]) -> dict:
     clips = []
     for score, s, e, i, j in chosen:
         opener = sents[i]["text"]
-        title = " ".join(opener.split()[:7]).rstrip(",.")
+        title = short_title(sents[i:j + 1])
         clips.append({"start_sentence": i, "end_sentence": j, "title": title,
                       "caption": opener, "hashtags": ["#faith", "#AI", "#pastor", "#buildinpublic"],
                       "why": f"built-in score {score:.1f}"})

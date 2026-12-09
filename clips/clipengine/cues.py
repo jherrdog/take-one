@@ -53,15 +53,38 @@ def pick_take(doc: dict, take: int | None = None, part: str | None = None) -> di
 def find_clap(media: Path, work: Path, search: float = 150.0) -> tuple[float, float]:
     """Seconds into `media` of the clap: the sharpest transient in the first `search` seconds.
 
-    Returns (time, strength). Strength is in standard deviations of the onset curve; a real clap is
-    usually well above 8.
+    Returns (time, strength). Strength is the onset (in standard deviations) weighted by how clap-like
+    it is; a real clap scores well above 10, a hard consonant in the middle of talking well below.
     """
     work.mkdir(parents=True, exist_ok=True)
     wav = extract_audio(media, work / "clap.wav", sr=8000, dur=search)
     x, sr = read_wav(wav)
     on = _onsets(x, sr)
-    i = int(np.argmax(on))
-    return float(i * HOP), float(on[i])
+    score = on * _clap_shape(x, sr, len(on))
+    i = int(np.argmax(score))
+    return float(i * HOP), float(score[i])
+
+
+def _clap_shape(x: np.ndarray, sr: int, n: int) -> np.ndarray:
+    """Weight for each onset by how clap-like it is: loud against the half second before it (a clap
+    comes out of the "ready... 3, 2, 1" hush, a hard consonant comes in the middle of talking) and
+    short (it dies away within a quarter second). Plain loudness alone picks plosives."""
+    hop = int(sr * HOP)
+    e = (x[: n * hop].reshape(n, hop) ** 2).mean(axis=1) + 1e-9
+    db = 10 * np.log10(e)
+    k = int(0.5 / HOP)
+    c = np.cumsum(np.concatenate([[0.0], e]))
+    before = np.full(n, np.inf)
+    idx = np.arange(n)
+    ok = idx >= k
+    before[ok] = 10 * np.log10((c[idx[ok] - 2] - c[idx[ok] - k]) / (k - 2) + 1e-9)
+    j = np.minimum(idx + int(0.25 / HOP), n - 1)
+    peak = np.maximum.reduce([db[np.minimum(idx + d, n - 1)] for d in range(3)])
+    jump = np.clip(peak - before, 0, 40)                   # dB above the hush before it
+    decay = np.clip(peak - db[j], 0, 30)                   # dB it has fallen a quarter second later
+    w = 0.3 + jump / 20 + decay / 30
+    w[:k] = 0.3 + decay[:k] / 30                           # no "before" at the very start
+    return w
 
 
 def chapters(take: dict, clap_t: float, sentences: list[dict], min_gap: float = 20.0) -> list[list]:
@@ -87,6 +110,24 @@ def chapters(take: dict, clap_t: float, sentences: list[dict], min_gap: float = 
     return out
 
 
+def take_chapters(video: Path, sentences: list[dict], min_gap: float = 20.0) -> list[list]:
+    """Chapters from Take One's own cue markers (the "Next cue" button while recording for an episode).
+
+    Take One saves them in take.json next to the camera file, as markers with a `title`, timed from the
+    start of the take (the same clock as the camera file), so no clap is needed.
+    """
+    tj = Path(video).resolve().parent / "take.json"
+    if not tj.exists():
+        return []
+    try:
+        ms = json.loads(tj.read_text()).get("markers", [])
+    except (ValueError, OSError):
+        return []
+    fake = {"cues": [{"t": float(m["time"]), "chapter": m["title"].strip()}
+                     for m in sorted(ms, key=lambda m: m.get("time", 0)) if (m.get("title") or "").strip()]}
+    return chapters(fake, 0.0, sentences, min_gap)
+
+
 def marks(take: dict, clap_t: float) -> list[dict]:
     """Good bits and cuts as source times in the video."""
     return [{"kind": m.get("kind"), "beat": m.get("beat", ""), "t": round(clap_t + float(m["t"]), 2)}
@@ -98,6 +139,14 @@ def apply(plan: dict, video: Path, clips: Path, sentences: list[dict], work: Pat
     """Fill plan["chapters"] from the viewer's cues when the plan has none. Returns a summary or None."""
     p = cue_file or find_for(video)
     if not p:
+        if not plan.get("chapters"):        # no viewer log: use Take One's own cue markers, if any
+            ch = take_chapters(Path(video), sentences)
+            if ch:
+                plan["chapters"] = ch
+                info = {"cue_file": str(Path(video).resolve().parent / "take.json"), "clap": 0.0,
+                        "marks": [], "chapters": ch}
+                (Path(clips) / "cue-marks.json").write_text(json.dumps(info, indent=1))
+                return info
         return None
     take = pick_take(load(p), part=plan.get("part"))
     if not take:

@@ -78,7 +78,7 @@ When Jeremy recorded the build beforehand, `clipengine.episode` cuts to it every
 - To pin them (then no automatic ones are added), copy the good ones into episode.json:
   `"screen": {"inserts": [{"sentence": 41, "end_sentence": 43, "source": "screen.mov", "at": "12:30", "label": "THE BUG"}]}`.
   `at` is the screen moment that plays at normal speed; the cut-in covers sentences 41-43 (3-16 s).
-- Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode.json`.
+- Outputs: `Clips/screen/cut-in-NN.mp4` (also on the lane above in the Final Cut timeline; copy that folder next to the episode as `screen/`), and `screen_cut_ins` in `Clips/episode-made.json`.
 - Tell Jeremy what to record (he asked): Take One while he builds, talking out loud; the ask, the build, first run, the bug, the fix, the reveal; ✅ Good bit when something works; big text, one window, Do Not Disturb.
 
 ## Filming viewer cue markers (chapters and good bits for free)

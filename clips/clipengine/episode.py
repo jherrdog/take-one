@@ -29,6 +29,7 @@ from . import broll, captions, cues, journey
 from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
+from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
 
 FPS = 30
@@ -44,7 +45,8 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 # ---------- audio helpers ----------
 
 def load_audio(path: Path, work: Path) -> np.ndarray:
-    wav = work / "voice48k.wav"
+    work.mkdir(parents=True, exist_ok=True)
+    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)}.wav"
     if not wav.exists():
         run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR),
              "-af", "highpass=f=70", str(wav)])
@@ -141,6 +143,34 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
 
 
 ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
+
+
+def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
+    """With a second camera, the "medium" shots cut to it (full frame), so the edit moves between the
+    front phone (wide, tight) and the side phone. A shot only goes to B if B was rolling for all of it.
+    Returns how many shots went to B."""
+    n = 0
+    for sh in shots:
+        sh["cam"] = "a"
+        if b_offset is None or sh["frame"] != "medium":
+            continue
+        if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
+            sh["cam"], sh["frame"] = "b", "wide"
+            n += 1
+    return n
+
+
+def find_angle2(video: Path, clips: Path) -> Path | None:
+    """The side phone: the one the clip engine already used (Clips/clips.json), if it's still there."""
+    cj = clips / "clips.json"
+    if cj.exists():
+        try:
+            p = json.loads(cj.read_text()).get("second_angle")
+        except ValueError:
+            p = None
+        if p and Path(p).exists() and Path(p).resolve() != Path(video).resolve():
+            return Path(p)
+    return None
 
 
 def face_center(samples, t0, t1, src_w, src_h):
@@ -370,7 +400,7 @@ def srt(words_edit: list[dict], path: Path, offset: float) -> None:
 def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig_w: int, orig_h: int,
            shots: list[dict], hook: Path, title: Path, outro: Path, hook_len: float, title_len: float,
            outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str,
-           inserts: list[dict] | None = None) -> None:
+           inserts: list[dict] | None = None, angle2: tuple | None = None) -> None:
     from urllib.parse import quote
     from xml.sax.saxutils import quoteattr
 
@@ -392,6 +422,9 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
            f'<format id="r2" name="FFVideoFormatRateUndefined" frameDuration="{fd}" width="{orig_w}" height="{orig_h}" colorSpace="1-1-1 (Rec. 709)"/>',
            f'<asset id="a1" name="Camera" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
            f'<media-rep kind="original-media" src={quoteattr(url(original))}/></asset>']
+    if angle2:   # the side phone: its picture rides on lane 1 over camera A, whose sound stays on the spine
+        res.append(f'<asset id="a5" name="Camera B" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
+                   f'<media-rep kind="original-media" src={quoteattr(url(angle2[0]))}/></asset>')
     for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
         if ln <= 0:
             continue
@@ -426,12 +459,16 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
         for k, ins in enumerate(inserts):   # screen cut-ins ride on the lane above, starting inside this shot
             if edit0 - 1e-4 <= ins["s"] < edit0 + d - 1e-4:
                 kind = "Journey" if ins.get("kind") == "journey" else "Screen"
-                conn += (f'<asset-clip ref="s{k + 1}" lane="{2 if kind == "Journey" else 1}" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
+                conn += (f'<asset-clip ref="s{k + 1}" lane="{(2 if kind == "Journey" else 1) + (1 if angle2 else 0)}" offset="{src_t(sh["s"] + ins["s"] - edit0)}" '
                          f'name={quoteattr(kind + ": " + ins["label"])} start="0s" duration="{f30(ins["e"] - ins["s"])}" format="r1"/>')
                 if kind == "Journey":   # a marker on his line, so every step is easy to find in Final Cut
                     marks += (f'<marker start="{src_t(sh["s"] + ins["s"] - edit0)}" duration="{fd}" '
                               f'value={quoteattr("Step " + str(ins["step"]["n"]) + ": " + ins["label"])}/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
+        if sh.get("cam") == "b" and angle2:
+            adj = ""
+            conn = (f'<asset-clip ref="a5" lane="1" offset="{src_t(sh["s"])}" name="Camera B" start="{src_t(sh["s"] + angle2[1])}" '
+                    f'duration="{f30(d)}" format="r2" tcFormat="NDF"><adjust-volume amount="-96dB"/></asset-clip>') + conn
         spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
     spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
@@ -471,6 +508,9 @@ def main(argv=None) -> int:
     ap.add_argument("--clips", required=True, help="the clip engine's output folder (transcript.json, hook-cold-open.mp4)")
     ap.add_argument("--plan", required=True, help="episode.json: title, host, drop_sentences, chapters, emphasis, pitch")
     ap.add_argument("--audio", help="sound source if not the video's own")
+    ap.add_argument("--angle2", help="second camera (side phone); default: the one the clip engine used")
+    ap.add_argument("--angle2-original", help="path of the second camera's original file on the Mac, for the timeline")
+    ap.add_argument("--one-camera", action="store_true", help="ignore a second camera")
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", default="60000/1001")
     ap.add_argument("--original-size", default="3840x2160")
@@ -498,7 +538,19 @@ def main(argv=None) -> int:
     tr = json.loads((clips / "transcript.json").read_text())
     words, sents = tr["words"], tr["sentences"]
     src = probe(Path(args.video))
-    audio = load_audio(Path(args.audio or args.video), work)
+    # sound: the mic (Take One's MV7+ track) when the clip engine used one, lined up to the camera
+    made = json.loads((clips / "clips.json").read_text()) if (clips / "clips.json").exists() else {}
+    a_path = Path(args.audio) if args.audio else (Path(made["audio"]) if made.get("audio") and Path(made["audio"]).exists() else None)
+    audio = load_audio(a_path or Path(args.video), work)
+    if a_path and a_path.resolve() != Path(args.video).resolve():
+        a_off, conf = find_offset(Path(args.video), a_path, work)
+        if conf >= 4:
+            n = int(round(a_off * SR))             # audio time = camera time + a_off
+            audio = audio[n:] if n >= 0 else np.concatenate([np.zeros(-n, np.float32), audio])
+            print(f"sound: {a_path.name}, lined up at {a_off:+.3f}s")
+        else:
+            print(f"sound: weak match with {a_path.name} ({conf:.1f}); using the camera's own sound")
+            audio = load_audio(Path(args.video), work)
 
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
     by_id = {s["id"]: s for s in sents}
@@ -528,13 +580,34 @@ def main(argv=None) -> int:
             print(f"cues: clap at {info['clap']}s, {len(info.get('chapters', []))} chapters, {len(info['marks'])} marks")
     if not plan.get("chapters"):
         plan["chapters"] = [[sents[0]["id"], plan.get("title", "Episode")]]
+    elif by_id.get(plan["chapters"][0][0], sents[0])["s"] - sents[0]["s"] > 30:
+        # the first named beat comes well in: the talk before it gets its own chapter, not the beat's name
+        plan["chapters"] = [[sents[0]["id"], "Intro"]] + plan["chapters"]
     chapters_edit = [(to_edit(by_id[i]["s"]) or 0.0, name) for i, name in plan["chapters"]]
     chapters_edit[0] = (0.0, chapters_edit[0][1])
     emph_edit = [(to_edit(a), to_edit(b)) for a, b in emph_src if to_edit(a) is not None and to_edit(b) is not None]
 
+    # second camera: line it up by sound, then cut to it on the "medium" shots
+    b_src, b_off = None, None
+    a2 = None if args.one_camera else (Path(args.angle2) if args.angle2 else find_angle2(Path(args.video), clips))
+    if a2 and a2.exists():
+        b_off, conf = find_offset(Path(args.video), a2, work)
+        if conf >= 4:
+            b_src = probe(a2)
+        else:
+            print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
+            b_off = None
+    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0)
+    if b_src:
+        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it")
+
     # framing from the face position
     samples = track(src.path, 0, src.duration, fps=0.5)
     for sh in shots:
+        if sh["cam"] == "b":
+            sh["crop"] = crop_for("wide", (0, 0, 0), b_src.width, b_src.height)
+            sh["src_w"], sh["src_h"] = b_src.width, b_src.height
+            continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
         sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
         sh["src_w"], sh["src_h"] = src.width, src.height
@@ -571,7 +644,8 @@ def main(argv=None) -> int:
         nf = round((sh["e"] - sh["s"]) * FPS)
         if not p.exists():
             cw, ch, x, y = sh["crop"]
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{sh['s']:.4f}", "-i", str(src.path),
+            vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
                  "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
@@ -699,7 +773,8 @@ def main(argv=None) -> int:
             "journey_steps": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
                                "step": i["step"]["n"], "label": i["label"], "sentence": i["sentence"]}
                               for i in inserts if i.get("kind") == "journey"]}
-    (clips / "episode.json").write_text(json.dumps(meta, indent=1))
+    # what was made (not the plan: Claude often keeps the plan, episode.json, in this same folder)
+    (clips / "episode-made.json").write_text(json.dumps(meta, indent=1))
     if args.original:
         num, den = (int(x) for x in args.original_fps.split("/"))
         ow, oh = (int(x) for x in args.original_size.split("x"))
@@ -708,7 +783,8 @@ def main(argv=None) -> int:
             (clips / f"episode-{p.name}").write_bytes(p.read_bytes())
         fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", args.original, num, den, ow, oh, shots,
                hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
-               chapters_edit, plan["title"], args.mac_dir or str(clips), inserts)
+               chapters_edit, plan["title"], args.mac_dir or str(clips), inserts,
+               (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None)
     print(json.dumps(meta, indent=1))
     return 0
 

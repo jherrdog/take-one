@@ -52,7 +52,14 @@ final class AppModel: ObservableObject {
     @Published var recordSystemAudio: Bool { didSet { defaults.set(recordSystemAudio, forKey: "systemAudio") } }
     @Published var showCursor: Bool { didSet { defaults.set(showCursor, forKey: "showCursor") } }
     @Published var makePreview: Bool { didSet { defaults.set(makePreview, forKey: "makePreview") } }
-    @Published var saveFolder: URL { didSet { defaults.set(saveFolder.path, forKey: "saveFolder"); reloadTakes() } }
+    @Published var saveFolder: URL {
+        didSet {
+            // While recording for an episode the folder is that episode's Raw folder: don't remember it,
+            // so Take One opens in the usual Recordings folder next time.
+            if episode == nil { defaults.set(saveFolder.path, forKey: "saveFolder") }
+            reloadTakes()
+        }
+    }
 
     static let none = "none"
 

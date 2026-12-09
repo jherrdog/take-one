@@ -105,9 +105,21 @@ def find_pack(video: Path, clips: Path, plan: dict) -> Path | None:
         if not p.is_absolute():
             p = clips / p
         return p if p.exists() else None
-    for d in (clips.parent / "Journey", video.parent / "Journey", video.parent.parent / "Journey"):
-        if (d / "journey.json").exists():
-            return d / "journey.json"
+    # the episode folder's Journey: Clips and the camera file can sit a few levels down
+    # (<Episode>/Raw/<take>/camera.mov, <Episode>/Clips/<take>/, <Episode>/Raw/<take>/Clips/)
+    seen = set()
+    for base in (clips, Path(video).resolve().parent):
+        for d in [base, *list(Path(base).resolve().parents)[:3]]:
+            j = d / "Journey" / "journey.json"
+            if j not in seen and j.exists():
+                return j
+            seen.add(j)
+    # in the cloud: the project's copy, by episode id (episode.json "episode": "ep1")
+    eid = plan.get("episode") or plan.get("episode_id")
+    if eid:
+        j = Path("/mnt/project-files/podcast/episodes") / str(eid) / "journey.json"
+        if j.exists():
+            return j
     return None
 
 
