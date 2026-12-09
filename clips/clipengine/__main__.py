@@ -107,6 +107,8 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
                 args.audio_in_sync = False
                 info = {**info, "cameraFile": main.name}   # so it isn't counted again as an extra video
             markers = read_markers(src / "markers.csv")
+            if src.parent.name.lower() == "raw":   # "Episode 1 - Title", not "Take 2026-12-09 ..."
+                title = title or src.parent.parent.name
             title = title or info.get("title")
             extra = [p for p in src.iterdir() if is_video(p) and p.name not in
                      {info.get("cameraFile"), info.get("screenFile"), "preview.mp4"}]

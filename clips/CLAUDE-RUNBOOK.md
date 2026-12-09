@@ -9,6 +9,22 @@ scratch work in `Leftovers - safe to delete/`. Show HQ's Files view lists this f
 
 When Jeremy says "cut my clips" (or similar) in the project:
 
+## Shoot day (an episode filmed with the PBA app's "Record with Take One")
+How a real episode shoot looks on his Mac, and what the engine does with it by itself:
+- `<Episode>/Raw/Take …/` is Take One's take: **screen + MV7+ mic only** (no camera). `<Episode>/Raw/cue-markers.json` is the filming viewer's log.
+- The cameras are **two iPhones** (Blackmagic Camera: `A001_…`, `B001_…`). He AirDrops them; they land in `~/Downloads`.
+- **Make clips** on that take (Take One's button, or `make-clips.sh "<take folder>"`): the engine finds the phone videos
+  whose recording started within 30 min before / 5 min after the take (Raw first, then Downloads and the top of Movies;
+  those are **moved into Raw**), A = main camera, B = second angle, Take One's mic = the sound (all lined up by sound),
+  skips everything up to the clap, reads Take One's Next-cue names and the viewer's G/X marks. No phone videos yet:
+  it says so and exits 3. Clips land in `<take>/Clips` and Take One copies them to `<Episode>/Clips/<take>/`.
+- Full episode: run C below on **phone A's file** with `--clips <Episode>/Clips/<take>`. It finds the mic and phone B
+  from that folder's `clips.json` and cuts between the phones (the medium shots go to B). The finished files are also
+  copied to `<Episode>/Episode/`. The plan can live in Clips as `episode.json`; the engine's report is `episode-made.json`.
+- **Episode 1 has two parts** (A today, B the reveal later): make part A with `--no-outro`, part B with `--no-open`
+  (its own Clips folder, its own `episode.json` with `"part": "b"`), then
+  `python3 -m clipengine.join "<A Clips>" "<B Clips>" --title "<title>"`. Each part picks its own phones and cue-log part by time.
+
 ## A. The recording is on his Mac (usual case)
 1. Find the take: connected folder `~/Movies/Pastor Who Builds Apps/Recordings/` (`~/Movies/Take One` links there; newest folder with `take.json`), or the folder he names.
 2. If `Clips/transcript.txt` is missing, ask him to press **Make clips** in Take One once (it transcribes and renders a first pass with the built-in picker), or run it through Remote Control: `"/Applications/Take One.app/Contents/Resources/clip-engine/make-clips.sh" "<take folder>"`.

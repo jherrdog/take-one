@@ -456,7 +456,8 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
                    f'hasVideo="1" format="r1" videoSources="1">'
                    f'<media-rep kind="original-media" src={quoteattr(url(mac_dir + "/" + ins.get("dir", "screen") + "/" + ins["file"].name))}/></asset>')
     spine, pos = [], 0.0
-    spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
+    if hook_len > 0:
+        spine.append(f'<asset-clip ref="a2" offset="0s" name="Cold open" start="0s" duration="{f30(hook_len)}" format="r1"/>')
     pos += hook_len
     if title_len > 0:
         spine.append(f'<asset-clip ref="a3" offset="{f30(pos)}" name="Title" start="0s" duration="{f30(title_len)}" format="r1"/>')
@@ -495,7 +496,8 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
                     f'duration="{f30(d)}" audioRole="dialogue"/>') + conn
         spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
-    spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
+    if outro_len > 0:
+        spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
     pos += outro_len
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE fcpxml>
@@ -535,6 +537,9 @@ def main(argv=None) -> int:
     ap.add_argument("--angle2", help="second camera (side phone); default: the one the clip engine used")
     ap.add_argument("--angle2-original", help="path of the second camera's original file on the Mac, for the timeline")
     ap.add_argument("--one-camera", action="store_true", help="ignore a second camera")
+    ap.add_argument("--no-open", action="store_true",
+                    help="no cold open and no title card (a later part, e.g. Episode 1's part B; see clipengine.join)")
+    ap.add_argument("--no-outro", action="store_true", help="no outro card (a first part that another part follows)")
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", help="the original's frame rate, e.g. 30/1 (default: read from it, or the video)")
     ap.add_argument("--original-size", help="the original's size, e.g. 3840x2160 (default: read from it, or the video)")
@@ -712,23 +717,24 @@ def main(argv=None) -> int:
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
 
     hook = clips / "hook-cold-open.mp4"
-    hook_len = probe(hook).duration
+    hook_len = 0.0 if args.no_open else probe(hook).duration
     co_meta = clips / "coldopen.json"
-    hook_has_title = co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False)
-    title_len, outro_len = 3.4, 12.0
+    hook_has_title = args.no_open or (co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False))
+    title_len, outro_len = 3.4, 0.0 if args.no_outro else 12.0
     from . import coldopen as co
     # title card: a soft chord that carries on from the cold open's sting
     t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)
     title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
                              (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
-    outro = render_card("outro", plan["title"], outro_len, work, np.zeros(int(outro_len * SR), np.float32))
+    outro = render_card("outro", plan["title"], 12.0, work, np.zeros(int(12.0 * SR), np.float32))
 
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"
     joined = work / "episode_video.mp4"
     if hook_has_title:                     # the cold open already lands on the title: no second card
         title_len = 0.0
-    seq = [hook, main_final, outro] if hook_has_title else [hook, title_card, main_final, outro]
+    seq = ([] if args.no_open else [hook]) + ([] if hook_has_title else [title_card]) + [main_final] \
+        + ([] if args.no_outro else [outro])
     concat(seq, joined, copy=False)
 
     # sound: the parts' own audio, plus a score under the closing words that swells into the outro
@@ -738,8 +744,9 @@ def main(argv=None) -> int:
         x = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, 2) / 32768
         n = int(round(probe(p).duration * SR))
         return np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
-    parts_a = [pcm(hook), pcm(title_card) if not hook_has_title else np.zeros((0, 2), np.float32),
-               pcm(main_final), pcm(outro)]
+    none = np.zeros((0, 2), np.float32)
+    parts_a = [none if args.no_open else pcm(hook), pcm(title_card) if not hook_has_title else none,
+               pcm(main_final), none if args.no_outro else pcm(outro)]
     audio_all = np.concatenate(parts_a)
     main_at = len(parts_a[0]) + len(parts_a[1])
     main_end = main_at + len(parts_a[2])
@@ -748,7 +755,7 @@ def main(argv=None) -> int:
     bed_len = (len(audio_all) - bed_from) / SR
     last_word = max(w["e"] for w in words_edit)
     swell = (main_at - bed_from) / SR + last_word + 0.3
-    bed = co.render_score(co.bed_score(bed_len, swell_at=swell), work, "closing_bed", bed_len)
+    bed = co.render_score(co.bed_score(bed_len, swell_at=None if args.no_outro else swell), work, "closing_bed", bed_len)
     bed = co.level(bed, np.full(len(bed), -3.0))                          # steady loudness, then set below
     bed = bed / max(1e-6, np.sqrt(np.mean(bed ** 2)))
     t = np.arange(len(bed)) / SR
@@ -774,7 +781,7 @@ def main(argv=None) -> int:
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)
-    ch_lines = ["0:00 Cold open"] + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
+    ch_lines = ([] if args.no_open else ["0:00 Cold open"]) + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
     (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
     meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
@@ -805,7 +812,8 @@ def main(argv=None) -> int:
                chapters_edit, plan["title"], args.mac_dir or str(clips), inserts,
                (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None,
                (str(a_path.resolve()), a_off) if mic_ok else None)
-    deliver(clips, plan["title"])
+    if not (args.no_open or args.no_outro):   # a part goes out through clipengine.join instead
+        deliver(clips, plan["title"])
     print(json.dumps(meta, indent=1))
     return 0
 

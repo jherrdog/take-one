@@ -155,4 +155,22 @@ print("two cameras: ok")
 assert journey.find_pack(main, ep / "Clips" / take.name, {}) == ep / "Journey" / "journey.json"
 assert journey.find_pack(take / "camera.mov", take / "Clips", {}) == ep / "Journey" / "journey.json"
 print("journey pack: found from Raw/<take>")
+
+# 9. Episode 1 in two parts: joined into one, with subtitles and chapters moved along
+from clipengine import join as joiner  # noqa: E402
+parts = []
+for k, (secs, chap) in enumerate(((6, "0:00 Cold open\n0:03 Why"), (4, "0:00 The reveal"))):
+    d = ep / "Clips" / f"part{k}"
+    d.mkdir(parents=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=gray:s=320x180:r=30:d={secs}",
+                    "-f", "lavfi", "-i", f"sine=d={secs}:sample_rate=48000", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", "-ar", "48000", "-shortest", str(d / "episode.mp4")], check=True)
+    (d / "episode.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nhello\n")
+    (d / "episode-chapters.txt").write_text(chap + "\n")
+    parts.append(d)
+info = joiner.join(parts, ep / "Clips" / "joined")
+assert abs(info["length"] - 10) < 0.3, info
+assert info["chapters"] == ["0:00 Cold open", "0:03 Why", "0:06 The reveal"], info
+assert "00:00:07,0" in (ep / "Clips" / "joined" / "episode.srt").read_text()
+print("two parts: joined, chapters and subtitles shifted")
 print("pipeline selftest ok")
