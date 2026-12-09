@@ -220,7 +220,7 @@ def main(argv=None) -> int:
     try:
         from . import cues
         cf = cues.find_for(main_path)
-        take = cues.pick_take(cues.load(cf)) if cf else None
+        take = cues.pick_take(cues.load(cf), video=main_path) if cf else None
         if take and take.get("marks"):
             clap_t, strength = cues.find_clap(main_path, work)
             vm = [{"t": m["t"], "label": {"good": "Good bit", "cut": "Cut this"}.get(m["kind"], "Marker"),

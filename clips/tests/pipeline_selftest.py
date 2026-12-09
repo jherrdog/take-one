@@ -118,6 +118,15 @@ sents = [{"id": i, "s": i * 10.0 + 0.5, "e": i * 10.0 + 9} for i in range(12)]
 assert cues.take_chapters(cam, sents) == [[0, "Cold open"], [4, "Why"], [9, "Pitch an App"]]
 print("chapters: from Take One's Next cue markers")
 
+# 4b. Episode 1 logs part a and part b in one cue file: each phone video gets its own part
+import datetime as dt  # noqa: E402
+ms = lambda iso: int(dt.datetime.fromisoformat(iso).timestamp() * 1000)  # noqa: E731
+doc = {"takes": [{"part": "a", "clapAt": ms("2026-12-09T16:31:05+00:00")},
+                 {"part": "b", "clapAt": ms("2026-12-09T18:40:00+00:00")}]}
+assert cues.pick_take(doc, video=main)["part"] == "a"
+assert cues.pick_take(doc)["part"] == "b"
+print("two parts: the cue log's part a goes with the part-a video")
+
 # 5. markers.csv with the new name column (older takes without it still read)
 (tmp / "csv").mkdir()
 (tmp / "csv" / "markers.csv").write_text('timecode,seconds,type,name\n00:00:01:00,1.000,Marker,"Why, really"\n'

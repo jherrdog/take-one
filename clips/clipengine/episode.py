@@ -55,6 +55,23 @@ def load_audio(path: Path, work: Path) -> np.ndarray:
     return x
 
 
+def voice_track(video: Path, clips: Path, work: Path, audio_arg: str | None = None):
+    """The voice, on the camera's clock: the mic (Take One's MV7+ track) the clip engine used, if any,
+    lined up by sound; else the camera's own sound. Returns (samples, mic path, offset, used the mic)."""
+    made = json.loads((clips / "clips.json").read_text()) if (clips / "clips.json").exists() else {}
+    a_path = Path(audio_arg) if audio_arg else (Path(made["audio"]) if made.get("audio") and Path(made["audio"]).exists() else None)
+    if a_path and a_path.resolve() != Path(video).resolve():
+        a_off, conf = find_offset(Path(video), a_path, work)
+        if conf >= 4:
+            audio = load_audio(a_path, work)
+            n = int(round(a_off * SR))             # audio time = camera time + a_off
+            audio = audio[n:] if n >= 0 else np.concatenate([np.zeros(-n, np.float32), audio])
+            print(f"sound: {a_path.name}, lined up at {a_off:+.3f}s")
+            return audio, a_path, a_off, True
+        print(f"sound: weak match with {a_path.name} ({conf:.1f}); using the camera's own sound")
+    return load_audio(Path(video), work), a_path, 0.0, False
+
+
 def write_wav(path: Path, x: np.ndarray, channels: int = 1) -> None:
     pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
     with wave.open(str(path), "wb") as w:
@@ -400,7 +417,7 @@ def srt(words_edit: list[dict], path: Path, offset: float) -> None:
 def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig_w: int, orig_h: int,
            shots: list[dict], hook: Path, title: Path, outro: Path, hook_len: float, title_len: float,
            outro_len: float, chapters_edit: list[tuple[float, str]], name: str, mac_dir: str,
-           inserts: list[dict] | None = None, angle2: tuple | None = None) -> None:
+           inserts: list[dict] | None = None, angle2: tuple | None = None, mic: tuple | None = None) -> None:
     from urllib.parse import quote
     from xml.sax.saxutils import quoteattr
 
@@ -425,6 +442,9 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     if angle2:   # the side phone: its picture rides on lane 1 over camera A, whose sound stays on the spine
         res.append(f'<asset id="a5" name="Camera B" start="0s" duration="{src_t(10_000)}" hasVideo="1" format="r2" videoSources="1" hasAudio="1" audioSources="1" audioChannels="1" audioRate="44100">'
                    f'<media-rep kind="original-media" src={quoteattr(url(angle2[0]))}/></asset>')
+    if mic:      # the MV7+ track from Take One: the episode's real sound, under every camera shot
+        res.append(f'<asset id="a6" name="Mic" start="0s" duration="{src_t(10_000)}" hasAudio="1" audioSources="1" '
+                   f'audioChannels="1" audioRate="48000"><media-rep kind="original-media" src={quoteattr(url(mic[0]))}/></asset>')
     for aid, p, ln in (("a2", hook, hook_len), ("a3", title, title_len), ("a4", outro, outro_len)):
         if ln <= 0:
             continue
@@ -469,6 +489,10 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
             adj = ""
             conn = (f'<asset-clip ref="a5" lane="1" offset="{src_t(sh["s"])}" name="Camera B" start="{src_t(sh["s"] + angle2[1])}" '
                     f'duration="{f30(d)}" format="r2" tcFormat="NDF"><adjust-volume amount="-96dB"/></asset-clip>') + conn
+        if mic and sh["s"] + mic[1] >= 0:
+            adj += '<adjust-volume amount="-96dB"/>'          # the phone's own sound off; the mic plays
+            conn = (f'<asset-clip ref="a6" lane="-1" offset="{src_t(sh["s"])}" name="Mic" start="{src_t(sh["s"] + mic[1])}" '
+                    f'duration="{f30(d)}" audioRole="dialogue"/>') + conn
         spine.append(f'<asset-clip ref="a1" offset="{f30(pos)}" name="Camera" start="{src_t(sh["s"])}" duration="{f30(d)}" format="r2" tcFormat="NDF">{adj}{conn}{marks}</asset-clip>')
         pos += d
     spine.append(f'<asset-clip ref="a4" offset="{f30(pos)}" name="Outro" start="0s" duration="{f30(outro_len)}" format="r1"/>')
@@ -538,19 +562,7 @@ def main(argv=None) -> int:
     tr = json.loads((clips / "transcript.json").read_text())
     words, sents = tr["words"], tr["sentences"]
     src = probe(Path(args.video))
-    # sound: the mic (Take One's MV7+ track) when the clip engine used one, lined up to the camera
-    made = json.loads((clips / "clips.json").read_text()) if (clips / "clips.json").exists() else {}
-    a_path = Path(args.audio) if args.audio else (Path(made["audio"]) if made.get("audio") and Path(made["audio"]).exists() else None)
-    audio = load_audio(a_path or Path(args.video), work)
-    if a_path and a_path.resolve() != Path(args.video).resolve():
-        a_off, conf = find_offset(Path(args.video), a_path, work)
-        if conf >= 4:
-            n = int(round(a_off * SR))             # audio time = camera time + a_off
-            audio = audio[n:] if n >= 0 else np.concatenate([np.zeros(-n, np.float32), audio])
-            print(f"sound: {a_path.name}, lined up at {a_off:+.3f}s")
-        else:
-            print(f"sound: weak match with {a_path.name} ({conf:.1f}); using the camera's own sound")
-            audio = load_audio(Path(args.video), work)
+    audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
     by_id = {s["id"]: s for s in sents}
@@ -791,7 +803,8 @@ def main(argv=None) -> int:
         fcpxml(clips / f"{plan['title']} - Final Cut episode.fcpxml", original, num, den, ow, oh, shots,
                hook, clips / "episode-title.mp4", clips / "episode-outro.mp4", hook_len, title_len, outro_len,
                chapters_edit, plan["title"], args.mac_dir or str(clips), inserts,
-               (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None)
+               (args.angle2_original or str(b_src.path), b_off, b_src.width, b_src.height) if b_src else None,
+               (str(a_path.resolve()), a_off) if mic_ok else None)
     deliver(clips, plan["title"])
     print(json.dumps(meta, indent=1))
     return 0

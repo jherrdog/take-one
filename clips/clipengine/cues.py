@@ -41,13 +41,25 @@ def load(path: Path) -> dict:
     return d
 
 
-def pick_take(doc: dict, take: int | None = None, part: str | None = None) -> dict | None:
+def pick_take(doc: dict, take: int | None = None, part: str | None = None, video: Path | None = None) -> dict | None:
+    """The logged take for this recording: by index or part when asked, else the one whose clap came
+    soonest after the video started rolling (Episode 1 has part a and part b in one log), else the last."""
     takes = doc.get("takes", [])
     if part:
         takes = [t for t in takes if t.get("part") == part] or takes
     if not takes:
         return None
-    return takes[take if take is not None else -1]
+    if take is not None:
+        return takes[take]
+    if video is not None and len(takes) > 1:
+        from .phones import _meta
+        when, dur = _meta(Path(video))
+        if when is not None:
+            start = when.timestamp() * 1000
+            inside = [t for t in takes if start - 60_000 <= t["clapAt"] <= start + max(dur, 60) * 1000]
+            if inside:
+                return min(inside, key=lambda t: t["clapAt"] - start)
+    return takes[-1]
 
 
 def find_clap(media: Path, work: Path, search: float = 150.0) -> tuple[float, float]:
@@ -148,7 +160,7 @@ def apply(plan: dict, video: Path, clips: Path, sentences: list[dict], work: Pat
                 (Path(clips) / "cue-marks.json").write_text(json.dumps(info, indent=1))
                 return info
         return None
-    take = pick_take(load(p), part=plan.get("part"))
+    take = pick_take(load(p), part=plan.get("part"), video=Path(video))
     if not take:
         return None
     clap_t, strength = find_clap(Path(video), work)

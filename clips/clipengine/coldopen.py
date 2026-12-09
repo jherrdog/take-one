@@ -45,7 +45,7 @@ from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
-from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, write_wav, SR
+from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
 
 FPS = 30
 W, H = 1920, 1080
@@ -466,7 +466,7 @@ def main(argv=None) -> int:
     plan = json.loads(Path(args.plan).read_text())
     bites = resolve_bites(plan["bites"], tr)
     src = probe(Path(args.video))
-    voice_src = load_audio(Path(args.audio or args.video), work)
+    voice_src = voice_track(Path(args.video), clips, work, args.audio)[0]
 
     # timeline
     tl, pos, sections = [], 0.0, []
