@@ -56,11 +56,11 @@ After A or B (transcript.json and clips exist in the Clips folder):
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
 ## Pitch an App (every episode)
-Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. When you write `episode.json` for `python -m clipengine.episode`:
+Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. **The rule (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.** The engine puts it on screen by itself (`brand.PITCH_RULE`): "The rule: 3 sentences or less" under the segment card, "Pitch yours in 3 sentences or less" in the closing bar and the outro, and a PITCH AN APP / 3 SENTENCES OR LESS end card on every vertical clip whose words mention pitching (`captions.build_ass(pitch_reminder=True)` forces it). When you write `episode.json` for `python -m clipengine.episode`:
 - Name that chapter with the words "Pitch an App" (for example `[212, "Pitch an App"]`). The engine then swaps the usual chapter card for the segment's own graphics: an orange PITCH AN APP card, a "Pitched by" lower third, a verdict stamp, and a "Pitch yours: pastorbuildsapps.com/pitch" bar in the last few seconds.
 - Add `"pitch": {"app": "<the app's name>", "from": "<first name, town, exactly as the pitcher OK'd it>", "verdict": "BUILD IT", "verdict_sentence": <sentence id where he gives the call>}`. Every key is optional. Leave `from` out if the pitcher asked to stay anonymous, and never guess a name.
 - Episode 1 has no listener pitches yet: there the segment opens the line ("pitch me an app"), so leave `from` and `verdict` out.
-- Add a line to the YouTube description: "Pitch me an app: https://pastorbuildsapps.com/pitch/"
+- Add a line to the YouTube description: "Pitch me an app in 3 sentences or less: https://pastorbuildsapps.com/pitch/"
 The outro card always carries the pitch link.
 
 ## Screen cut-ins (the build, while he talks about it)
@@ -86,3 +86,12 @@ recorded after he watches the cut).
 - `clipengine.episode` does the same on its own when episode.json has no `chapters` (or pass `--cues`).
 - Use the good bits as strong candidates for the cold open and the vertical clips, and treat cut marks
   as lines to drop (check the transcript first). His own marks beat the built-in scorer.
+
+## Journey packs (every episode)
+
+Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets added to that episode's journey pack, without being asked.
+- Source of truth: project files `podcast/episodes/<episode id>/journey.json` + `screens/`; Show HQ db doc `journey/<episode id>` (same steps; screens as `journey/<id>/<file>.jpg` published in the Show HQ artifact); on the Mac `~/Movies/Pastor Who Builds Apps/<Episode>/Journey/`.
+- Step: `{n, id, act, date, label, highlight, question[] (his words, verbatim), answer (real reply, trimmed with …), decision, talk ([brackets] for his story), cue, screens[], status?: "waiting"}`. 6 to 8 highlights per episode, simple, things the audience relates to. Never invent his stories.
+- Add a step: `python -m clipengine.journey add <journey.json> --label "..." --question "..." --answer "..." --decision "..." --cue "..." [--screen file.png] [--highlight]`, or fill a waiting step with `--fill <id>`.
+- Check where steps land: `python -m clipengine.journey <journey.json> --clips <Clips>`; quick look at the pack: `--sample out.mp4 [--highlights]`.
+- The episode maker finds the pack by itself (episode.json `"journey"`, or the episode's `Journey` folder); `--no-journey` turns it off. Review `Clips/journey-inserts.json`.
