@@ -61,7 +61,15 @@ def normalize(moments: dict, transcript: dict) -> dict:
         e = resolve(c, "end", "end_sentence", "e")
         s, e = snap(words, s, e)
         s = max(s, floor)
-        clips.append({**c, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)})
+        out = {**c, "start": round(s, 2), "end": round(e, 2), "text": text_between(words, s, e)}
+        if c.get("piece_sentences"):     # lines joined from different moments, in this order
+            pieces = []
+            for a, b in c["piece_sentences"]:
+                ps, pe = snap(words, by_id[int(a)]["s"], by_id[int(b)]["e"])
+                pieces.append([round(max(ps, floor), 2), round(pe, 2)])
+            out["pieces"] = pieces
+            out["text"] = " ".join(text_between(words, a, b) for a, b in pieces)
+        clips.append(out)
     bites = []
     for b in moments.get("soundbites", []):
         s = resolve(b, "start", "start_sentence", "s")
@@ -86,7 +94,16 @@ Pick the {n} best moments for vertical Shorts/Reels/TikTok:
 - mix the build half ("look at what AI can do") and the reflection half ("look at what AI can do to us")
 - no two clips overlap
 
-For each clip write a title (max 7 words, punchy, for the on-screen hook and the post title), a caption (1-2 sentences in the host's own voice, plain language, no clickbait), and 3-5 hashtags.
+Quality bar (the house rule: keep it him and the show's ethos, human and real, at the standard of the best short-form creators): fewer, better. Leave out any clip that wouldn't stop a stranger's scroll. Skip moments where he looks away from the camera at the start.
+
+For each clip write:
+- title: 4 to 6 words, 20 to 40 characters, his words where possible, no clickbait (the post title)
+- hook: 3 to 7 words shown as a headline for the first 2.5 seconds; it frames the clip and must not just repeat his first line; never claim more than he says
+- caption: 1-2 sentences in the host's own voice, plain language
+- hashtags: 3-5
+- keywords: 3-7 words from the clip to colour in the captions (numbers, the surprising word, the payoff word)
+- emphasis: 0-2 sentence ids of the one or two lines that matter most (they get a held, slightly tighter frame)
+- drop_sentences: sentence ids inside the clip to leave out (false starts, "This," "Now," a place or name he shouldn't say)
 
 Also pick {nb} soundbites for a cold open in the "Diary of a CEO" style: single sentences or two, 4 to 12 seconds each, the most quotable, tense or surprising lines in the episode. Order them so they build.
 
@@ -105,8 +122,12 @@ def claude_pick(transcript: dict, n: int, markers: list[dict], log=print) -> dic
         start_sentence: int
         end_sentence: int
         title: str
+        hook: str
         caption: str
         hashtags: list[str]
+        keywords: list[str]
+        emphasis: list[int]
+        drop_sentences: list[int]
         why: str
 
     class Bite(BaseModel):
