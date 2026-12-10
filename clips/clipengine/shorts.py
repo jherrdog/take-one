@@ -372,6 +372,39 @@ def _hit_loudness(final: Path, cdir: Path, target: float = -14.0) -> None:
     tmp.replace(final)
 
 
+def make_cover(video: Path, t: float, words: str, out: Path, cdir: Path) -> None:
+    """Cover picture for the post (Reels/TikTok grid, Shorts picker): a clean frame of him from the
+    end beat (usually a real smile), the hook in the show's poster type, and the badge."""
+    cream, black = ass_color(CREAM), ass_color(BLACK)
+    ass = cdir / "cover.ass"
+    text = _clean(words).upper()
+    # two balanced lines
+    ws = text.split()
+    if len(ws) > 3:
+        k = min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:]))))
+        text = " ".join(ws[:k]) + r"\N" + " ".join(ws[k:])
+    ass.write_text(f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cover,Anton,128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:05.00,Cover,,0,0,0,,{{\\an5\\pos({W // 2},{HOOK_Y + 60})}}{text}
+""")
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, t):.2f}", "-i", str(video), "-loop", "1", "-i", str(BADGE),
+         "-filter_complex",
+         f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
+         f"[1:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
+         f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}",
+         "-frames:v", "1", "-q:v", "2", str(out)])
+
+
 # ---------------------------------------------------------------- the clip
 
 def _ass_path(p: Path) -> str:
@@ -499,7 +532,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
          "-t", f"{length:.3f}", str(final)])
     _hit_loudness(final, cdir)
     thumb = out_dir / f"{name}.jpg"
-    run(["ffmpeg", "-y", "-v", "error", "-ss", "0.6", "-i", str(final), "-frames:v", "1", "-q:v", "2", str(thumb)])
+    end_t = cw[-1]["e"] + 0.45 if cw else 0.6
+    make_cover(video, min(end_t, length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
