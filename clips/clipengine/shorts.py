@@ -77,7 +77,9 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
     """Source ranges to keep: pauses over max_gap and dropped sentences are cut out,
     with a breath kept after finished sentences."""
     dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if drop and x["id"] in drop]
-    keep = [w for w in words if w["s"] >= start - 0.01 and w["e"] <= end + 0.01
+    # a word belongs to the piece when its middle is inside it (word times are rough at the edges);
+    # the cut itself never starts more than 0.05 s before the piece, so a filler before it stays out
+    keep = [w for w in words if start <= (w["s"] + w["e"]) / 2 <= end
             and not any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in dropped)]
     if not keep:
         return [(start, end)]
@@ -488,6 +490,23 @@ def _hit_loudness(final: Path, cdir: Path, target: float = -14.0) -> None:
     tmp.replace(final)
 
 
+def stillest_moment(video: Path, t0: float, t1: float) -> float:
+    """The calmest frame in [t0, t1] (least movement next to it): no blur from a moving hand or a word
+    half-said. A cover is the first thing a scroller sees (MrBeast's whole point), so it must be clean."""
+    import subprocess
+    t0, t1 = max(0.0, t0), max(t0 + 0.2, t1)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{t1 - t0:.2f}", "-i", str(video),
+                        "-vf", "fps=10,scale=90:160,format=gray", "-f", "rawvideo", "-"], capture_output=True)
+    fr = np.frombuffer(r.stdout, np.uint8)
+    n = len(fr) // (90 * 160)
+    if n < 3:
+        return t0
+    fr = fr[:n * 90 * 160].reshape(n, 160, 90).astype(np.float32)
+    mv = np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2))
+    score = [mv[max(0, i - 1)] + mv[min(len(mv) - 1, i)] for i in range(n)]
+    return t0 + int(np.argmin(score)) / 10
+
+
 def make_cover(video: Path, t: float, words: str, out: Path, cdir: Path) -> None:
     """Cover picture for the post (Reels/TikTok grid, Shorts picker): a clean frame of him from the
     end beat (usually a real smile), the hook in the show's poster type, and the badge."""
@@ -762,8 +781,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
          "-t", f"{length:.3f}", str(final)])
     _hit_loudness(final, cdir)
     thumb = out_dir / f"{name}.jpg"
-    end_t = cw[-1]["e"] + 0.45 if cw else 0.6
-    make_cover(video, min(end_t, length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
+    end_t = cw[-1]["e"] + 0.2 if cw else 0.3
+    make_cover(video, stillest_moment(video, min(end_t, length - 0.6), length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
