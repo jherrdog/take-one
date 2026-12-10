@@ -52,14 +52,17 @@ The handoff is a small file, `~/Library/Application Support/Take One/episode.jso
 
 ## Install
 
-### Easiest: download the built app
-1. Go to the [latest release](../../releases/tag/latest) and download **TakeOne.zip**.
-2. Double-click it to unzip, then drag **Take One** into **Applications**.
-3. Open **Terminal** and paste this once (it tells macOS you trust this app, since it isn't from the App Store):
-   ```
-   xattr -dr com.apple.quarantine "/Applications/Take One.app"
-   ```
-4. Open **Take One** from Applications.
+### Easiest: one line, once
+Open **Terminal**, paste this and press Return:
+```
+curl -fsSL https://raw.githubusercontent.com/jherrdog/take-one/main/scripts/update.sh | bash
+```
+It downloads the latest build, puts **Take One** in Applications and opens it. That's the last time you install it.
+
+### Updates are automatic
+Take One updates itself. Every change merged here builds a new release; Take One notices within a couple of hours (or when you bring it to the front), downloads it in the background, and swaps it in at a quiet moment: never while you're recording, saving, or set up for an episode, and only while you're in another app (or when you quit). It reopens behind your other windows with your settings, takes and permissions kept. The build number and update status sit at the bottom left of the window; the menu bar menu has **Check for updates**.
+
+How permissions survive: macOS remembers screen, camera and mic permission by who signed the app. The first time it runs, the updater makes a signing key on your Mac (kept in its own keychain in `~/Library/Application Support/Take One`, never uploaded) and signs every update with it, so macOS sees the same app every time.
 
 ### Or build it yourself (no Xcode needed)
 1. In Terminal: `xcode-select --install` and click **Install** (Apple's free command line tools, a few minutes).
@@ -69,7 +72,7 @@ The handoff is a small file, `~/Library/Application Support/Take One/episode.jso
 ### First launch: permissions
 macOS will ask for **Camera**, **Microphone** and **Screen & System Audio Recording**. Allow all three. For screen recording, macOS sends you to **System Settings › Privacy & Security › Screen & System Audio Recording**: turn on **Take One**, then quit and reopen it.
 
-After you install a new build, macOS may ask for screen recording permission again. That's expected for apps signed on your own Mac.
+You allow these once. Updates are signed with the same key on your Mac, so they don't ask again.
 
 ## Settings worth knowing
 

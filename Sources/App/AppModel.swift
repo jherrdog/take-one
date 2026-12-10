@@ -105,6 +105,13 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.checkEpisodeHandoff() }
         }
+        // Updates swap in only when nothing is happening: not recording or saving, not set up for an
+        // episode, and no episode waiting to be picked up from the PBA app.
+        Updater.shared.start { [weak self] in
+            guard let self else { return false }
+            return self.phase == .idle && self.episode == nil
+                && !FileManager.default.fileExists(atPath: EpisodeHandoff.inbox.path)
+        }
     }
 
     // MARK: Episodes from the PBA app

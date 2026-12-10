@@ -62,6 +62,7 @@ struct MenuBarContent: View {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
         }
+        Button("Check for updates") { Updater.shared.checkNow() }
         Button("Quit Take One") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }

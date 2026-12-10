@@ -36,6 +36,11 @@ else
 fi
 
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Build number: the build server passes its run number, so every new build is newer than the last.
+# Take One compares it with the latest release's version.json to update itself.
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-1}" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :TakeOneCommit string ${GITHUB_SHA:-local}" "$APP/Contents/Info.plist"
+cp scripts/update.sh "$APP/Contents/Resources/update.sh"
 
 echo "▸ Adding the clip engine…"
 ENGINE="$APP/Contents/Resources/clip-engine"
