@@ -138,6 +138,21 @@ def links(res: dict) -> dict:
     return out
 
 
+def relocate(obj, root: Path):
+    """Paths in the kit are absolute where it was made (e.g. the cloud). Point any that don't
+    exist here at the same file under this episode folder (Episode/, Publish/, Clips/)."""
+    if isinstance(obj, dict):
+        return {k: relocate(v, root) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [relocate(v, root) for v in obj]
+    if isinstance(obj, str) and obj.startswith("/") and not Path(obj).exists():
+        parts = Path(obj).parts
+        for i, part in enumerate(parts):
+            if part in ("Episode", "Publish", "Clips") and (root / Path(*parts[i:])).exists():
+                return str(root / Path(*parts[i:]))
+    return obj
+
+
 def main(argv=None) -> int:
     ap_ = argparse.ArgumentParser(prog="clipengine.post", description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -151,7 +166,7 @@ def main(argv=None) -> int:
     if not apf.exists():
         raise SystemExit("No approval.json: nothing is approved, so nothing goes out.")
     ap = json.loads(apf.read_text())
-    items = ap.get("items") or {}
+    items = relocate(ap.get("items") or {}, root)
     posted = ap.setdefault("posted", {})
     want = set(a.only.split(",")) if a.only else None
     keys = [k for k in items if (not want or k in want) and k not in posted]

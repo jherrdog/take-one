@@ -276,7 +276,7 @@ def main(argv=None) -> int:
         if only and i not in only:
             continue
         log(f"  clip {i}: {c.get('title', '')}")
-        done.append(render_clip(i, c, src, words, work, out, log))
+        done.append(render_clip(i, c, src, words, work, out, log, transcript.get("sentences")))
 
     # 4. hook + timeline
     hook = None
