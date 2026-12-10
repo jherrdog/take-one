@@ -201,6 +201,24 @@ def find_parts(root: Path) -> dict:
             "episode_plan": next((p for p in plans if ".work" not in p.parts), None)}
 
 
+def auto_thumbnail(root: Path, parts: dict, plan: dict, log=print) -> Path | None:
+    """No thumbnail yet: make one from the camera video (clipengine.thumbnail)."""
+    try:
+        from . import thumbnail
+        clips = parts["clips_report"].parent
+        rep = json.loads(parts["clips_report"].read_text())
+        src = Path(rep.get("source") or "")
+        if not src.exists():
+            return None
+        words = plan.get("thumbnail")
+        words = [words] if isinstance(words, str) else words
+        log("making the thumbnail")
+        return thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", words, plan.get("thumbnail_at"), log)
+    except Exception as exc:   # never let the thumbnail stop the kit
+        log(f"  (couldn't make a thumbnail: {exc})")
+        return None
+
+
 # ---------- words for each platform ----------
 
 def hashtags(tags: list[str], limit: int | None = None) -> str:
@@ -279,6 +297,8 @@ def episode_posts(plan: dict, ep_plan: dict, chapters_txt: str, platforms: list[
 
 def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     parts = find_parts(root)
+    if parts["thumbnail"] is None and parts["clips_report"] is not None:
+        parts["thumbnail"] = auto_thumbnail(root, parts, plan, log)
     pub = root / "Publish"
     pub.mkdir(parents=True, exist_ok=True)
     platforms = [p for p in plan.get("platforms", DEFAULT_PLATFORMS) if p in PLATFORMS]

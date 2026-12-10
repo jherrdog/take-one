@@ -725,7 +725,9 @@ def main(argv=None) -> int:
 
     hook = clips / "hook-cold-open.mp4"
     hook_len = 0.0 if args.no_open else probe(hook).duration
-    co_meta = clips / "coldopen.json"
+    co_meta = clips / "coldopen-made.json"   # the cold open's report (coldopen.json is the plan)
+    if not co_meta.exists() or "lines" not in co_meta.read_text():
+        co_meta = clips / "coldopen.json"
     hook_has_title = args.no_open or (co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False))
     title_len, outro_len = 3.4, 0.0 if args.no_outro else 12.0
     from . import coldopen as co
