@@ -141,13 +141,16 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
                 sentences: list[dict] | None = None) -> dict:
     """One vertical clip. clip["tight"] (default on) cuts pauses into punch-in jump cuts for energy;
     clip["drop_sentences"] leaves out false starts. clip["launch"] adds the show-launch end tag."""
-    style = clip.get("style") or ("human" if src.angle2 is None else "cut")
+    style = clip.get("style") or "human"
     if style == "human":
-        # the house style for one camera (Jeremy, 2026-12-10): steady frame, calm captions, cleaned voice
+        # the house style (Jeremy, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
+        # second phone it changes angle on a new thought (camera B file time = main time + angle2_offset).
         from .shorts import render_short
         name = f"clip-{n:02d}-{slug(clip.get('title') or '')}"
+        angle_b = [(src.angle2, -src.angle2_offset)] if src.angle2 is not None else None
         return render_short(n, clip, [(src.main, 0.0)], src.audio, src.audio_offset, words, work, out_dir,
-                            name, log, sentences)
+                            name, log, sentences, angle_b=angle_b,
+                            voice=clip.get("voice") or ("mv7" if src.audio != src.main.path else "phone"))
     start, end = clip["start"], clip["end"]
     two_cam = src.angle2 is not None
     tight = clip.get("tight", True)

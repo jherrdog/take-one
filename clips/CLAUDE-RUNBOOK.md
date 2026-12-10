@@ -81,8 +81,8 @@ After A or B (transcript.json and clips exist in the Clips folder):
 ## Shorts: the house style (Jeremy's editing rule, 2026-12-10)
 **The rule:** keep it him and the show's ethos (human, real; less preacher, more cool stuff) at the standard of the
 best short-form creators. He found the first trailer shorts had "too many close-ups and weird angles" and scored them 0.7/10.
-One camera now renders with `clipengine/shorts.py` ("human" style, the default when there is no second phone;
-`"style": "cut"` brings back the old alternating cut). What it does and why:
+Every short renders with `clipengine/shorts.py` ("human" style, the default for one phone AND for the studio's two
+phones; `"style": "cut"` brings back the old alternating cut). What it does and why:
 - **One steady chest-up frame with his whole cap in it**, like a person behind a camera. No zoom change on every cut;
   a slow ~3.5% push over each thought; a held, slightly tighter frame only on the plan's `emphasis` lines.
 - **Jump cuts remove dead air** (pauses over 0.42 s), but a breath stays after a finished sentence and the last line
@@ -90,16 +90,31 @@ One camera now renders with `clipengine/shorts.py` ("human" style, the default w
 - **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
   broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
   First words are on screen from frame 1.
-- **Hook headline** (`hook`, 3-7 words, frames the clip, doesn't repeat his first line): Anton on a cream box for the
-  first 2.6 s. No title card over his face.
+- **Hook headline** (`hook`, 3-7 words, frames the clip, doesn't repeat his first line): Anton on a cream box, two
+  balanced lines when long, on screen until his first sentence lands (2.4-4 s) so a muted viewer reads it. Put a
+  number, a name or a surprise in it (top creators announce the topic inside 1.5 s). No title card over his face.
 - **Full PBA badge** top right from the first frame (x 874, y 214, 150 px: below the apps' top icons).
 - **Sound**: rumble/hiss cleanup, gentle de-ess and compression, then -14 LUFS (one-pass loudnorm lands low; it's nudged).
-  **No music** under talking shorts: raw, human creators mostly run voice only.
-- **Grade**: a touch of contrast and warmth; nothing stylised.
+  Voice presets (`voice`): "phone" (iPhone mic across a room) or "mv7" (the MV7+ close up; default when the sound
+  comes from Take One's mic). Steady hum (the basement furnace) is found automatically in the room tone (or the
+  quietest second) and notched out (`hum_notches`).
+- **Music**: the show's own quiet piano-and-strings bed (composed by coldopen.bed_score, so it's safe on YouTube), about
+  17 LU under his voice, lifting a little under the end tag. It's the show's sound signature, the way Diary of a CEO's
+  clips share one sting. `"music": "none"` turns it off for a clip.
+- **Look** (`look`): "phone" = a touch of contrast and warmth, and a calmer wall (outside a soft head-and-shoulders
+  matte from the face box, the background is desaturated to 50% and dimmed 14%; `"calm_wall": false` turns it off).
+  "studio" (default with two phones) = tuned for the basement at 3300K: deep but not crushed blacks, orange left alone,
+  a whisper of grain; no wall treatment (the black curtain does that job).
+- **Two cameras** (the studio): camera A (eye level) is home. Long pieces split where a sentence ends; camera B
+  (30-45 degrees) comes in for a new thought after ~3 s on A, never for the first line, an `emphasis` line or the last
+  line (those are said into A's lens), and never runs past ~4.5 s.
 - **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
 - **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
   or AI illustrations: they read as fake. A sharp website scroll = full-page Playwright screenshot + an eased crop.
-- `pieces` / `piece_sentences` join his lines from different moments in his order (never change what he meant).
+- `pieces` / `piece_sentences` join his lines from different moments (never change what he meant). Start a piece just
+  after a filler ("Like,", "And", "But"): the 0.07 s lead pulls a filler in otherwise.
+- **Best line last** (Jefferson Fisher's rule), and the **first second must show him looking into the lens**: check the
+  first frames; a look-away in the opening is a reason to start elsewhere or drop the short.
 - Only the best: cut any short that wouldn't stop a stranger's scroll. Score each round 1-10 honestly against "Jeremy's
   mind is blown".
 - Test: `python3 clips/tests/shorts_selftest.py`.
