@@ -22,10 +22,37 @@ jobs:
         run: ./scripts/selftest.sh
 
       - name: Build app (Apple Silicon + Intel)
-        run: UNIVERSAL=1 ./build.sh
+        run: UNIVERSAL=1 BUILD_NUMBER=${{ github.run_number }} ./build.sh
 
       - name: Zip
-        run: cd build && ditto -c -k --keepParent "Take One.app" TakeOne.zip
+        run: |
+          cd build && ditto -c -k --keepParent "Take One.app" TakeOne.zip
+          printf '{"build": %s, "commit": "%s"}\n' "${{ github.run_number }}" "$GITHUB_SHA" > version.json
+
+      - name: Self-update test (sign on this Mac, swap in, permissions kept)
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euxo pipefail
+          export TAKEONE_SUPPORT="$RUNNER_TEMP/support" TAKEONE_PARK="$RUNNER_TEMP/park"
+          test -f "build/Take One.app/Contents/Resources/update.sh"
+          mkdir -p "$RUNNER_TEMP/Apps" && cp -R "build/Take One.app" "$RUNNER_TEMP/Apps/"
+          APP="$RUNNER_TEMP/Apps/Take One.app"
+          got=$(bash scripts/update.sh stage --zip build/TakeOne.zip)
+          test "$got" = "$BUILD_NUMBER"
+          bash scripts/update.sh swap --app "$APP"
+          codesign --verify --strict "$APP"
+          codesign -dr- "$APP" 2>&1 | grep designated | tee first.txt
+          grep -q 'certificate' first.txt
+          # A second update is signed by the same key: same designated requirement, so macOS keeps
+          # the screen, camera and mic permissions.
+          sleep 1 & pid=$!
+          bash scripts/update.sh stage --zip build/TakeOne.zip
+          bash scripts/update.sh swap --app "$APP" --wait $pid
+          codesign -dr- "$APP" 2>&1 | grep designated > second.txt
+          diff first.txt second.txt
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")" = "$BUILD_NUMBER"
+          ls "$RUNNER_TEMP/Apps"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -38,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest build/TakeOne.zip \
+          gh release create latest build/TakeOne.zip build/version.json \
             --title "Take One (latest build)" \
-            --notes "Built automatically from ${GITHUB_SHA::7}. Download TakeOne.zip, unzip, and follow the README's first-launch steps." \
+            --notes "Built automatically from ${GITHUB_SHA::7}. Take One updates itself from here. First install: see the README." \
             --target "$GITHUB_SHA"

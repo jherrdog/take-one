@@ -10,8 +10,11 @@ struct MainView: View {
             header
             Divider()
             HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                    SourcesPanel().padding(16)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        SourcesPanel().padding(16)
+                    }
+                    UpdateNote()
                 }
                 .frame(width: 330)
                 Divider()
@@ -42,6 +45,18 @@ struct MainView: View {
             StatusPill()
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+/// "Build 42 · up to date": Take One keeps itself current (see Updater).
+struct UpdateNote: View {
+    @ObservedObject private var updater = Updater.shared
+    var body: some View {
+        Text(updater.note)
+            .font(.caption2).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .help("Take One updates itself. New builds install when you're not recording, and keep your settings and permissions.")
     }
 }
 
