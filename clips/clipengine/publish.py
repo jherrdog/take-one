@@ -346,6 +346,8 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     kit["subtitles"] = str(parts["srt"]) if parts["srt"] else None
     kit["thumbnail"] = str(parts["thumbnail"]) if parts["thumbnail"] else None
     kit["chapters"] = chapters_txt.strip().splitlines()
+    if plan.get("drip_order"):
+        kit["drip_order"] = [int(n) for n in plan["drip_order"]]   # the default order to post the shorts
     kit["episode_posts"] = episode_posts({**plan, "title": title}, ep_plan, chapters_txt, platforms)
 
     # the audio-only podcast

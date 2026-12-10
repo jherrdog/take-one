@@ -148,3 +148,23 @@ Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets add
    records each link in `posted`, so a re-run never posts twice. Spotify has no upload API: Jeremy drags
    the episode into Spotify for Creators (Claude fills the words). No approval.json, or an item not in
    it: don't post it. `--rehearsal` = the YouTube episode only, as Private.
+
+## Make everything on the Mac (2026-12-10)
+
+The Mac now runs the whole pipeline itself. Take One installs a background helper on every launch
+(`install-watch.sh`, LaunchAgent `com.pastorbuildsapps.autopickup`, log `~/Library/Logs/Take One helper.log`).
+
+1. Jeremy AirDrops the phone video (it lands in ~/Downloads). The helper files it into the Raw folder of the
+   episode the PBA app last sent to Take One ("Record with Take One"), and makes the transcript.
+2. It stops and pings "Transcript ready", writing `<Episode>/WAITING FOR CLAUDE.md` and `run-status.json`
+   (`state: waiting, waiting_for: plans, missing: [...]`).
+3. **"Make the plans for <Episode>"** = a thread stages `<Episode>/Clips/transcript.json` (+ .txt) from the Mac,
+   writes the four plans exactly as in this runbook: `Clips/moments.json` (shorts; tight, launch tag while
+   prelaunch), `Clips/coldopen.json`, `Clips/episode.json`, `Publish/publish-plan.json` (put `"drip_order"` in it
+   for the default short order), and commits them into the episode folder with device_commit_files.
+4. Within 10 minutes the helper sees them and makes shorts, cold open, episode, thumbnail and publish kit,
+   then pings "Ready to approve". Changing one plan later re-makes only what depends on it.
+5. By hand: `make-everything.sh "<Episode folder>"` (bundled in Take One) or `python -m clipengine.run`.
+
+Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
+reads `drip` from approval.json. Nothing posts without Jeremy's "post it".

@@ -29,6 +29,8 @@ jobs:
         run: python3 clips/tests/journey_selftest.py
       - name: Publish kit selftest
         run: python3 clips/tests/publish_selftest.py
+      - name: Make-everything + drop-folder helper selftest
+        run: python3 clips/tests/run_selftest.py
 
       - name: Speech model (also published for cloud runs)
         run: |

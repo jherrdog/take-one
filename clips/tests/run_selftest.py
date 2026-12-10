@@ -1,0 +1,105 @@
+"""Self-test for clipengine.run and clipengine.watch (no rendering: the steps are faked).
+
+    python tests/run_selftest.py
+Checks: a dropped phone video gets filed into the current episode; the run waits for Claude's plans and
+says which; it then runs every step in order, pings once, and re-running does nothing new.
+"""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+home = Path(tempfile.mkdtemp())
+os.environ["HOME"] = str(home)
+os.environ["CLIPENGINE_NO_NOTIFY"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from clipengine import run as R, watch as W   # noqa: E402
+
+pings, steps = [], []
+R.notify = lambda t, x: pings.append(t)
+R.settled = lambda p, wait=0: True
+
+
+def fake_step(self, name, cmd):
+    steps.append(name)
+    out = {"transcript": self.clips / "transcript.json", "shorts": self.clips / "clips.json",
+           "cold open": self.clips / "hook-cold-open.mp4", "full episode": self.clips / "episode.mp4",
+           "publish kit": self.publish / "publish.json"}[name]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    body = {"source": str(self.status["recording"]), "checks": []} if out.suffix == ".json" else {}
+    out.write_text(json.dumps(body))
+    self.status["steps"][name] = {"ok": True, "minutes": 0.1}
+    return True
+
+
+R.Run.step = fake_step
+ok = True
+
+
+def check(what, cond):
+    global ok
+    print(("ok   " if cond else "FAIL ") + what)
+    ok &= bool(cond)
+
+
+ep = home / "Movies" / "Pastor Who Builds Apps" / "Episode 1 - Test"
+(ep / "Raw").mkdir(parents=True)
+(home / "Downloads").mkdir()
+W.SHOW, W.SUPPORT = home / "Movies" / "Pastor Who Builds Apps", home / "Library/Application Support/Take One"
+W.STATE, W.HANDOFF = W.SUPPORT / "watch-state.json", W.SUPPORT / "episode.json"
+W.SUPPORT.mkdir(parents=True)
+W.save_state({"installed": time.time() - 60, "seen": [], "told": []})
+
+vid = home / "Downloads" / "IMG_0001.MOV"
+subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=64x36:d=65", "-f", "lavfi", "-i",
+                "anullsrc", "-t", "65", "-shortest", str(vid)], check=True)
+
+# no episode picked: the video stays, one ping
+W.one_pass(log=lambda *_: None)
+check("video left in Downloads when no episode is picked", vid.exists())
+check("one ping about it", pings == ["Got a new video: IMG_0001.MOV"])
+W.one_pass(log=lambda *_: None)
+check("no second ping for the same video", len(pings) == 1)
+
+# the PBA app sent Episode 1 to Take One
+W.HANDOFF.write_text(json.dumps({"folder": str(ep)}))
+pings.clear()
+W.one_pass(log=lambda *_: None)
+check("video filed into the episode's Raw", (ep / "Raw" / "IMG_0001.MOV").exists() and not vid.exists())
+st = json.loads((ep / "run-status.json").read_text())
+check("transcript made, then waiting for Claude's plans", steps == ["transcript"] and st["state"] == "waiting"
+      and st["waiting_for"] == "plans" and len(st["missing"]) == 4)
+check("waiting note written", (ep / "WAITING FOR CLAUDE.md").exists())
+check("pinged: filed + transcript ready", [p.split(":")[0] for p in pings] == ["Filed IMG_0001.MOV", "Transcript ready"])
+W.one_pass(log=lambda *_: None)
+check("no repeat ping while still waiting", len(pings) == 2)
+
+# Claude's plans arrive
+(ep / "Clips" / "moments.json").write_text(json.dumps({"clips": [{"start": 1, "end": 20}]}))
+for n in ("coldopen.json", "episode.json"):
+    (ep / "Clips" / n).write_text("{}")
+(ep / "Publish").mkdir(exist_ok=True)
+(ep / "Publish" / "publish-plan.json").write_text("{}")
+time.sleep(1.1)
+W.one_pass(log=lambda *_: None)
+st = json.loads((ep / "run-status.json").read_text())
+check("every step ran in order", steps == ["transcript", "shorts", "cold open", "full episode", "publish kit"])
+check("ready to approve, one ping", st["state"] == "ready" and pings[-1].startswith("Ready to approve") and len(pings) == 3)
+check("waiting note removed", not (ep / "WAITING FOR CLAUDE.md").exists())
+W.one_pass(log=lambda *_: None)
+check("nothing re-runs when nothing changed", len(steps) == 5 and len(pings) == 3)
+
+# Claude changes the episode plan: only the episode and the kit run again
+time.sleep(1.1)
+(ep / "Clips" / "episode.json").write_text('{"title": "x"}')
+time.sleep(2.1)
+os.utime(ep / "Clips" / "episode.json")
+W.one_pass(log=lambda *_: None)
+check("a new episode plan re-makes only the episode and the kit", steps[5:] == ["full episode", "publish kit"])
+# day-by-day posting: clips one a day in Jeremy's order
+from clipengine.post import when_for  # noqa: E402
+ap = {"drip": {"start": "2099-01-05T12:00", "every_hours": 24, "order": [2, 1, 3]}, "schedule": "2099-01-01T09:00"}
+check("drip: clip 2 first", when_for("clip2.tiktok", {"clip": 2}, ap) == "2099-01-05T12:00")
+check("drip: clip 3 on day three", when_for("clip3.youtube", {"clip": 3}, ap) == "2099-01-07T12:00")
+check("drip: the episode keeps its own time", when_for("episode.youtube", {}, ap) == "2099-01-01T09:00")
+check("a time already past means now", when_for("clip1.x", {"clip": 1, "at": "2001-01-01T00:00"}, ap) is None)
+print("ALL OK" if ok else "SOME FAILED")
+sys.exit(0 if ok else 1)

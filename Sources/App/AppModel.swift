@@ -112,6 +112,26 @@ final class AppModel: ObservableObject {
             return self.phase == .idle && self.episode == nil
                 && !FileManager.default.fileExists(atPath: EpisodeHandoff.inbox.path)
         }
+        }
+        installHelper()
+    }
+
+    /// The background helper (a LaunchAgent): files AirDropped phone videos into the episode the PBA app
+    /// last sent here, then makes everything for it and sends one "Ready to approve" notification.
+    /// Refreshed on every launch, so it always points at this copy of the engine.
+    private func installHelper() {
+        guard let engine = clipEngineFolder else { return }
+        let script = engine.appendingPathComponent("install-watch.sh")
+        guard FileManager.default.fileExists(atPath: script.path) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/bash")
+            p.arguments = [script.path]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
     }
 
     // MARK: Episodes from the PBA app
