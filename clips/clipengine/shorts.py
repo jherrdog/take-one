@@ -92,6 +92,8 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
         e0 = min(r[-1]["e"] + tail, nxt)
+        if not end_hold:
+            e0 = min(e0, max(end, r[-1]["e"] + 0.03))   # never past the piece: what follows may be cut on purpose
         if segs and s0 < segs[-1][1]:
             s0 = segs[-1][1]
         if e0 - s0 >= MIN_PIECE or (e0 - s0 > 0.1 and len(r) >= 1):
