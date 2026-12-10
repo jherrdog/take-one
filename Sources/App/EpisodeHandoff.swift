@@ -68,6 +68,8 @@ struct EpisodeHandoff: Codable, Equatable {
     static func take() throws -> EpisodeHandoff? {
         let url = inbox
         guard let data = try? Data(contentsOf: url) else { return nil }
+        // The background helper files AirDropped phone videos into this episode: keep where it is.
+        try? data.write(to: url.deletingLastPathComponent().appendingPathComponent("episode-current.json"))
         try? FileManager.default.removeItem(at: url)
         do {
             return try JSONDecoder().decode(EpisodeHandoff.self, from: data)

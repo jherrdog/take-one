@@ -112,7 +112,6 @@ final class AppModel: ObservableObject {
             return self.phase == .idle && self.episode == nil
                 && !FileManager.default.fileExists(atPath: EpisodeHandoff.inbox.path)
         }
-        }
         installHelper()
     }
 
