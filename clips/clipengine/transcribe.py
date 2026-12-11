@@ -37,11 +37,25 @@ def transcribe(audio_wav: Path, out_json: Path, model: str = "small.en", log=pri
         if words:
             log(f"\r  transcribed {fmt_tc(words[-1]['e'])} of {fmt_tc(info.duration)}", end="")
     log(f"\n  speech to text took {time.time() - t0:.0f}s")
+    words = merge_split_tokens(words)
     data = {"duration": info.duration, "words": words}
     data["sentences"] = sentences(words)
     out_json.write_text(json.dumps(data, indent=0))
     write_readable(data, out_json.with_suffix(".txt"))
     return data
+
+
+def merge_split_tokens(words: list[dict]) -> list[dict]:
+    """Whisper splits some words in two: "$7" ",500", "two" "-way", "run" "-ons." Join them,
+    so captions don't show "$7 ,500"."""
+    out = []
+    for w in words:
+        if out and re.match(r"^(,\d|-[a-z]|\.\d|%)", w["w"]):
+            p = out[-1]
+            out[-1] = {**p, "w": p["w"] + w["w"], "e": w["e"], "p": round(min(p.get("p", 1), w.get("p", 1)), 3)}
+        else:
+            out.append(w)
+    return out
 
 
 def sentences(words: list[dict], max_len: float = 14.0) -> list[dict]:

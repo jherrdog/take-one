@@ -29,3 +29,8 @@ def ffmpeg_color(hex_rgb: str) -> str:
 # Pitch an App (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.
 PITCH_URL = "PASTORBUILDSAPPS.COM/PITCH"
 PITCH_RULE = "3 SENTENCES OR LESS"
+
+# Pre-launch promo clips (moments.json "launch": true): end tag. No date until Jeremy sets one.
+SHOW_NAME = "PASTOR BUILDS APPS"
+LAUNCH_KICKER = "NEW SHOW  ·  LAUNCHING SOON"
+LAUNCH_FOLLOW = "FOLLOW @PASTORBUILDSAPPS"

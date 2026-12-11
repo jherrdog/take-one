@@ -201,6 +201,24 @@ def find_parts(root: Path) -> dict:
             "episode_plan": next((p for p in plans if ".work" not in p.parts), None)}
 
 
+def auto_thumbnail(root: Path, parts: dict, plan: dict, log=print) -> Path | None:
+    """No thumbnail yet: make one from the camera video (clipengine.thumbnail)."""
+    try:
+        from . import thumbnail
+        clips = parts["clips_report"].parent
+        rep = json.loads(parts["clips_report"].read_text())
+        src = Path(rep.get("source") or "")
+        if not src.exists():
+            return None
+        words = plan.get("thumbnail")
+        words = [words] if isinstance(words, str) else words
+        log("making the thumbnail")
+        return thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", words, plan.get("thumbnail_at"), log)
+    except Exception as exc:   # never let the thumbnail stop the kit
+        log(f"  (couldn't make a thumbnail: {exc})")
+        return None
+
+
 # ---------- words for each platform ----------
 
 def hashtags(tags: list[str], limit: int | None = None) -> str:
@@ -213,6 +231,10 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
     title = (over.get("title") or c.get("title") or "").strip()
     cap = (over.get("caption") or c.get("caption") or "").strip()
     tags = over.get("hashtags") or c.get("hashtags") or []
+    # before the show is out (publish-plan "prelaunch": true) a clip points at the show, not at an
+    # episode nobody can watch yet
+    soon = bool(over.get("prelaunch", plan.get("prelaunch")))
+    soon_line = "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps"
     posts = {}
     for p in platforms:
         spec = PLATFORMS[p]
@@ -222,7 +244,8 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
         if c.get("length", 0) > spec["max_s"]:
             issues.append(f"{c['length']:.0f}s is longer than {spec['name']} allows ({spec['max_s']}s)")
         if p == "shorts":
-            text = f"{cap}\n\nFull episode: {yt_title}\n{hashtags(tags)} #Shorts".strip()
+            more = soon_line if soon else f"Full episode: {yt_title}"
+            text = f"{cap}\n\n{more}\n{hashtags(tags)} #Shorts".strip()
             post = {"title": title[:100], "text": text}
         elif p == "x":
             tg = hashtags(tags, 2)
@@ -230,9 +253,11 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
             body = cap if len(cap) <= room else cap[:room - 1].rsplit(" ", 1)[0] + "…"
             post = {"text": f"{body} {tg}".strip()}
         elif p == "instagram":
-            post = {"text": f"{cap}\n\nFull episode: link in bio\n\n{hashtags(tags, 30)}".strip()}
+            more = soon_line if soon else "Full episode: link in bio"
+            post = {"text": f"{cap}\n\n{more}\n\n{hashtags(tags, 30)}".strip()}
         else:  # tiktok
-            post = {"text": f"{cap} {hashtags(tags)}".strip()}
+            more = f"\n\n{soon_line}\n" if soon else " "
+            post = {"text": f"{cap}{more}{hashtags(tags)}".strip()}
         if not cap:
             issues.append("needs words: no caption yet")
         if len(post["text"]) > spec["text_max"]:
@@ -272,6 +297,8 @@ def episode_posts(plan: dict, ep_plan: dict, chapters_txt: str, platforms: list[
 
 def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     parts = find_parts(root)
+    if parts["thumbnail"] is None and parts["clips_report"] is not None:
+        parts["thumbnail"] = auto_thumbnail(root, parts, plan, log)
     pub = root / "Publish"
     pub.mkdir(parents=True, exist_ok=True)
     platforms = [p for p in plan.get("platforms", DEFAULT_PLATFORMS) if p in PLATFORMS]
@@ -319,6 +346,8 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     kit["subtitles"] = str(parts["srt"]) if parts["srt"] else None
     kit["thumbnail"] = str(parts["thumbnail"]) if parts["thumbnail"] else None
     kit["chapters"] = chapters_txt.strip().splitlines()
+    if plan.get("drip_order"):
+        kit["drip_order"] = [int(n) for n in plan["drip_order"]]   # the default order to post the shorts
     kit["episode_posts"] = episode_posts({**plan, "title": title}, ep_plan, chapters_txt, platforms)
 
     # the audio-only podcast

@@ -69,6 +69,8 @@ if [[ ! -x "$ENV/bin/python" ]] || ! cmp -s "$HERE/requirements.txt" "$STAMP"; t
   cp "$HERE/requirements.txt" "$STAMP"
 fi
 
+[[ -n "${CLIPS_SETUP_ONLY:-}" ]] && exit 0   # make-everything.sh and the helper only need the setup
+
 INPUT="$1"; shift
 if [[ -d "$INPUT" ]]; then OUT="$INPUT/Clips"; else OUT="$(dirname "$INPUT")/Clips"; fi
 

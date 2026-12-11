@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .brand import ass_color, BLACK, CREAM, RED, PITCH_RULE, PITCH_URL
+from .brand import ass_color, BLACK, CREAM, RED, PITCH_RULE, PITCH_URL, SHOW_NAME, LAUNCH_KICKER, LAUNCH_FOLLOW
 from .transcribe import FILLERS
 
 W, H = 1080, 1920
@@ -64,8 +64,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
 
+# end tags (launch, pitch) sit on his chest, just above the captions: up top (and at y 880) they
+# covered his face in a punched-in 9:16 crop (2026-12-10)
+CARD_Y = 1030
+
+
 def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str | None,
-              caption_y: int = 1290, show_brand: bool = True, pitch_reminder: bool | None = None) -> str:
+              caption_y: int = 1290, show_brand: bool = True, pitch_reminder: bool | None = None,
+              launch: bool = False) -> str:
     """Captions for one vertical clip. A clip that talks about pitching (or pitch_reminder=True)
     ends on the Pitch an App rule card: 3 sentences or less, and where to pitch."""
     red = ass_color(RED)
@@ -86,13 +92,21 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
            if w["e"] > clip_start and w["s"] < clip_start + clip_len]
     if pitch_reminder is None:
         pitch_reminder = any(re.sub(r"[^a-z]", "", w["w"].lower()).startswith("pitch") for w in rel)
+    if launch and clip_len > 8:
+        # promo clips before launch: the show tag rides the last 4.5 s (no date: none is set)
+        a = max(title_end + 0.5, clip_len - 4.5)
+        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y})\\fad(200,0)}}{LAUNCH_KICKER}")
+        lines.append(f"Dialogue: 3,{_ts(a + 0.1)},{_ts(clip_len)},Title,,0,0,0,,"
+                     f"{{\\an8\\pos({W // 2},{CARD_Y + 66})}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + SHOW_NAME)
+        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y + 150})\\fad(200,0)}}{LAUNCH_FOLLOW}")
+        pitch_reminder = False
     if pitch_reminder and clip_len > 8:
         # Pitch an App rule (Jeremy): every pitch must be 3 sentences or less. Last 4 s of the clip.
         a = max(title_end + 0.5, clip_len - 4.0)
-        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},320)\\fad(200,0)}}PITCH AN APP")
+        lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y})\\fad(200,0)}}PITCH AN APP")
         lines.append(f"Dialogue: 3,{_ts(a + 0.1)},{_ts(clip_len)},Title,,0,0,0,,"
-                     f"{{\\an8\\pos({W // 2},395)}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + PITCH_RULE)
-        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},540)\\fad(200,0)}}{PITCH_URL}")
+                     f"{{\\an8\\pos({W // 2},{CARD_Y + 66})}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + PITCH_RULE)
+        lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y + 150})\\fad(200,0)}}{PITCH_URL}")
     pg = pages(rel)
     for k, page in enumerate(pg):
         p_start = max(0.0, page[0]["s"])

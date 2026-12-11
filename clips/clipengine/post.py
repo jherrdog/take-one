@@ -138,6 +138,43 @@ def links(res: dict) -> dict:
     return out
 
 
+def when_for(key: str, item: dict, ap: dict) -> str | None:
+    """When one approved item goes live (local time, "YYYY-MM-DDTHH:MM"), or None for now.
+    item "at" wins; then the drip (clips one at a time: approval "drip" = {"start", "every_hours",
+    "order": [clip numbers]}); then the approval's single "schedule". A time in the past = now."""
+    at = item.get("at")
+    drip = ap.get("drip") or {}
+    if not at and drip.get("start") and item.get("clip") is not None:
+        order = [int(n) for n in drip.get("order") or []]
+        n = int(item["clip"])
+        rank = order.index(n) if n in order else len(order) + n
+        start = dt.datetime.fromisoformat(drip["start"])
+        at = (start + dt.timedelta(hours=float(drip.get("every_hours", 24)) * rank)).isoformat(timespec="minutes")
+    at = at or ap.get("schedule")
+    if at:
+        try:
+            if dt.datetime.fromisoformat(at) <= dt.datetime.now() + dt.timedelta(minutes=2):
+                return None
+        except ValueError:
+            return None
+    return at or None
+
+
+def relocate(obj, root: Path):
+    """Paths in the kit are absolute where it was made (e.g. the cloud). Point any that don't
+    exist here at the same file under this episode folder (Episode/, Publish/, Clips/)."""
+    if isinstance(obj, dict):
+        return {k: relocate(v, root) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [relocate(v, root) for v in obj]
+    if isinstance(obj, str) and obj.startswith("/") and not Path(obj).exists():
+        parts = Path(obj).parts
+        for i, part in enumerate(parts):
+            if part in ("Episode", "Publish", "Clips") and (root / Path(*parts[i:])).exists():
+                return str(root / Path(*parts[i:]))
+    return obj
+
+
 def main(argv=None) -> int:
     ap_ = argparse.ArgumentParser(prog="clipengine.post", description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -151,7 +188,7 @@ def main(argv=None) -> int:
     if not apf.exists():
         raise SystemExit("No approval.json: nothing is approved, so nothing goes out.")
     ap = json.loads(apf.read_text())
-    items = ap.get("items") or {}
+    items = relocate(ap.get("items") or {}, root)
     posted = ap.setdefault("posted", {})
     want = set(a.only.split(",")) if a.only else None
     keys = [k for k in items if (not want or k in want) and k not in posted]
@@ -161,7 +198,6 @@ def main(argv=None) -> int:
     user = _secret("UPLOAD_POST_USER", "upload-post.user", "pastorbuildsapps")
     if not api_key and not a.dry_run:
         raise SystemExit(f"No Upload-Post API key: put it in {SUPPORT / 'upload-post.key'}")
-    sched = ap.get("schedule")
     report = {}
     for k in keys:
         if k == "spotify":
@@ -170,9 +206,10 @@ def main(argv=None) -> int:
         plats, text, files = form_for(k, items[k], ap, a.rehearsal)
         idem = f"{ap.get('episode_id', 'ep')}-{k}-{'rehearsal' if a.rehearsal else 'live'}"
         print(f"posting {k} -> {', '.join(plats)}", flush=True)
-        res = curl_post(api_key or "", user, plats, text, files, idem, sched, a.dry_run)
+        when = None if a.rehearsal else when_for(k, items[k], ap)
+        res = curl_post(api_key or "", user, plats, text, files, idem, when, a.dry_run)
         if a.dry_run:
-            report[k] = res
+            report[k] = {**res, "goes_live": when or "now"}
             continue
         if res.get("request_id") and not res.get("results"):
             res = wait_status(api_key, res["request_id"])

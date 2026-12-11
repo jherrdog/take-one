@@ -276,7 +276,15 @@ def main(argv=None) -> int:
         if only and i not in only:
             continue
         log(f"  clip {i}: {c.get('title', '')}")
-        done.append(render_clip(i, c, src, words, work, out, log))
+        done.append({"n": i, **render_clip(i, c, src, words, work, out, log, transcript.get("sentences"))})
+    if only and (out / "clips.json").exists():   # re-rendering some clips: keep the others in the report
+        try:
+            old = json.loads((out / "clips.json").read_text()).get("clips") or []
+            redone = {c["n"] for c in done}
+            keep = [{"n": k, **c} if "n" not in c else c for k, c in enumerate(old, 1)]
+            done = sorted([c for c in keep if c["n"] not in redone] + done, key=lambda c: c["n"])
+        except Exception as exc:
+            log(f"  (couldn't merge with the earlier clips.json: {exc})")
 
     # 4. hook + timeline
     hook = None

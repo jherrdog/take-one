@@ -78,6 +78,16 @@ After A or B (transcript.json and clips exist in the Clips folder):
 5. Thumbnail: a still of his face + Anton headline on cream, rendered with Playwright (1280x720).
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
+## Shorts that feel alive (2026-12-10 full-pipeline test)
+- Clips are **tight by default**: every pause over 0.3 s becomes a jump cut, and the framing alternates (wide / punch-in, or the other phone) at every cut, so it doesn't look like a skip. Typical result: 15-22% shorter. `"tight": false` on a clip turns it off.
+- `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like").
+- `"launch": true` on a clip = pre-launch promo: a NEW SHOW · LAUNCHING SOON / PASTOR BUILDS APPS / FOLLOW @PASTORBUILDSAPPS tag over the last 4.5 s (no date until Jeremy sets one). `"pitch_reminder": true` forces the Pitch an App card.
+- publish-plan.json `"prelaunch": true`: clip captions say "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps" instead of "Full episode: ..." (per clip: `clips: {"3": {"prelaunch": false}}`).
+- Faces: YuNet (assets/face_detection_yunet_2023mar.onnx) finds him under a cap; Haar missed 84% of frames.
+- Sharp shorts from 4K: the 9:16 crop of a 1440p master is only 810 px wide. Cut just the clips' ranges from the 4K original and lay them on a black full-length file (concat copy), then run the clips on that.
+- Getting files to the Mac: the project-files folder stamps every picture/video/audio file it receives (a ~5.9 KB provenance box). The files still play, but **split pieces of a big file get corrupted**. gzip each piece before it goes into project files, gunzip on the Mac, and compare md5 with the cloud copy.
+- The thumbnail is still made by hand (Playwright, 1280x720: his face from the 4K frame, Anton words on cream). publish.json paths are absolute; post.py now finds the files under the episode folder wherever the kit was made.
+
 ## Pitch an App (every episode)
 Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. **The rule (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.** The engine puts it on screen by itself (`brand.PITCH_RULE`): "The rule: 3 sentences or less" under the segment card, "Pitch yours in 3 sentences or less" in the closing bar and the outro, and a PITCH AN APP / 3 SENTENCES OR LESS end card on every vertical clip whose words mention pitching (`captions.build_ass(pitch_reminder=True)` forces it). When you write `episode.json` for `python -m clipengine.episode`:
 - Name that chapter with the words "Pitch an App" (for example `[212, "Pitch an App"]`). The engine then swaps the usual chapter card for the segment's own graphics: an orange PITCH AN APP card, a "Pitched by" lower third, a verdict stamp, and a "Pitch yours: pastorbuildsapps.com/pitch" bar in the last few seconds.
@@ -138,3 +148,23 @@ Standing rule (Jeremy, 2026-12-08): any work that relates to an episode gets add
    records each link in `posted`, so a re-run never posts twice. Spotify has no upload API: Jeremy drags
    the episode into Spotify for Creators (Claude fills the words). No approval.json, or an item not in
    it: don't post it. `--rehearsal` = the YouTube episode only, as Private.
+
+## Make everything on the Mac (2026-12-10)
+
+The Mac now runs the whole pipeline itself. Take One installs a background helper on every launch
+(`install-watch.sh`, LaunchAgent `com.pastorbuildsapps.autopickup`, log `~/Library/Logs/Take One helper.log`).
+
+1. Jeremy AirDrops the phone video (it lands in ~/Downloads). The helper files it into the Raw folder of the
+   episode the PBA app last sent to Take One ("Record with Take One"), and makes the transcript.
+2. It stops and pings "Transcript ready", writing `<Episode>/WAITING FOR CLAUDE.md` and `run-status.json`
+   (`state: waiting, waiting_for: plans, missing: [...]`).
+3. **"Make the plans for <Episode>"** = a thread stages `<Episode>/Clips/transcript.json` (+ .txt) from the Mac,
+   writes the four plans exactly as in this runbook: `Clips/moments.json` (shorts; tight, launch tag while
+   prelaunch), `Clips/coldopen.json`, `Clips/episode.json`, `Publish/publish-plan.json` (put `"drip_order"` in it
+   for the default short order), and commits them into the episode folder with device_commit_files.
+4. Within 10 minutes the helper sees them and makes shorts, cold open, episode, thumbnail and publish kit,
+   then pings "Ready to approve". Changing one plan later re-makes only what depends on it.
+5. By hand: `make-everything.sh "<Episode folder>"` (bundled in Take One) or `python -m clipengine.run`.
+
+Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
+reads `drip` from approval.json. Nothing posts without Jeremy's "post it".
