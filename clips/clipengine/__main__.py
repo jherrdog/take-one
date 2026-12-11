@@ -277,6 +277,8 @@ def main(argv=None) -> int:
             continue
         log(f"  clip {i}: {c.get('title', '')}")
         done.append({"n": i, **render_clip(i, c, src, words, work, out, log, transcript.get("sentences"))})
+    held = [c for c in done if c.get("held_back")]
+    done = [c for c in done if not c.get("held_back")]
     if only and (out / "clips.json").exists():   # re-rendering some clips: keep the others in the report
         try:
             old = json.loads((out / "clips.json").read_text()).get("clips") or []
@@ -300,10 +302,15 @@ def main(argv=None) -> int:
               "source": str(main_path), "second_angle": str(angle2_path) if a2_v else None,
               "second_angle_offset": round(a2_off, 3) if a2_v else None,
               "audio": str(audio_path) if audio_path else None, "audio_offset": round(audio_offset, 3),
-              "picked_by": picks.get("picked_by"), "clips": done, "hook": hook, "timeline": fx_path.name,
+              "picked_by": picks.get("picked_by"), "clips": done, "held_back": held, "hook": hook,
+              "timeline": fx_path.name,
               "minutes": round((time.time() - t_start) / 60, 1)}
     (out / "clips.json").write_text(json.dumps(report, indent=2))
     write_post_sheet(out / "POST THESE.md", report)
+    if any(c.get("quality") for c in done + held):
+        from .quality import write_readme
+        write_readme(out, sorted(done + held, key=lambda c: c.get("n", 0)), title)
+        log(f"  quality check: {len(done)} ready, {len(held)} held back (see READ ME FIRST.md)")
     log(f"Done in {report['minutes']} min. Everything is in: {out}")
     return 0
 
@@ -315,6 +322,8 @@ def write_post_sheet(path: Path, r: dict) -> None:
         tags = " ".join(c.get("hashtags") or [])
         lines += [f"## {i}. {c.get('title', '')}", "",
                   f"File: `{c['file']}` ({c['length']:.0f}s, from {fmt_tc(c['start'])} in the episode)", "",
+                  *([f"Quality check: {c['quality']['score']:g}/10 (estimate). See READ ME FIRST.md.", ""]
+                    if c.get("quality") else []),
                   "**Caption (paste this):**", "", f"{c.get('caption', '')} {tags}".strip(), "",
                   f"> {c.get('text', '')}", ""]
     if r.get("hook"):

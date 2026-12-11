@@ -145,12 +145,22 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
     if style == "human":
         # the house style (Jeremy, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
         # second phone it changes angle on a new thought (camera B file time = main time + angle2_offset).
+        # Every short then goes through the quality gate (clipengine.quality): checked against his bar,
+        # fixed and re-rendered when it can be, held back when it can't. "quality": false skips it.
         from .shorts import render_short
         name = f"clip-{n:02d}-{slug(clip.get('title') or '')}"
         angle_b = [(src.angle2, -src.angle2_offset)] if src.angle2 is not None else None
-        return render_short(n, clip, [(src.main, 0.0)], src.audio, src.audio_offset, words, work, out_dir,
-                            name, log, sentences, angle_b=angle_b,
-                            voice=clip.get("voice") or ("mv7" if src.audio != src.main.path else "phone"))
+
+        def go(plan):
+            return render_short(n, plan, [(src.main, 0.0)], src.audio, src.audio_offset, words, work, out_dir,
+                                name, log, sentences, angle_b=angle_b,
+                                voice=plan.get("voice") or ("mv7" if src.audio != src.main.path else "phone"))
+        if clip.get("quality") is False:
+            res = go(clip)
+            res.pop("_qa", None)
+            return res
+        from .quality import checked_render
+        return checked_render(go, clip, words, sentences, out_dir, log)
     start, end = clip["start"], clip["end"]
     two_cam = src.angle2 is not None
     tight = clip.get("tight", True)

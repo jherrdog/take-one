@@ -1,0 +1,64 @@
+"""Checks for the quality gate (clipengine.quality): a bad short is caught, fixes change the plan, READ ME."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from clipengine import quality, shorts  # noqa: E402
+from clipengine.media import probe  # noqa: E402
+
+tmp = Path(tempfile.mkdtemp())
+
+# 1. the score: estimates, capped by the footage
+ok = [{"id": "x", "label": "x", "level": "pass", "detail": ""}]
+assert quality.score(ok, {})["score"] == 6.5
+assert quality.score(ok, {"look": "studio", "voice": "mv7", "angles": [1, 2]})["score"] == 8.5
+assert quality.score([{"id": "badge", "label": "", "level": "fail", "detail": ""}], {})["hold_back"]
+print("score: ok")
+
+# 2. fixes change the edit, never his words
+words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.3} for i, w in
+         enumerate("So, here is the thing. I built an app last night. It works.".split())]
+c, done = quality.apply_fixes({"start": 0.0, "end": 5.0, "hook": "I built an app"}, ["warmup"], words, None)
+assert abs(c["pieces"][0][0] - (0.4 - 0.04)) < 1e-6 and done, (c, done)
+c, done = quality.apply_fixes({"start": 0.0, "end": 5.0}, ["skip_first_line"], words, None)
+assert abs(c["pieces"][0][0] - (2.0 - 0.05)) < 1e-6, c          # starts on "I built..."
+c, done = quality.apply_fixes({"start": 0.0, "end": 5.0, "emphasis": [1]}, ["wider", "headroom", "narrow_captions"], words, None)
+assert c["emph_zoom"] == 1.05 and c["headroom"] > shorts.HEADROOM and c["cap_chars"] < 19, c
+print("fixes: ok")
+
+# 3. a short with no face, a warm-up word and quiet sound is caught and held back
+t = 8.0
+cam = tmp / "cam.mp4"
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={t + 2}",
+                "-f", "lavfi", "-i", f"sine=f=220:d={t + 2}", "-c:v", "libx264", "-preset", "ultrafast",
+                "-c:a", "aac", "-shortest", str(cam)], check=True)
+said = "So I built an app last night. And it really works for us.".split()
+ws = [{"w": w, "s": 0.5 + i * 0.6, "e": 0.5 + i * 0.6 + 0.45} for i, w in enumerate(said)]
+v = probe(cam)
+clip = {"start": 0.3, "end": t, "title": "Gate test", "hook": "I built an app", "music": "none"}
+
+
+def go(plan):
+    return shorts.render_short(1, plan, [(v, 0.0)], cam, 0.0, ws, tmp / "work", tmp, "short-gate", log=lambda *a: None)
+
+
+res = quality.checked_render(go, clip, ws, None, tmp, log=print, max_rerenders=1)
+q = res["quality"]
+lv = {c["id"]: c["level"] for c in q["checks"]}
+assert lv["opening"] == "fail", lv            # no face on a test pattern
+assert lv["badge"] == "pass", lv
+assert lv["audio"] == "pass", q["checks"]     # the render lands -14 LUFS
+assert any("warm-up" in f for f in q["fixed"]), q["fixed"]   # "So" was cut by a re-render
+assert res["held_back"] and (tmp / "Held back by the quality check" / res["file"]).exists()
+print("gate: caught and held back:", [c["label"] for c in q["checks"] if c["level"] == "fail"])
+
+# 4. the READ ME, with the honest-estimate wording, never over a hand-written one
+p = quality.write_readme(tmp, [res], "Test")
+txt = p.read_text()
+assert p.name == "READ ME FIRST.md" and "estimate" in txt and "held back" in txt.lower(), txt
+(tmp / "READ ME FIRST.md").write_text("# written by hand")
+assert quality.write_readme(tmp, [res]).name == "QUALITY CHECK.md"
+print("readme: ok")
+print("quality selftest ok")

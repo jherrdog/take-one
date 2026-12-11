@@ -97,7 +97,8 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             nxt = runs[i + 1][0]["s"] - LEAD
         else:   # the last line: hold on him for a beat (his reaction), never into his next words
             tail = max(tail, end_hold)
-            later = [w["s"] for w in words if w["s"] > r[-1]["e"] + 0.01]
+            # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
+            later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
         e0 = min(r[-1]["e"] + tail, nxt)
@@ -160,7 +161,8 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path):
     return tr
 
 
-def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float) -> dict:
+def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float,
+           headroom: float = HEADROOM) -> dict:
     """Crop window in source pixels: centred on his face, cap fully in frame with headroom."""
     ch = vid.height / zoom
     cw = ch * 9 / 16
@@ -174,7 +176,7 @@ def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: 
         cx = base_cx
     x = float(np.clip(cx * vid.width - cw / 2, 0, vid.width - cw))
     cap_top = (cy - fh * 1.05) * vid.height           # the face box stops at the brow; the cap sits above
-    y = float(np.clip(cap_top - HEADROOM * ch, 0, vid.height - ch))
+    y = float(np.clip(cap_top - headroom * ch, 0, vid.height - ch))
     eye_y = (cy - fh * 0.12) * vid.height
     return {"x": x, "y": y, "w": cw, "h": ch, "px": float(np.clip((cx * vid.width - x) / cw, 0, 1)),
             "py": float(np.clip((cap_top - y) / ch, 0, 1)), "eye": (eye_y - y) / ch,
@@ -278,7 +280,7 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19) -> list[list[dict]]:
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -326,6 +328,16 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19) -> list[
                 merged[-1] = both
                 continue
         merged.append(p)
+    if min_page:
+        # the quality gate's fix for pages that flash by when he talks fast: join a too-quick page to the next
+        steady = []
+        for p in merged:
+            if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
+                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 2:
+                steady[-1] = steady[-1] + p
+            else:
+                steady.append(p)
+        merged = steady
     return merged
 
 
@@ -357,7 +369,7 @@ def _two_lines(text: str, max_chars: int = 16) -> str:
 
 def caption_ass(words: list[dict], length: float, keywords: list[str] | None = None,
                 launch: bool = False, last_word_end: float | None = None, hook: str | None = None,
-                hook_len: float = 2.6) -> str:
+                hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y, min_page: float = 0.0) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
     shadow = "&H64000000"
     kw = {k.lower().strip("$") for k in (keywords or [])}
@@ -379,7 +391,7 @@ Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [head]
-    pg = phrases(words)
+    pg = phrases(words, max_chars=max_chars, min_page=min_page)
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
@@ -403,7 +415,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
         hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{HOOK_Y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
+                     f"{{\\an5\\pos({W // 2},{hook_y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
@@ -682,12 +694,14 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         nf = fb - fa
         if nf < 2:
             continue
-        z0 = EMPH_ZOOM if sh["emph"] else BASE_ZOOM
+        z0 = float(clip.get("emph_zoom") or EMPH_ZOOM) if sh["emph"] else BASE_ZOOM
         d = nf / FPS
-        push = PUSH * min(1.0, d / 6.0) if not sh["emph"] else 0.03 * min(1.0, d / 4.0)
+        pmax = float(clip["push"]) if clip.get("push") is not None else PUSH
+        push = pmax * min(1.0, d / 6.0) if not sh["emph"] else min(0.03, pmax) * min(1.0, d / 4.0)
         k = angles[i]
         vid, off = source(fa / FPS, fb / FPS, k)
-        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k])
+        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k],
+                     float(clip.get("headroom") or HEADROOM))
         p = cdir / f"shot{i:02d}.mp4"
         render_shot(vid, fa / FPS - off, nf, win, 1 + push, p, grade, calm)
         parts.append(p)
@@ -737,7 +751,9 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
-                               cw[-1]["e"] if cw else None, clip.get("hook")))
+                               cw[-1]["e"] if cw else None, clip.get("hook"),
+                               max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
+                               min_page=float(clip.get("cap_min_page") or 0.0)))
 
     chain, labels = [], []
     for i, (a, b, _) in enumerate(remap):
@@ -787,4 +803,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
             "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
-            "music": "bed" if bed else "none"}
+            "music": "bed" if bed else "none",
+            # for the quality check (clipengine.quality); render.py takes it out before the report is saved
+            "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),
+                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)]}}
