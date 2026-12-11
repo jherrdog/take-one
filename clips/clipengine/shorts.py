@@ -333,7 +333,7 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
         steady = []
         for p in merged:
             if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
-                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 6:
+                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 2:
                 steady[-1] = steady[-1] + p
             else:
                 steady.append(p)

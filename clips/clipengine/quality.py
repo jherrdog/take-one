@@ -517,21 +517,31 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
     return c, done
 
 
-def fix_loudness(video: Path, work: Path) -> None:
-    from .shorts import _hit_loudness
-    _hit_loudness(video, work)
+def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:
+    """Re-level to -14 LUFS with true peaks safely under -1 dBTP (AAC encoding adds ~0.5 dB to peaks)."""
+    from .media import run
+    L = loudness(video)
+    if L["I"] is None:
+        return
+    tmp = work / "relevel.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-c:v", "copy",
+         "-af", f"volume={target - L['I']:.2f}dB,alimiter=limit=0.8:attack=2:release=50:level=0,aresample=48000",
+         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)])
+    tmp.replace(video)
 
 
 def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] | None, out_dir: Path,
                    log=print, max_rerenders: int = 2) -> dict:
     """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
     back what still isn't his bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
+    import shutil
     plan = dict(clip)
-    history = []
+    history, best = [], None
     for attempt in range(max_rerenders + 1):
         res = render(plan)
         qa = res.pop("_qa", {})
         video = out_dir / res["file"]
+        keep = Path(qa.get("cdir") or out_dir)
         rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
                     {**plan, "_full_words": qa.get("plan_words")}, res)
         if any(c["id"] == "audio" and c.get("fix") == "loudness" for c in rep["checks"]):
@@ -539,6 +549,14 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
             history.append("re-levelled the sound to -14 LUFS")
             rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
                         {**plan, "_full_words": qa.get("plan_words")}, res)
+        # keep every attempt: a fix can make something else worse, and the best one wins
+        saved = [keep / f"attempt{attempt}{Path(f).suffix}" for f in (res["file"], res.get("thumbnail") or "")]
+        shutil.copy2(video, saved[0])
+        if res.get("thumbnail") and (out_dir / res["thumbnail"]).exists():
+            shutil.copy2(out_dir / res["thumbnail"], saved[1])
+        rank = (not rep["hold_back"], rep["score"], -attempt * 0.001)
+        if best is None or rank > best[0]:
+            best = (rank, attempt, res, rep, saved, list(history))
         fx = [f for f in fixes_for(rep) if f != "loudness"]
         log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate)"
             + (f", fixing: {', '.join(fx)}" if fx and attempt < max_rerenders else ""))
@@ -549,7 +567,14 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
             break
         history += changed
         plan = new
-    rep["fixed"] = history
+    _, b_att, b_res, b_rep, b_saved, b_hist = best
+    if b_att != attempt:     # a later fix made it worse: put the best version back
+        shutil.copy2(b_saved[0], out_dir / b_res["file"])
+        if b_res.get("thumbnail") and b_saved[1].exists():
+            shutil.copy2(b_saved[1], out_dir / b_res["thumbnail"])
+        log(f"    kept attempt {b_att + 1} ({b_rep['score']}/10): the later fixes didn't help")
+        res, rep, history = b_res, b_rep, b_hist
+    rep["fixed"] = list(dict.fromkeys(history))
     res["quality"] = rep
     if rep["hold_back"]:
         held = out_dir / "Held back by the quality check"
