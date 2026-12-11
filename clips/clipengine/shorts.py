@@ -17,9 +17,16 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
   * Sound: phone-mic cleanup (rumble, hiss, harsh "s"), gentle compression, -14 LUFS.
   * A light, natural grade: a little contrast and warmth, nothing stylised.
 
-Plan fields used from a moments.json clip: start, end, title, drop_sentences, emphasis
+Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
+creators to Jeremy: Wes Huff, Riley Brown, Jefferson Fisher):
+  * The hook headline stays until his first sentence lands (2.4-4 s), two balanced lines when long.
+  * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
+  * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
+  * Two cameras: camera B comes in on a new thought only, never for the first, emphasis or last line.
+
+Plan fields used from a moments.json clip: start, end (or pieces), title, hook, drop_sentences, emphasis
 (sentence ids for the held tighter frame), keywords (words to colour), launch (end tag),
-broll ([{"at": sentence id or seconds, "image": path, "dur": s, "label": "..."}]).
+broll ([{"at": sentence id or seconds, "video": path, "dur": s}]), look, voice, music, calm_wall.
 """
 from __future__ import annotations
 
@@ -70,7 +77,9 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
     """Source ranges to keep: pauses over max_gap and dropped sentences are cut out,
     with a breath kept after finished sentences."""
     dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if drop and x["id"] in drop]
-    keep = [w for w in words if w["s"] >= start - 0.01 and w["e"] <= end + 0.01
+    # a word belongs to the piece when its middle is inside it (word times are rough at the edges);
+    # the cut itself never starts more than 0.05 s before the piece, so a filler before it stays out
+    keep = [w for w in words if start <= (w["s"] + w["e"]) / 2 <= end
             and not any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in dropped)]
     if not keep:
         return [(start, end)]
@@ -168,11 +177,35 @@ def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: 
     y = float(np.clip(cap_top - HEADROOM * ch, 0, vid.height - ch))
     eye_y = (cy - fh * 0.12) * vid.height
     return {"x": x, "y": y, "w": cw, "h": ch, "px": float(np.clip((cx * vid.width - x) / cw, 0, 1)),
-            "py": float(np.clip((cap_top - y) / ch, 0, 1)), "eye": (eye_y - y) / ch}
+            "py": float(np.clip((cap_top - y) / ch, 0, 1)), "eye": (eye_y - y) / ch,
+            "fx": (cx * vid.width - x) / cw, "fy": (cy * vid.height - y) / ch, "fh": fh * vid.height / ch}
+
+
+def person_mask(win: dict, out: Path, z1: float = 1.0) -> Path:
+    """A soft head-and-shoulders matte (white = him) in the output frame, from the face box.
+    Very wide feather on purpose: it only steers a gentle wall treatment, it never cuts him out."""
+    from PIL import Image, ImageDraw, ImageFilter
+    zm = 1 + (z1 - 1) / 2                       # halfway through the push
+    # the detector's box is about twice his brow-to-chin height; u = brow to chin, in output pixels
+    u = win["fh"] * H * zm * 0.53
+    fx, fy = win["fx"] * W, win["fy"] * H
+    im = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(im)
+    d.ellipse([fx - 1.0 * u, fy - 1.45 * u, fx + 1.0 * u, fy + 0.85 * u], fill=255)     # head + cap brim
+    d.polygon([(fx - 0.55 * u, fy + 0.5 * u), (fx + 0.55 * u, fy + 0.5 * u),             # neck, shoulders, chest
+               (fx + 1.7 * u, fy + 1.05 * u), (fx + 1.95 * u, H), (fx - 1.95 * u, H), (fx - 1.7 * u, fy + 1.05 * u)],
+              fill=255)
+    im = im.filter(ImageFilter.GaussianBlur(max(24, u * 0.16)))
+    im.save(out)
+    return out
+
+
+# how much the wall behind him is calmed (phone footage in a busy room; the studio needs none)
+WALL_SAT, WALL_DIM = 0.5, 0.86
 
 
 def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: float, out: Path,
-                grade: str) -> None:
+                grade: str, calm_wall: bool = False) -> None:
     """One shot: crop the window, then a slow eased push (zoom 1 -> z1, anchored at the top of
     his cap and the middle of his face so nothing ever gets cut), scaled to 1080x1920."""
     n = max(1, n_frames)
@@ -188,6 +221,17 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
           f"scale={up_w}:{up_h}:flags=bicubic,"
           f"zoompan=z='{zexpr}':x='{px:.4f}*(iw-iw/zoom)':y='{py:.4f}*(ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},"
           f"setsar=1{grade}")
+    if calm_wall:
+        mask = person_mask(win, out.with_suffix(".mask.png"), z1)
+        fc = (f"[0:v]{vf},format=gbrp,split[fg0][bg0];"
+              f"[bg0]hue=s={WALL_SAT},colorchannelmixer=rr={WALL_DIM}:gg={WALL_DIM}:bb={WALL_DIM}[bg];"
+              f"[1:v]format=gray,scale={W}:{H}[m];[fg0]format=gbrap[fga0];[fga0][m]alphamerge[fg];"
+              f"[bg][fg]overlay=format=auto:shortest=1,format=yuv420p[v]")
+        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path),
+             "-loop", "1", "-i", str(mask), "-filter_complex", fc, "-map", "[v]",
+             "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+             "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
+        return
     run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path),
          "-vf", vf, "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
          "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
@@ -196,6 +240,18 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
 GRADE = (",eq=contrast=1.05:saturation=1.04:gamma=0.99,"
          "colorbalance=rs=0.015:gs=0.005:bs=-0.02:rm=0.01:bm=-0.01,"
          "unsharp=5:5:0.35:5:5:0")
+
+# The studio (basement, every light 3300K, cameras white-balanced to 3300K, black curtain, orange wash,
+# the neon): footage arrives neutral and clean. Keep blacks deep but not crushed, a little contrast,
+# skin slightly warm, orange left alone (the brand colour must stay #FF4F00-ish), a whisper of grain
+# so the phone's smoothing doesn't read plastic.
+STUDIO_GRADE = (",eq=contrast=1.06:saturation=1.02:gamma=0.98,"
+                "colorbalance=rs=0.01:gs=0.0:bs=-0.012:rh=0.005:bh=-0.008,"
+                "curves=all='0/0.02 0.5/0.49 1/0.98',"
+                "unsharp=5:5:0.25:5:5:0,noise=alls=3:allf=t")
+
+# look -> (grade, calm the wall)
+LOOKS = {"phone": (GRADE, True), "studio": (STUDIO_GRADE, False), "plain": (GRADE, False)}
 
 
 # ---------------------------------------------------------------- captions
@@ -222,7 +278,7 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 22) -> list[list[dict]]:
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -289,6 +345,16 @@ def _key_index(page: list[dict], keywords: set[str]) -> int | None:
     return best
 
 
+def _two_lines(text: str, max_chars: int = 16) -> str:
+    """A headline wider than the frame comes in two balanced lines."""
+    text = text.replace(r"\N", " ")
+    ws = text.split()
+    if len(text) <= max_chars or len(ws) < 2:
+        return text
+    k = min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:]))))
+    return " ".join(ws[:k]) + r"\N" + " ".join(ws[k:])
+
+
 def caption_ass(words: list[dict], length: float, keywords: list[str] | None = None,
                 launch: bool = False, last_word_end: float | None = None, hook: str | None = None,
                 hook_len: float = 2.6) -> str:
@@ -304,8 +370,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Inter,82,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,5.5,1.5,5,80,80,0,1
-Style: Hook,Anton,104,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Cap,Inter,90,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,6,1.5,5,80,80,0,1
+Style: Hook,Anton,118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
 Style: Tag,Inter,40,{black},{black},{cream},{cream},-1,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
 Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
 
@@ -331,10 +397,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
         lines.append(f"Dialogue: 0,{_ts(s if s > 0.1 else 0)},{_ts(e)},Cap,,0,0,0,,{{\\pos({W // 2},{CAP_Y}){fade}}}" + " ".join(txt))
     if hook:
-        # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here)
-        hook_end = min(hook_len, length)
+        # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here).
+        # It stays until his first sentence lands (2.4-4 s), so a muted viewer can read it twice.
+        first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
+        hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
+        hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{HOOK_Y})\\fad(0,160)}}{_clean(hook).upper()}")
+                     f"{{\\an5\\pos({W // 2},{HOOK_Y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
@@ -346,12 +415,59 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 # ---------------------------------------------------------------- sound
 
-VOICE_CHAIN = ("highpass=f=80,lowpass=f=15500,"
-               "afftdn=nr=8:nf=-42:tn=1,"
-               "equalizer=f=220:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.4:g=1.5,"
-               "deesser=i=0.35:m=0.5:f=0.5,"
-               "acompressor=threshold=-21dB:ratio=2.6:attack=12:release=140:makeup=1.5,"
-               "loudnorm=I=-14:TP=-1.5:LRA=8")
+# Voice chains. "phone": the iPhone's own mic across a room (rumble, hiss, boxy mids, harsh "s").
+# "mv7": the Shure MV7+ dynamic mic a few inches away in the basement studio: already clean and close,
+# so only light noise reduction (the furnace is handled by hum notches found in the room tone),
+# a touch of warmth and presence, a firmer leveller for a podcast voice.
+VOICE_CHAINS = {
+    "phone": ("highpass=f=80,lowpass=f=15500,"
+              "afftdn=nr=8:nf=-42:tn=1,"
+              "equalizer=f=220:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.4:g=1.5,"
+              "deesser=i=0.35:m=0.5:f=0.5,"
+              "acompressor=threshold=-21dB:ratio=2.6:attack=12:release=140:makeup=1.5"),
+    "mv7": ("highpass=f=70,lowpass=f=16000,"
+            "afftdn=nr=5:nf=-50:tn=1,"
+            "equalizer=f=140:t=q:w=1.0:g=1.0,equalizer=f=350:t=q:w=1.4:g=-1.5,equalizer=f=4500:t=q:w=1.2:g=1.5,"
+            "deesser=i=0.3:m=0.5:f=0.5,"
+            "acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=1.5"),
+}
+LOUD = "loudnorm=I=-14:TP=-1.5:LRA=8"
+VOICE_CHAIN = VOICE_CHAINS["phone"] + "," + LOUD
+
+
+def hum_notches(audio: Path, t0: float, t1: float, room_tone: tuple[float, float] | None = None) -> str:
+    """Steady hum (a furnace, a fridge, mains buzz) shows up as narrow peaks in the quietest moments.
+    Find them (40-1000 Hz) in the room tone, or else in the quietest second of this range, and notch them.
+    Returns ffmpeg filters ('' when the room is clean)."""
+    import subprocess
+    a, b = room_tone or (t0, t1)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, a):.3f}", "-t", f"{max(0.5, b - a):.3f}",
+                        "-i", str(audio), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                       capture_output=True)
+    x = np.frombuffer(r.stdout, np.int16).astype(np.float32) / 32768
+    sr = 16000
+    if len(x) < sr // 2:
+        return ""
+    if not room_tone:       # the quietest second (between his words)
+        hop = sr // 4
+        rms = [float(np.sqrt(np.mean(x[i:i + sr] ** 2) + 1e-12)) for i in range(0, max(1, len(x) - sr), hop)]
+        i = int(np.argmin(rms)) * hop
+        x = x[i:i + sr]
+    n = 1 << int(np.ceil(np.log2(len(x))))
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x)), n))
+    f = np.fft.rfftfreq(n, 1 / sr)
+    db = 20 * np.log10(spec + 1e-9)
+    out = []
+    band = (f > 40) & (f < 1000)
+    idx = np.where(band)[0]
+    for k in idx[3:-3]:
+        lo, hi = max(0, k - int(25 / (f[1]))), k + int(25 / f[1])
+        floor = np.median(db[lo:hi])
+        if db[k] == db[k - 3:k + 4].max() and db[k] - floor > 14:
+            if not out or f[k] - out[-1] > 12:
+                out.append(float(f[k]))
+    out = out[:6]
+    return ",".join(f"bandreject=f={hz:.1f}:width_type=q:w=30" for hz in out)
 
 
 def _integrated(path: Path) -> float | None:
@@ -369,9 +485,26 @@ def _hit_loudness(final: Path, cdir: Path, target: float = -14.0) -> None:
         return
     tmp = cdir / "loud.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(final), "-c:v", "copy",
-         "-af", f"volume={target - i:.2f}dB,alimiter=limit=0.89:attack=3:release=60,aresample=48000",
+         "-af", f"volume={target - i:.2f}dB,alimiter=limit=0.89:attack=3:release=60:level=0,aresample=48000",
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)])
     tmp.replace(final)
+
+
+def stillest_moment(video: Path, t0: float, t1: float) -> float:
+    """The calmest frame in [t0, t1] (least movement next to it): no blur from a moving hand or a word
+    half-said. A cover is the first thing a scroller sees (MrBeast's whole point), so it must be clean."""
+    import subprocess
+    t0, t1 = max(0.0, t0), max(t0 + 0.2, t1)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{t1 - t0:.2f}", "-i", str(video),
+                        "-vf", "fps=10,scale=90:160,format=gray", "-f", "rawvideo", "-"], capture_output=True)
+    fr = np.frombuffer(r.stdout, np.uint8)
+    n = len(fr) // (90 * 160)
+    if n < 3:
+        return t0
+    fr = fr[:n * 90 * 160].reshape(n, 160, 90).astype(np.float32)
+    mv = np.abs(np.diff(fr, axis=0)).mean(axis=(1, 2))
+    score = [mv[max(0, i - 1)] + mv[min(len(mv) - 1, i)] for i in range(n)]
+    return t0 + int(np.argmin(score)) / 10
 
 
 def make_cover(video: Path, t: float, words: str, out: Path, cdir: Path) -> None:
@@ -413,9 +546,81 @@ def _ass_path(p: Path) -> str:
     return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
 
 
+def split_for_angles(shots: list[dict], words: list[dict], min_len: float = 2.6) -> list[dict]:
+    """With two cameras, a long kept piece is split where a thought ends (a finished sentence),
+    so the edit can change angle on a new thought, never mid-sentence."""
+    out = []
+    for sh in shots:
+        ends = [w["e"] + 0.06 for w in words if sh["s"] + min_len < w["e"] < sh["e"] - min_len
+                and re.search(r"[.?!]$", w["w"])]
+        cuts, last = [], sh["s"]
+        for t in ends:
+            if t - last >= min_len:
+                cuts.append(t)
+                last = t
+        pts = [sh["s"], *cuts, sh["e"]]
+        out += [{**sh, "s": a, "e": b} for a, b in zip(pts, pts[1:])]
+    return out
+
+
+def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
+    """Camera A (eye level, he talks to you) is home. Camera B (30-45 degrees) comes in for a new thought
+    after he has held A for a while, and never for the opening line, an emphasis line or the last line:
+    those are said to the viewer, so they belong on the lens he is looking into. B never runs long."""
+    if not two_cam:
+        return [0] * len(shots)
+    out, on_a, on_b = [], 0.0, 0.0
+    for i, sh in enumerate(shots):
+        d = sh["e"] - sh["s"]
+        first, last = i == 0, i == len(shots) - 1
+        cur = out[-1] if out else 0
+        if first or last or sh["emph"]:
+            pick = 0
+        elif cur == 0 and on_a >= 3.0 and d >= 2.0:
+            pick = 1
+        elif cur == 1 and (on_b >= 4.5 or d > 7.0):
+            pick = 0
+        else:
+            pick = cur
+        if pick == 0:
+            on_a, on_b = (on_a + d if cur == 0 else d), 0.0
+        else:
+            on_b, on_a = (on_b + d if cur == 1 else d), 0.0
+        out.append(pick)
+    return out
+
+
+def music_bed(length: float, swell_at: float | None, cdir: Path, level_lufs: float = -31.0) -> Path | None:
+    """The show's own quiet piano-and-strings bed (composed here, so it's safe on YouTube): it makes every
+    short sound like the same show, the way a known podcast's sting does. It sits far under his voice
+    and lifts gently under the end tag."""
+    try:
+        from . import coldopen as co
+        import wave
+        x = co.render_score(co.bed_score(length + 0.5, swell_at=swell_at), cdir, "short_bed", length + 0.5)
+    except Exception as e:   # no synth: the short still gets made, just without the bed
+        print(f"    (music bed skipped: {e})")
+        return None
+    raw = cdir / "bed-raw.wav"
+    pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+    with wave.open(str(raw), "wb") as w:
+        w.setnchannels(pcm.shape[1] if pcm.ndim == 2 else 1)
+        w.setsampwidth(2)
+        w.setframerate(co.SR)
+        w.writeframes(pcm.tobytes())
+    out = cdir / "bed.wav"
+    i = _integrated(raw)
+    gain = (level_lufs - i) if i is not None and i > -70 else -20.0
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-af", f"volume={gain:.2f}dB,aresample=48000",
+         "-ac", "2", str(out)])
+    return out
+
+
 def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], audio: Path, audio_offset: float,
                  words: list[dict], work: Path, out_dir: Path, name: str, log=print,
-                 sentences: list[dict] | None = None) -> dict:
+                 sentences: list[dict] | None = None, angle_b: list[tuple[VideoInfo, float]] | None = None,
+                 voice: str | None = None, look: str | None = None,
+                 room_tone: tuple[float, float] | None = None) -> dict:
     """One finished vertical short in the human style.
 
     Everything is on the recording's clock. `sources` lists the video files with the recording
@@ -434,25 +639,42 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
 
-    def source(t0, t1):
-        for v, off in sources:
+    def source(t0, t1, k=0):
+        for v, off in (sources if k == 0 else angle_b):
             if off - 0.01 <= t0 and t1 <= off + v.duration + 0.01:
                 return v, off
         raise RuntimeError(f"no video covers {t0:.2f}-{t1:.2f}s")
 
-    samples, found = [], 0
-    for v, off in sources:
-        mine = [(a, b) for a, b in segs if off - 0.01 <= a and b <= off + v.duration + 0.01]
-        if not mine:
-            continue
-        lo = max(off, min(a for a, _ in mine) - 0.5)
-        hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
-        tr = _cached_track(v.path, lo - off, hi - off, cdir)
-        samples += [(t + off, d) for t, d in tr]
-        found += sum(1 for _, d in tr if d)
-    samples.sort(key=lambda x: x[0])
-    log(f"    face found in {found}/{len(samples)} sampled frames")
-    base_cx = _face_stats(samples, start, end)[0]
+    two_cam = bool(angle_b)
+    if two_cam:
+        shots = split_for_angles(shots, words)
+    angles = choose_angles(shots, two_cam)
+    look = look or clip.get("look") or ("studio" if two_cam else "phone")
+    grade, calm = LOOKS.get(look, LOOKS["phone"])
+    if clip.get("calm_wall") is not None:
+        calm = bool(clip["calm_wall"])
+    cams = [sources] + ([angle_b] if two_cam else [])
+
+    def faces(srcs):
+        smp, fnd = [], 0
+        for v, off in srcs:
+            mine = [(a, b) for a, b in segs if off - 0.01 <= a and b <= off + v.duration + 0.01]
+            if not mine:
+                continue
+            lo = max(off, min(a for a, _ in mine) - 0.5)
+            hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
+            tr = _cached_track(v.path, lo - off, hi - off, cdir)
+            smp += [(t + off, d) for t, d in tr]
+            fnd += sum(1 for _, d in tr if d)
+        smp.sort(key=lambda x: x[0])
+        return smp, fnd
+
+    cam_samples, cam_cx = [], []
+    for k, srcs in enumerate(cams):
+        smp, fnd = faces(srcs)
+        log(f"    camera {'AB'[k]}: face found in {fnd}/{len(smp)} sampled frames")
+        cam_samples.append(smp)
+        cam_cx.append(_face_stats(smp, start, end)[0])
 
     parts, remap, pos = [], [], 0.0
     for i, sh in enumerate(shots):
@@ -463,10 +685,11 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         z0 = EMPH_ZOOM if sh["emph"] else BASE_ZOOM
         d = nf / FPS
         push = PUSH * min(1.0, d / 6.0) if not sh["emph"] else 0.03 * min(1.0, d / 4.0)
-        vid, off = source(fa / FPS, fb / FPS)
-        win = window(samples, fa / FPS, fb / FPS, vid, z0, base_cx)
+        k = angles[i]
+        vid, off = source(fa / FPS, fb / FPS, k)
+        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k])
         p = cdir / f"shot{i:02d}.mp4"
-        render_shot(vid, fa / FPS - off, nf, win, 1 + push, p, GRADE)
+        render_shot(vid, fa / FPS - off, nf, win, 1 + push, p, grade, calm)
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
@@ -511,6 +734,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             if a <= m < b:
                 cw.append({**w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
+    cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, clip.get("hook")))
@@ -521,22 +745,46 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         chain.append(f"[1:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
                      f"afade=t=in:d=0.012,afade=t=out:st={max(0, dd - 0.018):.4f}:d=0.018[a{i}]")
         labels.append(f"[a{i}]")
-    chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{VOICE_CHAIN},"
-                 f"afade=t=out:st={max(0, length - 0.25):.2f}:d=0.25,aresample=48000[aout]")
+    voice = voice or clip.get("voice") or ("mv7" if two_cam else "phone")
+    notch = hum_notches(audio, start + audio_offset, end + audio_offset,
+                        (room_tone[0] + audio_offset, room_tone[1] + audio_offset) if room_tone else None)
+    if notch:
+        log(f"    hum removed: {notch.count('bandreject')} narrow notch(es)")
+    vchain = ",".join(x for x in (notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
+    last_word = None
+    for w in words:
+        m = (w["s"] + w["e"]) / 2
+        for a, b, p0 in remap:
+            if a <= m < b:
+                last_word = max(last_word or 0.0, p0 + min(b - a, w["e"] - a))
+    bed = None if (clip.get("music") or "bed") == "none" else \
+        music_bed(length, (last_word + 0.1) if clip.get("launch") and last_word else None, cdir)
+    if bed:
+        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000[voice]")
+        lift = f"{(last_word or length) + 0.05:.2f}"
+        chain.append(f"[3:a]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,"
+                     f"volume='if(gte(t,{lift}),1+1.8*min(1,(t-{lift})/0.6),1)':eval=frame,"
+                     f"afade=t=in:d=0.4[bed]")
+        chain.append("[voice][bed]amix=inputs=2:normalize=0:duration=first,"
+                     f"afade=t=out:st={max(0, length - 0.35):.2f}:d=0.35,aresample=48000[aout]")
+    else:
+        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},"
+                     f"afade=t=out:st={max(0, length - 0.25):.2f}:d=0.25,aresample=48000[aout]")
     fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
           f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];" + ";".join(chain))
     final = out_dir / f"{name}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(audio), "-loop", "1", "-i", str(BADGE),
-         "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
+         *(["-i", str(bed)] if bed else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart",
          "-t", f"{length:.3f}", str(final)])
     _hit_loudness(final, cdir)
     thumb = out_dir / f"{name}.jpg"
-    end_t = cw[-1]["e"] + 0.45 if cw else 0.6
-    make_cover(video, min(end_t, length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
+    end_t = cw[-1]["e"] + 0.2 if cw else 0.3
+    make_cover(video, stillest_moment(video, min(end_t, length - 0.6), length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
-            "style": "human"}
+            "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
+            "music": "bed" if bed else "none"}

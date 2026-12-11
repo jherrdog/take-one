@@ -47,3 +47,33 @@ assert (out.width, out.height) == (1080, 1920), (out.width, out.height)
 assert abs(out.duration - res["length"]) < 0.2, (out.duration, res["length"])
 print(f"render: ok ({res['length']}s, {res['shots']} shots)")
 print(json.dumps({k: res[k] for k in ("length", "jump_cuts", "shots", "style")}))
+
+# two cameras (the studio): B comes in on a new thought, never for the first or last line
+long_said = ("This is the first thought and it runs a while. Here is the second thought that keeps going on. "
+             "A third thought arrives right here for us. And the last line lands.").split()
+lw, t2 = [], 0.4
+for w in long_said:
+    lw.append({"w": w, "s": t2, "e": t2 + 0.3, "p": 0.9})
+    t2 += 0.36
+shots = shorts.split_for_angles([{"s": 0.3, "e": t2, "emph": False}], lw)
+ang = shorts.choose_angles(shots, True)
+assert len(shots) >= 3 and ang[0] == 0 and ang[-1] == 0 and 1 in ang, (shots, ang)
+print("angles:", ang)
+camb = tmp / "camb.mp4"
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"smptebars=s=1280x720:r=30:d={t2 + 2:.1f}",
+                "-c:v", "libx264", "-preset", "ultrafast", str(camb)], check=True)
+cama = tmp / "cama.mp4"
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={t2 + 2:.1f}",
+                "-f", "lavfi", "-i", f"sine=f=220:d={t2 + 2:.1f}", "-c:v", "libx264", "-preset", "ultrafast",
+                "-c:a", "aac", "-shortest", str(cama)], check=True)
+lclip = {"start": 0.3, "end": t2, "title": "Two cams", "launch": False, "music": "none"}
+hum = tmp / "hum.wav"     # his voice stand-in plus a 60 Hz furnace hum and its harmonic
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"sine=f=440:d={t2 + 2:.1f}",
+                "-f", "lavfi", "-i", f"sine=f=60:d={t2 + 2:.1f}", "-f", "lavfi", "-i", f"sine=f=180:d={t2 + 2:.1f}",
+                "-filter_complex", "[0]volume=0.0[a];[1]volume=0.05[b];[2]volume=0.03[c];[a][b][c]amix=3:normalize=0",
+                str(hum)], check=True)
+assert "bandreject" in shorts.hum_notches(hum, 0, 3), "hum not found"
+res2 = shorts.render_short(2, lclip, [(probe(cama), 0.0)], cama, 0.0, lw, tmp / "work", tmp, "short-twocam",
+                           log=lambda *a, **k: None, angle_b=[(probe(camb), 0.0)])
+assert res2["angles"] == [1, 2] and res2["look"] == "studio" and res2["voice"] == "mv7", res2
+print("two cameras: ok", res2["shots"], "shots")
