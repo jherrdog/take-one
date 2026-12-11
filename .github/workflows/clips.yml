@@ -25,6 +25,9 @@ jobs:
       - name: Shoot-day self-test (two phones + Take One screen and mic, clap, cue markers)
         run: python3 clips/tests/pipeline_selftest.py
 
+      - name: Shorts (house style) self-test
+        run: python3 clips/tests/shorts_selftest.py
+
       - name: Journey pack self-test
         run: python3 clips/tests/journey_selftest.py
       - name: Publish kit selftest

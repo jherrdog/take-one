@@ -78,7 +78,33 @@ After A or B (transcript.json and clips exist in the Clips folder):
 5. Thumbnail: a still of his face + Anton headline on cream, rendered with Playwright (1280x720).
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
-## Shorts that feel alive (2026-12-10 full-pipeline test)
+## Shorts: the house style (Jeremy's editing rule, 2026-12-10)
+**The rule:** keep it him and the show's ethos (human, real; less preacher, more cool stuff) at the standard of the
+best short-form creators. He found the first trailer shorts had "too many close-ups and weird angles" and scored them 0.7/10.
+One camera now renders with `clipengine/shorts.py` ("human" style, the default when there is no second phone;
+`"style": "cut"` brings back the old alternating cut). What it does and why:
+- **One steady chest-up frame with his whole cap in it**, like a person behind a camera. No zoom change on every cut;
+  a slow ~3.5% push over each thought; a held, slightly tighter frame only on the plan's `emphasis` lines.
+- **Jump cuts remove dead air** (pauses over 0.42 s), but a breath stays after a finished sentence and the last line
+  holds ~1 s on his reaction (`end_hold`).
+- **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
+  broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
+  First words are on screen from frame 1.
+- **Hook headline** (`hook`, 3-7 words, frames the clip, doesn't repeat his first line): Anton on a cream box for the
+  first 2.6 s. No title card over his face.
+- **Full PBA badge** top right from the first frame (x 874, y 214, 150 px: below the apps' top icons).
+- **Sound**: rumble/hiss cleanup, gentle de-ess and compression, then -14 LUFS (one-pass loudnorm lands low; it's nudged).
+  **No music** under talking shorts: raw, human creators mostly run voice only.
+- **Grade**: a touch of contrast and warmth; nothing stylised.
+- **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
+- **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
+  or AI illustrations: they read as fake. A sharp website scroll = full-page Playwright screenshot + an eased crop.
+- `pieces` / `piece_sentences` join his lines from different moments in his order (never change what he meant).
+- Only the best: cut any short that wouldn't stop a stranger's scroll. Score each round 1-10 honestly against "Jeremy's
+  mind is blown".
+- Test: `python3 clips/tests/shorts_selftest.py`.
+
+## Shorts that feel alive (2026-12-10 full-pipeline test, two-camera "cut" style)
 - Clips are **tight by default**: every pause over 0.3 s becomes a jump cut, and the framing alternates (wide / punch-in, or the other phone) at every cut, so it doesn't look like a skip. Typical result: 15-22% shorter. `"tight": false` on a clip turns it off.
 - `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like").
 - `"launch": true` on a clip = pre-launch promo: a NEW SHOW · LAUNCHING SOON / PASTOR BUILDS APPS / FOLLOW @PASTORBUILDSAPPS tag over the last 4.5 s (no date until Jeremy sets one). `"pitch_reminder": true` forces the Pitch an App card.
