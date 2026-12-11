@@ -97,7 +97,8 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             nxt = runs[i + 1][0]["s"] - LEAD
         else:   # the last line: hold on him for a beat (his reaction), never into his next words
             tail = max(tail, end_hold)
-            later = [w["s"] for w in words if w["s"] > r[-1]["e"] + 0.01]
+            # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
+            later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
         e0 = min(r[-1]["e"] + tail, nxt)
@@ -279,7 +280,7 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19) -> list[list[dict]]:
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -327,6 +328,16 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19) -> list[
                 merged[-1] = both
                 continue
         merged.append(p)
+    if min_page:
+        # the quality gate's fix for pages that flash by when he talks fast: join a too-quick page to the next
+        steady = []
+        for p in merged:
+            if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
+                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 6:
+                steady[-1] = steady[-1] + p
+            else:
+                steady.append(p)
+        merged = steady
     return merged
 
 
@@ -358,7 +369,7 @@ def _two_lines(text: str, max_chars: int = 16) -> str:
 
 def caption_ass(words: list[dict], length: float, keywords: list[str] | None = None,
                 launch: bool = False, last_word_end: float | None = None, hook: str | None = None,
-                hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y) -> str:
+                hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y, min_page: float = 0.0) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
     shadow = "&H64000000"
     kw = {k.lower().strip("$") for k in (keywords or [])}
@@ -380,7 +391,7 @@ Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [head]
-    pg = phrases(words, max_chars=max_chars)
+    pg = phrases(words, max_chars=max_chars, min_page=min_page)
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
@@ -741,7 +752,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, clip.get("hook"),
-                               max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y)))
+                               max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
+                               min_page=float(clip.get("cap_min_page") or 0.0)))
 
     chain, labels = [], []
     for i, (a, b, _) in enumerate(remap):

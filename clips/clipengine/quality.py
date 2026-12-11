@@ -245,8 +245,12 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                       "; ".join(issues) or f"headline on frame 1, he talks at {first_w['s'] if first_w else 0:.1f} s",
                       "warmup" if bare in WARMUP else None))
 
-    # faces: opening, framing
+    # faces: opening, framing. A box far from his usual size is a hand, a poster or the mic: left out.
     fs = faces(video)
+    sizes = [f["h"] for f in fs if f]
+    if len(sizes) >= 5:
+        med_h = float(np.median(sizes))
+        fs = [f if f and 0.6 * med_h <= f["h"] <= 1.45 * med_h else None for f in fs]
     open_fs = fs[:5]                                       # the first ~1.2 s
     seen = [f for f in open_fs if f]
     away = [f for f in seen if abs(f["yaw"]) > 0.33 or f["pitch"] > 0.78]
@@ -308,7 +312,9 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                 during = [f for f in fs if f and c["s"] <= f["t"] <= c["e"]]
                 chin = max((f["y1"] for f in during), default=0)
                 # covering his mouth or chin, not just touching the bottom of the face box
-                if during and top < chin - 0.2 * max(f["h"] for f in during):
+                if len(during) >= 2 or (during and c["e"] - c["s"] < 0.5):
+                    chin = float(np.median([f["y1"] for f in during]))
+                if during and top < chin - 0.2 * float(np.median([f["h"] for f in during])):
                     (on_face if c["style"] == "Cap" else hook_face).append(" ".join(c["lines"]))
             if c["style"] == "Cap":
                 n = len(" ".join(c["lines"]).split())
@@ -329,6 +335,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         if fast:
             issues.append(f"{len(fast)} page(s) flash by too fast to read (\"{fast[0]}\")")
             lvl = max(lvl, "warn", key=PENALTY.get)
+            fix = fix or "steady_captions"
         checks.append(_ck("captions", "Captions readable and in the safe zone", lvl,
                           "; ".join(issues) or f"{len(cap_pages)} pages, all fit, all readable, none on his face", fix))
 
@@ -440,7 +447,7 @@ def score(checks: list[dict], footage: dict) -> dict:
 
 def fixes_for(report: dict) -> list[str]:
     return [c["fix"] for c in report["checks"] if c["level"] == "fail" and c.get("fix")] + \
-           [c["fix"] for c in report["checks"] if c["level"] == "warn" and c.get("fix") in ("wider", "warmup")]
+           [c["fix"] for c in report["checks"] if c["level"] == "warn" and c.get("fix") in ("wider", "warmup", "steady_captions")]
 
 
 def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list[dict] | None) -> tuple[dict, list[str]]:
@@ -466,6 +473,11 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         elif fx == "headroom":
             c["headroom"] = round(float(c.get("headroom") or 0.055) + 0.04, 3)
             done.append("more room above his cap")
+        elif fx == "steady_captions":
+            if c.get("cap_min_page"):
+                continue
+            c["cap_min_page"] = 0.5
+            done.append("joined caption pages that flashed by too fast")
         elif fx == "hook_lower":
             c["hook_y"] = int(c.get("hook_y") or 1150) + 70
             done.append("moved the headline lower, off his face")
