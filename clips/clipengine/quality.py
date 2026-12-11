@@ -1,0 +1,631 @@
+"""The quality gate: every short is checked against Jeremy's bar before he ever sees it.
+
+Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
+(Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
+
+  hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
+              ("So", "Um", "And"), and the first thing he says carries the hook's words
+  opening     he is looking at the lens in the first second (a short that opens looking down or away dies)
+  framing     no odd close-ups, nothing of his face or cap cut off, the badge never sits on his face
+  captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
+              never covers his face; the hook headline never covers his face
+  audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
+  badge       the full PBA badge is in the top-right corner at the start, middle and end
+  calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
+  length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
+  ending      a held beat after his last word, ending on a finished sentence
+
+What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
+mistake Jeremy has called out so far. They can't feel whether a line is moving or funny; that part of the
+score is an estimate, calibrated on his own ratings (first trailer shorts: he gave 0.7; the remade
+phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywhere it is written.
+
+    python -m clipengine.quality <short.mp4 or folder> [...]   # check finished shorts, print the report
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+W, H = 1080, 1920
+SAFE_TOP, SAFE_BOTTOM = 200, 1440        # the apps' own buttons and text cover the rest
+WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", "anyway", "alright", "right"}
+
+# Severity: "fail" = not his bar (fix it or hold it back); "warn" = worth knowing, costs a little.
+PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
+# Checks whose failure means the short is held back if the fixes don't work.
+CAP = 0.4                                # cap crown above the face box, in face heights
+BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face"}
+
+
+# ---------------------------------------------------------------- measuring
+
+def _probe_duration(p: Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def _frames(p: Path, fps: float, w: int, h: int, start: float = 0.0, dur: float | None = None,
+            pix: str = "gray") -> np.ndarray:
+    ch = 3 if pix == "bgr24" else 1
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", *(["-t", f"{dur:.3f}"] if dur else []), "-i", str(p),
+           "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", pix, "-"]
+    raw = subprocess.run(cmd, capture_output=True).stdout
+    n = len(raw) // (w * h * ch)
+    a = np.frombuffer(raw[: n * w * h * ch], np.uint8)
+    return a.reshape(n, h, w, ch) if ch == 3 else a.reshape(n, h, w)
+
+
+def faces(p: Path, fps: float = 4.0) -> list[dict | None]:
+    """Face boxes in the finished vertical frame (1080x1920 pixels) with a head-turn estimate.
+    yaw: 0 = facing the lens; ~0.35+ = turned clearly away. pitch: nose low between eyes and mouth =
+    looking down."""
+    import cv2
+    from .reframe import YUNET
+    fw, fh = 360, 640
+    frames = _frames(p, fps, fw, fh, pix="bgr24")
+    if not YUNET.exists() or not hasattr(cv2, "FaceDetectorYN"):
+        return [None] * len(frames)
+    det = cv2.FaceDetectorYN.create(str(YUNET), "", (fw, fh), 0.6)
+    sx, sy = W / fw, H / fh
+    out = []
+    for i, f in enumerate(frames):
+        _, found = det.detect(np.ascontiguousarray(f))
+        if found is None or not len(found):
+            out.append(None)
+            continue
+        b = max(found, key=lambda r: r[2] * r[3] * r[-1])
+        x, y, w, h = b[:4]
+        rex, rey, lex, ley, nx, ny, rmx, rmy, lmx, lmy = b[4:14]
+        eye_mid_x, eye_d = (rex + lex) / 2, max(1.0, abs(lex - rex))
+        yaw = float((nx - eye_mid_x) / eye_d)
+        eye_y, mouth_y = (rey + ley) / 2, (rmy + lmy) / 2
+        pitch = float((ny - eye_y) / max(1.0, mouth_y - eye_y))    # ~0.5-0.6 straight on; high = looking down
+        out.append({"t": i / fps, "x0": x * sx, "y0": y * sy, "x1": (x + w) * sx, "y1": (y + h) * sy,
+                    "h": h * sy, "yaw": yaw, "pitch": pitch, "conf": float(b[-1])})
+    return out
+
+
+def loudness(p: Path) -> dict:
+    r = subprocess.run(["ffmpeg", "-nostats", "-i", str(p), "-map", "0:a:0", "-af", "ebur128=peak=true",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    tail = r.stderr[r.stderr.rfind("Summary:"):]
+
+    def num(pat):
+        m = re.search(pat, tail)
+        return float(m.group(1)) if m else None
+    # momentary (400 ms) loudness over time, to find dips and jumps while he talks
+    body = r.stderr[: r.stderr.rfind("Summary:")]
+    mo = [float(x) for x in re.findall(r"\bM:\s*(-?[\d.]+)", body)]
+    sh = [float(x) for x in re.findall(r"\bS:\s*(-?[\d.]+)", body)]   # short-term (3 s)
+    return {"I": num(r"I:\s+(-?[\d.]+) LUFS"), "LRA": num(r"LRA:\s+(-?[\d.]+) LU"),
+            "TP": num(r"Peak:\s+(-?[\d.]+) dBFS"), "M": mo, "S": sh}
+
+
+def black_frames(p: Path) -> float:
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(p), "-vf", "blackdetect=d=0.08:pix_th=0.06",
+                        "-an", "-f", "null", "-"], capture_output=True, text=True)
+    return sum(float(x) for x in re.findall(r"black_duration:([\d.]+)", r.stderr))
+
+
+def flashes(p: Path) -> tuple[int, float]:
+    """(number of flashes, most flashes in any one second). A flash = the picture's brightness jumps by
+    more than 20 % of full scale between two frames and comes back within a third of a second."""
+    fr = _frames(p, 30, 36, 64).astype(np.float32)
+    if len(fr) < 3:
+        return 0, 0.0
+    lum = fr.mean(axis=(1, 2))
+    d = np.diff(lum)
+    big = np.where(np.abs(d) > 51)[0]
+    events = []
+    for i in big:
+        back = [j for j in big if i < j <= i + 10 and np.sign(d[j]) != np.sign(d[i])]
+        if back:
+            events.append(i)
+    events = sorted(set(events))
+    worst = max((sum(1 for e in events if s <= e < s + 30) for s in range(0, len(lum), 5)), default=0)
+    return len(events), float(worst)
+
+
+def badge_match(p: Path, dur: float) -> list[float]:
+    """How closely the top-right corner matches the PBA badge at the start, middle and end
+    (mean absolute difference on the badge's solid pixels, 0 = identical, ~>40 = not there)."""
+    from PIL import Image
+    from .brand import BADGE
+    from .shorts import BADGE_SIZE, BADGE_X, BADGE_Y
+    ref = Image.open(BADGE).convert("RGBA").resize((BADGE_SIZE, BADGE_SIZE), Image.LANCZOS)
+    ra = np.asarray(ref).astype(np.float32)
+    solid = ra[..., 3] > 250
+    out = []
+    for t in (min(0.3, dur / 4), dur / 2, max(0.0, dur - 0.4)):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(p), "-frames:v", "1",
+                              "-vf", f"crop={BADGE_SIZE}:{BADGE_SIZE}:{BADGE_X}:{BADGE_Y}", "-f", "rawvideo",
+                              "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        if len(raw) < BADGE_SIZE * BADGE_SIZE * 3:
+            out.append(255.0)
+            continue
+        got = np.frombuffer(raw, np.uint8).reshape(BADGE_SIZE, BADGE_SIZE, 3).astype(np.float32)
+        out.append(float(np.abs(got[solid] - ra[..., :3][solid]).mean()))
+    return out
+
+
+def caption_pages(ass_text: str) -> list[dict]:
+    """Dialogue events from the short's captions file: style, start, end, x, y, plain text."""
+    def sec(ts):
+        h, m, s = ts.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s)
+    out = []
+    for line in ass_text.splitlines():
+        if not line.startswith("Dialogue:"):
+            continue
+        parts = line.split(",", 9)
+        style, a, b, text = parts[3], sec(parts[1]), sec(parts[2]), parts[9]
+        pos = re.search(r"\\pos\((\d+),(\d+)\)", text)
+        plain = re.sub(r"\{[^}]*\}", "", text)
+        out.append({"style": style, "s": a, "e": b, "x": int(pos.group(1)) if pos else W // 2,
+                    "y": int(pos.group(2)) if pos else H // 2, "lines": plain.split(r"\N")})
+    return out
+
+
+def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float:
+    from PIL import ImageFont
+    f = ImageFont.truetype(str(font), size)
+    return f.getlength(text) + spacing * max(0, len(text) - 1)
+
+
+# style -> (font file, size, letter spacing, box padding each side, line height)
+def _styles():
+    from .brand import FONTS_DIR
+    return {"Cap": (FONTS_DIR / "Inter-Bold.otf", 90, 0, 6, 100),
+            "Hook": (FONTS_DIR / "Anton-Regular.ttf", 118, 1, 22, 150),
+            "TagName": (FONTS_DIR / "Anton-Regular.ttf", 84, 1.5, 16, 110),
+            "Tag": (FONTS_DIR / "Inter-Bold.otf", 40, 1.5, 16, 48)}
+
+
+# ---------------------------------------------------------------- the checks
+
+def _ck(cid: str, label: str, level: str, detail: str, fix: str | None = None) -> dict:
+    return {"id": cid, "label": label, "level": level, "detail": detail, **({"fix": fix} if fix else {})}
+
+
+def check(video: Path, ass_text: str | None = None, words: list[dict] | None = None, clip: dict | None = None,
+          footage: dict | None = None) -> dict:
+    """Check one finished short. words = the caption words on the short's own clock (optional: without them
+    the hook/ending checks use the captions file). Returns {"checks": [...], "score": ..., ...}."""
+    clip = clip or {}
+    dur = _probe_duration(video)
+    checks = []
+    caps = caption_pages(ass_text) if ass_text else []
+    cap_pages = [c for c in caps if c["style"] == "Cap"]
+    if not words and cap_pages:
+        words = [{"w": c["lines"][0].split()[0] if c["lines"][0].split() else "", "s": c["s"], "e": c["e"]}
+                 for c in cap_pages]
+    words = words or []
+
+    # length
+    if dur < 10 or dur > 60:
+        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (hold back under 10 s or over 60 s)"))
+    elif dur < 15 or dur > 45:
+        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-45 s)"))
+    else:
+        checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
+
+    # hook: claim on screen from frame 0, talking at once, no warm-up word, first words carry the hook
+    hook_ev = [c for c in caps if c["style"] == "Hook"]
+    first_w = words[0] if words else None
+    issues, level = [], "pass"
+    if clip.get("hook") and not (hook_ev and hook_ev[0]["s"] <= 0.05):
+        issues.append("hook headline isn't on the first frame")
+        level = "fail"
+    if first_w and first_w["s"] > 0.6:
+        issues.append(f"first word comes at {first_w['s']:.1f} s")
+        level = "fail" if first_w["s"] > 1.2 else max(level, "warn", key=PENALTY.get)
+    bare = re.sub(r"[^a-z']", "", (first_w or {}).get("w", "").lower())
+    if bare in WARMUP:
+        issues.append(f"opens on a warm-up word (\"{first_w['w']}\")")
+        level = "fail"
+    if clip.get("hook") and words:
+        stop = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
+        hw = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in clip["hook"].split()} - stop - {""}
+        said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}
+        said |= {re.sub(r"[^a-z0-9]", "", w["w"].lower().replace(",", "")) for w in words if w["s"] < 2.0}
+        if hw and not (hw & said):
+            issues.append("his first 2 s don't say the hook's words (the headline carries it alone)")
+            level = max(level, "warn", key=PENALTY.get)
+    checks.append(_ck("hook", "Hook in the first 2 seconds", level,
+                      "; ".join(issues) or f"headline on frame 1, he talks at {first_w['s'] if first_w else 0:.1f} s",
+                      "warmup" if bare in WARMUP else None))
+
+    # faces: opening, framing
+    fs = faces(video)
+    open_fs = fs[:5]                                       # the first ~1.2 s
+    seen = [f for f in open_fs if f]
+    away = [f for f in seen if abs(f["yaw"]) > 0.33 or f["pitch"] > 0.78]
+    if len(seen) < max(1, len(open_fs) - 1):
+        checks.append(_ck("opening", "Opens on him, looking at you", "fail",
+                          f"his face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
+                          "skip_first_line"))
+    elif len(away) >= 2:
+        checks.append(_ck("opening", "Opens on him, looking at you", "fail",
+                          "he's looking away or down in the first second", "skip_first_line"))
+    else:
+        checks.append(_ck("opening", "Opens on him, looking at you", "pass",
+                          f"face found in {len(seen)}/{len(open_fs)} opening frames, facing the lens"))
+    allf = [f for f in fs if f]
+    found = len(allf) / max(1, len(fs))
+    if not allf:
+        checks.append(_ck("close_up", "No odd close-ups", "warn", "couldn't find his face to measure"))
+    else:
+        # The house frame (head and chest, whole cap, from the full height of a 16:9 phone video) puts his
+        # face box at ~29-31 % of the frame height. The first trailer's 1.2x punch-ins (rated 0.7) went to ~37 %+.
+        hs = np.array([f["h"] for f in allf]) / H
+        med, p90 = float(np.median(hs)), float(np.percentile(hs, 90))
+        jump = p90 / med if med else 1.0
+        lvl = "fail" if p90 > 0.40 or jump > 1.25 else "warn" if p90 > 0.36 or jump > 1.15 else "pass"
+        checks.append(_ck("close_up", "No odd close-ups or punch-ins", lvl,
+                          f"face is {med * 100:.0f}% of the frame height, tightest {p90 * 100:.0f}% "
+                          f"(house frame ~30%, the punch-ins you disliked ~37%+)", "wider" if lvl != "pass" else None))
+        # his cap's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
+        cut = [f for f in allf if f["y0"] - CAP * f["h"] < 4 or f["x0"] < 4 or f["x1"] > W - 4]
+        share = len(cut) / len(allf)
+        lvl = "fail" if share > 0.15 else "warn" if share > 0.03 else "pass"
+        checks.append(_ck("cut_off", "Nothing of his face or cap cut off", lvl,
+                          f"cap or face touches the edge in {share * 100:.0f}% of frames" if cut else
+                          "whole face and cap in frame throughout", "headroom" if lvl != "pass" else None))
+        from .shorts import BADGE_SIZE, BADGE_X, BADGE_Y
+        on = [f for f in allf if f["x1"] > BADGE_X and f["x0"] < BADGE_X + BADGE_SIZE
+              and f["y1"] > BADGE_Y and f["y0"] - CAP * f["h"] < BADGE_Y + BADGE_SIZE]
+        lvl = "fail" if len(on) / len(allf) > 0.1 else "warn" if on else "pass"
+        checks.append(_ck("badge_on_face", "Badge clear of his face", lvl,
+                          f"badge overlaps his head in {len(on)} of {len(allf)} frames" if on else "clear"))
+        if found < 0.6:
+            checks.append(_ck("presence", "He's on screen", "warn",
+                              f"face found in only {found * 100:.0f}% of frames (b-roll, or turned away)"))
+
+    # captions
+    if caps:
+        st = _styles()
+        wide, unsafe, fast, on_face, hook_face = [], [], [], [], []
+        for c in caps:
+            font, size, sp, pad, lh = st.get(c["style"], st["Cap"])
+            for ln in c["lines"]:
+                if _text_width(ln, font, size, sp) + 2 * pad > W - 2 * 60:
+                    wide.append(ln)
+            top = c["y"] - lh * len(c["lines"]) / 2
+            bot = c["y"] + lh * len(c["lines"]) / 2
+            if top < SAFE_TOP or bot > SAFE_BOTTOM:
+                unsafe.append(" ".join(c["lines"]))
+            if c["style"] in ("Cap", "Hook"):
+                during = [f for f in fs if f and c["s"] <= f["t"] <= c["e"]]
+                chin = max((f["y1"] for f in during), default=0)
+                # covering his mouth or chin, not just touching the bottom of the face box
+                if during and top < chin - 0.2 * max(f["h"] for f in during):
+                    (on_face if c["style"] == "Cap" else hook_face).append(" ".join(c["lines"]))
+            if c["style"] == "Cap":
+                n = len(" ".join(c["lines"]).split())
+                if c["e"] - c["s"] < (0.3 if n == 1 else 0.45) or n / max(0.01, c["e"] - c["s"]) > 6.5:
+                    fast.append(" ".join(c["lines"]))
+        issues, lvl, fix = [], "pass", None
+        if wide:
+            issues.append(f"{len(wide)} line(s) too wide for the frame (\"{wide[0]}\")")
+            lvl, fix = "fail", "narrow_captions"
+        if unsafe:
+            issues.append(f"{len(unsafe)} outside the apps' safe zone")
+            lvl = "fail"
+        if on_face or hook_face:
+            issues.append(f"{len(on_face) + len(hook_face)} cover his face"
+                          + (" (the hook headline)" if hook_face else ""))
+            lvl = "fail"
+            fix = fix or ("hook_lower" if hook_face else None)
+        if fast:
+            issues.append(f"{len(fast)} page(s) flash by too fast to read (\"{fast[0]}\")")
+            lvl = max(lvl, "warn", key=PENALTY.get)
+        checks.append(_ck("captions", "Captions readable and in the safe zone", lvl,
+                          "; ".join(issues) or f"{len(cap_pages)} pages, all fit, all readable, none on his face", fix))
+
+    # audio
+    L = loudness(video)
+    issues, lvl, fix = [], "pass", None
+    if L["I"] is None:
+        issues.append("no sound found")
+        lvl = "fail"
+    else:
+        if abs(L["I"] + 14) > 1.0:
+            issues.append(f"{L['I']:.1f} LUFS (target -14)")
+            lvl, fix = "fail", "loudness"
+        if L["TP"] is not None and L["TP"] > -0.9:
+            issues.append(f"peaks at {L['TP']:.1f} dBTP (keep under -1)")
+            lvl, fix = "fail", "loudness"
+        m = np.array(L["M"][4:]) if len(L["M"]) > 6 else np.array(L["M"])   # skip the meter's first 0.4 s
+        s3 = np.array(L["S"][30:])                     # the 3 s meter settles after 3 s
+        talk = s3[s3 > -40] if len(s3) else s3
+        if len(talk) > 10:
+            spread = float(np.percentile(talk, 90) - np.percentile(talk, 10))
+            if spread > 6:
+                issues.append(f"level swings {spread:.0f} dB while he talks")
+                lvl = max(lvl, "warn", key=PENALTY.get)
+        if len(m) > 10:
+            dead = _longest_run(m < -45) / 10.0    # ebur128 logs every 0.1 s
+            if dead > 1.2 and dur > 0 and dead < dur - 1.0:
+                issues.append(f"{dead:.1f} s of dead air")
+                lvl = max(lvl, "warn", key=PENALTY.get)
+    checks.append(_ck("audio", "Even, broadcast-level sound", lvl,
+                      "; ".join(issues) or f"{L['I']:.1f} LUFS, peaks {L['TP']:.1f} dBTP, even level", fix))
+
+    # badge
+    bm = badge_match(video, dur)
+    bad = [i for i, v in enumerate(bm) if v > 40]
+    checks.append(_ck("badge", "Full PBA badge in the corner", "fail" if bad else "pass",
+                      f"missing or covered at the {', '.join(['start', 'middle', 'end'][i] for i in bad)}" if bad
+                      else "there at the start, middle and end"))
+
+    # calm: no flashing, no black
+    nf, worst = flashes(video)
+    blk = black_frames(video)
+    issues, lvl = [], "pass"
+    if nf:
+        issues.append(f"{nf} flash(es), up to {worst:.0f} in one second")
+        lvl = "fail" if worst >= 3 else "warn"
+    if blk > 0.15:
+        issues.append(f"{blk:.1f} s of black")
+        lvl = "fail"
+    checks.append(_ck("flash", "Calm picture: no flashing, no black", lvl, "; ".join(issues) or "steady throughout",
+                      "no_broll" if nf else None))
+
+    # ending
+    if words:
+        last = words[-1]
+        hold = dur - last["e"]
+        issues, lvl = [], "pass"
+        if hold < 0.45:
+            issues.append(f"only {hold:.2f} s after his last word")
+            lvl = "warn"
+        if clip.get("_full_words") is not None and not re.search(r"[.?!]$", clip["_full_words"][-1]["w"]):
+            issues.append(f"ends mid-sentence (\"{clip['_full_words'][-1]['w']}\")")
+            lvl = "warn"
+        checks.append(_ck("ending", "Ends on a finished line, with a beat", lvl,
+                          "; ".join(issues) or f"{hold:.1f} s beat after his last word"))
+
+    return {"file": video.name, "length": round(dur, 2), "checks": checks, **score(checks, footage or {})}
+
+
+def _longest_run(mask) -> int:
+    best = cur = 0
+    for v in mask:
+        cur = cur + 1 if v else 0
+        best = max(best, cur)
+    return best
+
+
+# ---------------------------------------------------------------- the score
+
+def ceiling(footage: dict) -> tuple[float, list[str]]:
+    """What the footage itself allows, before any edit choices (estimates, from the 2026-12-10 rounds:
+    one phone + phone mic + busy wall topped out around 6.5; the studio adds the rest)."""
+    c, why = 6.5, ["one phone, phone mic: ~6.5 is the honest top for this footage"]
+    if footage.get("look") == "studio":
+        c += 1.0
+        why = ["studio look (+1.0)"]
+    if footage.get("voice") == "mv7":
+        c += 0.4
+        why.append("MV7+ voice (+0.4)")
+    if 2 in (footage.get("angles") or []):
+        c += 0.4
+        why.append("two cameras (+0.4)")
+    if c > 6.5:
+        why.insert(0, f"studio footage: top ~{min(c, 8.5):.1f} before the moment itself")
+    return min(c, 8.5), why
+
+
+def score(checks: list[dict], footage: dict) -> dict:
+    top, why = ceiling(footage)
+    lost = sum(PENALTY[c["level"]] for c in checks)
+    est = max(1.0, round((top - lost) * 2) / 2)
+    held = [c for c in checks if c["level"] == "fail" and c["id"] in BLOCKING]
+    return {"score": est, "ceiling": top, "ceiling_why": why, "lost": round(lost, 1),
+            "passed": all(c["level"] != "fail" for c in checks), "hold_back": bool(held),
+            "score_note": "estimate: measured checks + what this footage allows; a machine can't feel the moment"}
+
+
+# ---------------------------------------------------------------- fixing
+
+def fixes_for(report: dict) -> list[str]:
+    return [c["fix"] for c in report["checks"] if c["level"] == "fail" and c.get("fix")] + \
+           [c["fix"] for c in report["checks"] if c["level"] == "warn" and c.get("fix") in ("wider", "warmup")]
+
+
+def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list[dict] | None) -> tuple[dict, list[str]]:
+    """A changed plan for a re-render, and what was changed (in words he'd use). Only changes the edit,
+    never his words: it may start a line later or leave a line out, never rewrite one."""
+    c = json.loads(json.dumps({k: v for k, v in clip.items() if not k.startswith("_")}))
+    done = []
+    pieces = c.get("pieces") or [[c["start"], c["end"]]]
+    order = ["skip_first_line", "warmup"]     # a new first line may itself open on "And": then trim that too
+    fixes = sorted(dict.fromkeys(fixes), key=lambda f: order.index(f) if f in order else -1)
+    if "skip_first_line" in fixes and "warmup" not in fixes:
+        fixes.append("warmup")
+    for fx in fixes:
+        if fx == "wider":
+            if float(c.get("emph_zoom") or 9) <= 1.05:
+                if c.get("emphasis"):
+                    c["emphasis"] = []
+                    done.append("dropped the held tighter frame")
+                continue
+            c["emph_zoom"] = 1.05
+            c["push"] = 0.02
+            done.append("framed wider (no tight close-up)")
+        elif fx == "headroom":
+            c["headroom"] = round(float(c.get("headroom") or 0.055) + 0.04, 3)
+            done.append("more room above his cap")
+        elif fx == "hook_lower":
+            c["hook_y"] = int(c.get("hook_y") or 1150) + 70
+            done.append("moved the headline lower, off his face")
+        elif fx == "narrow_captions":
+            c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
+            done.append("shorter caption lines")
+        elif fx == "no_broll" and c.get("broll"):
+            c["broll"] = []
+            done.append("took out the cutaways that flashed")
+        elif fx in ("warmup", "skip_first_line"):
+            a, b = pieces[0]
+            inside = [w for w in words if a <= (w["s"] + w["e"]) / 2 <= b]
+            if not inside:
+                continue
+            if fx == "warmup":
+                lead = 0
+                while lead < len(inside) - 1 and re.sub(r"[^a-z']", "", inside[lead]["w"].lower()) in WARMUP:
+                    lead += 1
+                if not lead:
+                    continue
+                nxt = inside[lead]["s"] - 0.04
+                why = f"started after the warm-up word \"{' '.join(w['w'] for w in inside[:lead])}\""
+            else:
+                ends = [w for w in inside if re.search(r"[.?!]$", w["w"])]
+                later = [w for w in inside if ends and w["s"] > ends[0]["e"]]
+                nxt = later[0]["s"] - 0.05 if later else None
+                why = "started on his next line (he was looking away at the start)"
+            if nxt is not None and b - nxt > 1.0:
+                pieces[0] = [round(nxt, 2), b]
+                done.append(why)
+            elif len(pieces) > 1:
+                pieces = pieces[1:]
+                done.append("left out the opening line" if fx == "skip_first_line" else why)
+    if "pieces" in c or pieces != [[c.get("start"), c.get("end")]]:
+        c["pieces"] = pieces
+        c["start"], c["end"] = pieces[0][0], pieces[-1][1]
+    return c, done
+
+
+def fix_loudness(video: Path, work: Path) -> None:
+    from .shorts import _hit_loudness
+    _hit_loudness(video, work)
+
+
+def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] | None, out_dir: Path,
+                   log=print, max_rerenders: int = 2) -> dict:
+    """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
+    back what still isn't his bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
+    plan = dict(clip)
+    history = []
+    for attempt in range(max_rerenders + 1):
+        res = render(plan)
+        qa = res.pop("_qa", {})
+        video = out_dir / res["file"]
+        rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
+                    {**plan, "_full_words": qa.get("plan_words")}, res)
+        if any(c["id"] == "audio" and c.get("fix") == "loudness" for c in rep["checks"]):
+            fix_loudness(video, Path(qa.get("cdir") or out_dir))
+            history.append("re-levelled the sound to -14 LUFS")
+            rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
+                        {**plan, "_full_words": qa.get("plan_words")}, res)
+        fx = [f for f in fixes_for(rep) if f != "loudness"]
+        log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate)"
+            + (f", fixing: {', '.join(fx)}" if fx and attempt < max_rerenders else ""))
+        if not fx or attempt == max_rerenders:
+            break
+        new, changed = apply_fixes(plan, fx, words, sentences)
+        if not changed:
+            break
+        history += changed
+        plan = new
+    rep["fixed"] = history
+    res["quality"] = rep
+    if rep["hold_back"]:
+        held = out_dir / "Held back by the quality check"
+        held.mkdir(exist_ok=True)
+        for f in (res["file"], res.get("thumbnail")):
+            if f and (out_dir / f).exists():
+                (out_dir / f).replace(held / f)
+        res["held_back"] = True
+        log(f"    held back: {', '.join(c['label'] for c in rep['checks'] if c['level'] == 'fail')}")
+    return res
+
+
+# ---------------------------------------------------------------- the READ ME
+
+ICON = {"pass": "✓", "warn": "!", "fail": "✗"}
+
+
+def readme_section(name: str, res: dict) -> str:
+    q = res["quality"]
+    lines = [f"### {name}", "",
+             f"**Score: {q['score']:g}/10** (estimate). " +
+             ("**Held back** (not your bar yet, it's in *Held back by the quality check*)." if res.get("held_back")
+              else "Passed the quality check." if q["passed"] else "Made it through with the notes below."), ""]
+    for c in q["checks"]:
+        lines.append(f"- {ICON[c['level']]} {c['label']}: {c['detail']}")
+    if q.get("fixed"):
+        lines += ["", "Fixed automatically before you saw it: " + "; ".join(q["fixed"]) + "."]
+    lines += ["", f"Why not higher: {'; '.join(q['ceiling_why'])}"
+              + (f"; checks cost {q['lost']:g}." if q["lost"] else "."), ""]
+    return "\n".join(lines)
+
+
+def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
+    """READ ME FIRST.md for the shorts folder. Never overwrites a READ ME someone wrote by hand:
+    then it writes QUALITY CHECK.md beside it."""
+    path = out_dir / "READ ME FIRST.md"
+    marker = "<!-- made by the clip engine's quality check -->"
+    if path.exists() and marker not in path.read_text(errors="ignore"):
+        path = out_dir / "QUALITY CHECK.md"
+    ok = [r for r in results if r.get("quality") and not r.get("held_back")]
+    held = [r for r in results if r.get("held_back")]
+    lines = [marker, f"# Shorts{(' - ' + title) if title else ''}: quality check", "",
+             f"{len(ok)} short(s) ready for you to watch" + (f", {len(held)} held back." if held else ".") +
+             " Nothing has been posted.", "",
+             "Every short was checked against your bar before you saw it: his strongest line in the first 2 seconds, "
+             "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
+             "your face, -14 LUFS even sound, the full PBA badge in the corner, no flashing, and a length that fits. "
+             "Anything that failed was fixed and re-rendered automatically, or held back.", "",
+             "**About the scores:** they're honest estimates on your scale (10 = your mind is blown, it just works). "
+             "The checks are measured on the finished file. Whether a moment moves you can't be measured, so the score "
+             "also caps at what the footage allows.", "",
+             "| Short | Score (estimate) | Status |", "|---|---|---|"]
+    for r in results:
+        q = r.get("quality")
+        if not q:
+            continue
+        st = "held back" if r.get("held_back") else "ready" if q["passed"] else "ready, with notes"
+        lines.append(f"| {Path(r['file']).stem} | {q['score']:g} | {st} |")
+    lines.append("")
+    for r in results:
+        if r.get("quality"):
+            lines.append(readme_section(Path(r["file"]).stem, r))
+    path.write_text("\n".join(lines))
+    return path
+
+
+# ---------------------------------------------------------------- command line
+
+def main(argv=None) -> int:
+    args = argv if argv is not None else sys.argv[1:]
+    if not args:
+        print(__doc__)
+        return 1
+    vids = []
+    for a in args:
+        p = Path(a)
+        vids += sorted(p.glob("*.mp4")) if p.is_dir() else [p]
+    results = []
+    for v in vids:
+        sidecar = v.with_suffix(".ass")
+        rep = check(v, sidecar.read_text() if sidecar.exists() else None)
+        results.append({"file": v.name, "quality": rep})
+        print(f"{v.name}: {rep['score']:g}/10 (estimate)")
+        for c in rep["checks"]:
+            print(f"   {ICON[c['level']]} {c['label']}: {c['detail']}")
+    print(json.dumps([{"file": r["file"], "score": r["quality"]["score"]} for r in results]))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

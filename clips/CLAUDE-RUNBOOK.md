@@ -119,6 +119,22 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   mind is blown".
 - Test: `python3 clips/tests/shorts_selftest.py`.
 
+## The quality gate (2026-12-11): every short is checked before Jeremy sees it
+
+`clipengine/quality.py` runs automatically on every house-style short (render.py). It measures the finished
+file: hook on frame 1 / talking at once / no warm-up word / hook words said in the first 2 s; looking at the lens
+in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
+frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
+in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,
+no dead air; the full badge at start/middle/end; no flashing or black; 15-45 s; a beat after the last word.
+Fails are fixed and re-rendered (up to 2 times: skip a warm-up word or a looking-away first line, frame wider,
+more headroom, shorter caption lines, re-level, drop flashing b-roll) or the short goes to
+`Held back by the quality check/` and out of clips.json (listed under "held_back"). Scores (1-10, Jeremy's
+scale) are ESTIMATES: the checks, capped by what the footage allows (phone ~6.5; studio + MV7 + two cameras
+up to 8.5). They go in clips.json "quality", POST THESE.md and READ ME FIRST.md (never over a hand-written
+README: then QUALITY CHECK.md). Check finished files by hand: `python -m clipengine.quality <folder>`.
+A plan can skip it with "quality": false. It can't judge whether a moment is moving: keep picking well.
+
 ## Shorts that feel alive (2026-12-10 full-pipeline test, two-camera "cut" style)
 - Clips are **tight by default**: every pause over 0.3 s becomes a jump cut, and the framing alternates (wide / punch-in, or the other phone) at every cut, so it doesn't look like a skip. Typical result: 15-22% shorter. `"tight": false` on a clip turns it off.
 - `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like").
