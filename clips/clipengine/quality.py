@@ -536,7 +536,7 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
     back what still isn't his bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
     import shutil
     plan = dict(clip)
-    history, best = [], None
+    history, best, prev_fails = [], None, None
     for attempt in range(max_rerenders + 1):
         res = render(plan)
         qa = res.pop("_qa", {})
@@ -558,6 +558,11 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
         if best is None or rank > best[0]:
             best = (rank, attempt, res, rep, saved, list(history))
         fx = [f for f in fixes_for(rep) if f != "loudness"]
+        fails = sorted(c["id"] for c in rep["checks"] if c["level"] != "pass")
+        if history and best[1] != attempt and prev_fails == fails:
+            log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate): no better, stopping")
+            break                     # the fix changed nothing that matters: don't spend another render
+        prev_fails = fails
         log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate)"
             + (f", fixing: {', '.join(fx)}" if fx and attempt < max_rerenders else ""))
         if not fx or attempt == max_rerenders:
@@ -583,7 +588,9 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
             if f and (out_dir / f).exists():
                 (out_dir / f).replace(held / f)
         res["held_back"] = True
-        log(f"    held back: {', '.join(c['label'] for c in rep['checks'] if c['level'] == 'fail')}")
+        for c in rep["checks"]:
+            if c["level"] == "fail":
+                log(f"    held back: {c['label']}: {c['detail']}")
     return res
 
 
@@ -627,6 +634,12 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
              "The checks are measured on the finished file. Whether a moment moves you can't be measured, so the score "
              "also caps at what the footage allows.", "",
              "| Short | Score (estimate) | Status |", "|---|---|---|"]
+    framing = [r for r in held if {c["id"] for c in r["quality"]["checks"] if c["level"] == "fail"}
+               & {"close_up", "cut_off", "badge_on_face"}]
+    if framing and len(framing) == len(held):
+        lines[-3:-3] = ["**Why shorts were held back:** the camera is too close in this recording (the face fills too much "
+                        "of a vertical frame, so the badge and captions land on it). An edit can't zoom out past what the "
+                        "camera saw. Fix for next time: camera back so you're seen from mid-chest up with space above your cap.", ""]
     for r in results:
         q = r.get("quality")
         if not q:
