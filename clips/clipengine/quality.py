@@ -178,8 +178,10 @@ def caption_pages(ass_text: str) -> list[dict]:
 
 def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float:
     from PIL import ImageFont
+    # libass sizes a font by its full line height (ascent + descent), not its em: scale the same way
     f = ImageFont.truetype(str(font), size)
-    return f.getlength(text) + spacing * max(0, len(text) - 1)
+    a, d = f.getmetrics()
+    return f.getlength(text) * size / max(1, a + d) + spacing * max(0, len(text) - 1)
 
 
 # style -> (font file, size, letter spacing, box padding each side, line height)
@@ -626,7 +628,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
     lines = [marker, f"# Shorts{(' - ' + title) if title else ''}: quality check", "",
              f"{len(ok)} short(s) ready for you to watch" + (f", {len(held)} held back." if held else ".") +
              " Nothing has been posted.", "",
-             "Every short was checked against your bar before you saw it: his strongest line in the first 2 seconds, "
+             "Every short was checked against your bar before you saw it: your strongest line in the first 2 seconds, "
              "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
              "your face, -14 LUFS even sound, the full PBA badge in the corner, no flashing, and a length that fits. "
              "Anything that failed was fixed and re-rendered automatically, or held back.", "",
