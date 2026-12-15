@@ -1,4 +1,5 @@
 """Publish kit on a tiny made-up episode: audio master loudness, chapters, clip copies, checks."""
+import os
 import json
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from clipengine import publish  # noqa: E402
 
-root = Path(tempfile.mkdtemp()) / "Episode 9"
+root = Path(os.environ.get("PUBLISH_TEST_DIR") or tempfile.mkdtemp()) / "Episode 9"
 (root / "Raw").mkdir(parents=True)
 (root / "Episode").mkdir()
 take = root / "Clips" / "take1"

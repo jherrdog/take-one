@@ -564,7 +564,7 @@ def main(argv=None) -> int:
     ap.add_argument("--screen", action="append", default=[],
                     help="screen recording, Take One take folder or folder of them to cut to (default: the "
                          "episode's Screen folder, or episode.json's screen.sources)")
-    ap.add_argument("--cues", help="cue-markers.json from the approval screen's filming viewer (default: found next to the "
+    ap.add_argument("--cues", help="cue-markers.json from the filming viewer (default: found next to the "
                     "video or in the episode's Raw folder; used for chapters when episode.json has none)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
     ap.add_argument("--journey", help="the episode's journey pack (journey.json); default: episode.json's "

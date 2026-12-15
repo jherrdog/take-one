@@ -40,6 +40,14 @@
   },
   "posting": {
     "service": "upload-post",
-    "profile": null
+    "profile": null,
+    "publish_to": [
+      "youtube",
+      "spotify",
+      "shorts",
+      "tiktok",
+      "instagram",
+      "linkedin"
+    ]
   }
 }

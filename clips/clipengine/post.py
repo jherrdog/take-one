@@ -2,7 +2,7 @@
 
     python -m clipengine.post "<Episode folder>" [--rehearsal] [--dry-run] [--only youtube,clip2.tiktok]
 
-Reads <Episode>/Publish/approval.json (written by the approval screen's Approve & post screen). Each approved
+Reads <Episode>/Publish/approval.json (written by the Approve & post screen). Each approved
 item that isn't already in approval.json "posted" goes out once; the result (link or error) is
 written back to "posted", so running it again never posts twice.
 
@@ -83,6 +83,15 @@ def form_for(key: str, item: dict, ap: dict, rehearsal: bool) -> tuple[list[str]
     elif p == "x":
         plats = ["x"]
         text += [("x_title", t)]
+    elif p == "linkedin":
+        plats = ["linkedin"]
+        text += [("linkedin_title", title), ("linkedin_description", t), ("visibility", "PUBLIC")]
+    elif p == "threads":
+        plats = ["threads"]
+        text += [("threads_title", t)]
+    elif p == "bluesky":
+        plats = ["bluesky"]
+        text += [("bluesky_title", t)]
     else:
         raise SystemExit(f"Unknown platform in approval.json: {p}")
     if item.get("cover") and Path(item["cover"]).exists() and p == "instagram":
@@ -185,6 +194,8 @@ def main(argv=None) -> int:
     ap_.add_argument("--dry-run", action="store_true", help="show what would go out; send nothing")
     ap_.add_argument("--only", help="comma list of approval keys to post (e.g. youtube,clip2.tiktok)")
     a = ap_.parse_args(argv)
+    if os.environ.get("CLIPENGINE_POST_DRY"):        # tests and demos: never reaches a platform
+        a.dry_run = True
     root = Path(a.episode_folder).expanduser()
     apf = root / "Publish" / "approval.json"
     if not apf.exists():

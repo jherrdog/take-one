@@ -50,8 +50,9 @@ DEFAULTS: dict = {
     "approve_app": "the approval screen",   # what the host opens to approve (e.g. "the PBA app")
     "segments": {"pitch": None},       # optional recurring segment: {"url": "...", "rule": "..."}
     "launch": {"kicker": "NEW SHOW  ·  LAUNCHING SOON", "follow": None},
+    # publish_to: youtube, spotify (episode); shorts, tiktok, instagram (+Facebook), x, linkedin, threads, bluesky (clips)
     "posting": {"service": "upload-post", "profile": None,
-                "platforms": ["youtube", "tiktok", "instagram", "facebook", "x", "linkedin", "threads"]},
+                "publish_to": ["youtube", "spotify", "shorts", "tiktok", "instagram", "x"]},
 }
 
 

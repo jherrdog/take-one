@@ -5,7 +5,7 @@
 <Episode folder> is the show folder for one episode (Raw/, Clips/, Episode/). This writes
 <Episode folder>/Publish/:
 
-    publish.json            everything the approval screen's Approve screen shows, and what gets posted
+    publish.json            everything the Approve screen shows, and what gets posted
     APPROVE AND POST.md     the same, readable
     audio/<title>.mp3       the audio-only podcast master: -16 LUFS, -1 dBTP, 44.1 kHz, tags,
                             cover art and chapters (for podcast apps; Spotify for Creators sends
@@ -44,8 +44,14 @@ PLATFORMS = {
     "instagram": {"name": "Instagram Reels (+ Facebook)", "kind": "clip", "max_s": 180, "text_max": 2200,
                   "hashtags_max": 30},
     "x":         {"name": "X", "kind": "clip", "max_s": 140, "text_max": 280},
+    # limits below are the platforms' published caps as of late 2026 (check before relying on an edge case)
+    "linkedin":  {"name": "LinkedIn", "kind": "clip", "max_s": 600, "text_max": 3000},
+    "threads":   {"name": "Threads", "kind": "clip", "max_s": 300, "text_max": 500},
+    "bluesky":   {"name": "Bluesky", "kind": "clip", "max_s": 180, "text_max": 300},
 }
-DEFAULT_PLATFORMS = list(PLATFORMS)
+from .studio import CURRENT as _STUDIO
+DEFAULT_PLATFORMS = [p for p in (_STUDIO.posting.get("publish_to") or
+                                 ["youtube", "spotify", "shorts", "tiktok", "instagram", "x"]) if p in PLATFORMS]
 
 
 def _sh(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -250,6 +256,14 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
         elif p == "instagram":
             more = soon_line if soon else "Full episode: link in bio"
             post = {"text": f"{cap}\n\n{more}\n\n{hashtags(tags, 30)}".strip()}
+        elif p in ("threads", "bluesky"):
+            tg = hashtags(tags, 2)
+            room = spec["text_max"] - len(tg) - 1
+            body = cap if len(cap) <= room else cap[:room - 1].rsplit(" ", 1)[0] + "…"
+            post = {"text": f"{body} {tg}".strip()}
+        elif p == "linkedin":
+            more = soon_line if soon else (f"Full episode: {yt_title}" if yt_title else "")
+            post = {"text": f"{cap}\n\n{more}\n\n{hashtags(tags, 5)}".strip()}
         else:  # tiktok
             more = f"\n\n{soon_line}\n" if soon else " "
             post = {"text": f"{cap}{more}{hashtags(tags)}".strip()}
