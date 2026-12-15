@@ -186,10 +186,10 @@ def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float
 
 # style -> (font file, size, letter spacing, box padding each side, line height)
 def _styles():
-    from .brand import FONTS_DIR
+    from .brand import FONTS_DIR, DISPLAY_FILE
     return {"Cap": (FONTS_DIR / "Inter-Bold.otf", 90, 0, 6, 100),
-            "Hook": (FONTS_DIR / "Anton-Regular.ttf", 118, 1, 22, 150),
-            "TagName": (FONTS_DIR / "Anton-Regular.ttf", 84, 1.5, 16, 110),
+            "Hook": (DISPLAY_FILE, 118, 1, 22, 150),
+            "TagName": (DISPLAY_FILE, 84, 1.5, 16, 110),
             "Tag": (FONTS_DIR / "Inter-Bold.otf", 40, 1.5, 16, 48)}
 
 

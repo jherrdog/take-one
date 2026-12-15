@@ -7,7 +7,7 @@ from .studio import CURRENT as STUDIO
 CREAM = STUDIO.light          # the light paper color (names kept from the first show's palette)
 BLACK = STUDIO.dark
 RED = STUDIO.accent           # the accent: the one word that pops
-FONTS_DIR = STUDIO.display_file.parent
+FONTS_DIR = STUDIO.fonts_for_render()    # every font the renders use, in one folder (libass fontsdir)
 DISPLAY_FONT = STUDIO.display_font     # font family name, as libass/ASS styles use it
 BODY_FONT = STUDIO.body_font
 DISPLAY_FILE = STUDIO.display_file

@@ -47,7 +47,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from .brand import BLACK, CREAM, RED, FONTS_DIR
+from .brand import BLACK, CREAM, RED, FONTS_DIR, DISPLAY_FILE
 from .broll import tokens, _vec, _cos
 from .media import fmt_tc
 from .render import _encode_args
@@ -76,7 +76,7 @@ def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-ANTON = lambda s: _font("Anton-Regular.ttf", s)          # noqa: E731
+ANTON = lambda s: _font(DISPLAY_FILE.name, s)            # noqa: E731  (the studio's headline font)
 INTER = lambda s: _font("Inter-SemiBold.otf", s)         # noqa: E731
 INTER_B = lambda s: _font("Inter-Bold.otf", s)           # noqa: E731
 

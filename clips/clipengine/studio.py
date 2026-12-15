@@ -140,6 +140,28 @@ class Studio:
                 return d / name
         return self.fonts_dir / name
 
+    def fonts_for_render(self) -> Path:
+        """The bundled fonts plus the studio's own, in one folder (ffmpeg's subtitle renderer takes one)."""
+        base = CLIPS / "fonts"
+        own = {self.display_file.parent, self.body_file.parent} - {base}
+        own = {d for d in own if d.is_dir()}
+        if not own:
+            return base
+        out = self._cache() / f"fonts-{self._key()}"
+        out.mkdir(parents=True, exist_ok=True)
+        for d in [base, *sorted(own)]:
+            for f in d.iterdir():
+                if f.suffix.lower() in (".ttf", ".otf", ".ttc"):
+                    link = out / f.name
+                    if link.is_symlink() or link.exists():
+                        link.unlink()
+                    try:
+                        link.symlink_to(f)
+                    except OSError:
+                        import shutil as sh
+                        sh.copy(f, link)
+        return out
+
     # ---- generated assets -------------------------------------------------------------------
     def _cache(self) -> Path:
         d = Path(os.environ.get("CLIPENGINE_CACHE", Path.home() / ".cache" / "take-one-studio"))
@@ -187,7 +209,7 @@ class Studio:
             size = 330
             while size > 60:
                 font = ImageFont.truetype(str(self.display_file), size)
-                if max(font.getlength(x) for x in lines) <= S * 0.84 and size * 1.05 * len(lines) <= S * 0.62:
+                if max(font.getlength(x) for x in lines) <= S * 0.76 and size * 1.05 * len(lines) <= S * 0.62:
                     break
                 size -= 10
             y = S * 0.42 - size * 1.05 * len(lines) / 2
