@@ -298,8 +298,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
-    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{plan['host']}")
-    out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{plan['host_role']}")
+    from .studio import CURRENT as _studio
+    host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{host}")
+    if role:
+        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
     # chapter cards (skip the first: it opens on the host lower third)
     for i, (t, title) in enumerate(chapters_edit):
         if is_pitch(title):

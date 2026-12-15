@@ -32,6 +32,7 @@ DEFAULTS: dict = {
     "tagline": "",
     "host": "Host",                    # full name, as credited
     "host_short": None,                # first name for on-screen labels (default: host's first word)
+    "host_role": "",                   # line under the host's name in the episode's lower third
     "about": "a video podcast",        # one line, used to brief the clip picker and speech model
     "topic_words": [],                 # extra words that make a moment more likely to be picked
     "pick_hints": [],                  # extra one-line rules for the clip picker
