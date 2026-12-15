@@ -78,15 +78,15 @@ class Run:
             self.status.pop(k, None)
         self.status_file.write_text(json.dumps(self.status, indent=1))
 
-    def step(self, name: str, cmd: list[str]) -> bool:
+    def step(self, name: str, cmd: list[str], ok_codes: tuple[int, ...] = (0,)) -> bool:
         self.save("working", step=name)
         self.log(f"▸ {name}")
         t0 = time.time()
         with self.logf.open("a") as f:
             p = subprocess.run(cmd, cwd=ENGINE, stdout=f, stderr=subprocess.STDOUT)
         mins = round((time.time() - t0) / 60, 1)
-        self.status["steps"][name] = {"ok": p.returncode == 0, "minutes": mins, "at": now()}
-        if p.returncode != 0:
+        self.status["steps"][name] = {"ok": p.returncode in ok_codes, "minutes": mins, "at": now()}
+        if p.returncode not in ok_codes:
             self.log(f"  ✗ {name} failed (exit {p.returncode}) after {mins} min; the details are above in run.log")
             self.save("failed", step=name, error=f"{name} failed")
             return False
@@ -254,7 +254,8 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
     # 7. publish kit (makes the thumbnail when there isn't one)
     pub_plan, pub_made = plan_path(root, "publish"), r.publish / "publish.json"
     if stale(pub_made, pub_plan, ep_made, clips_json):
-        if not r.step("publish kit", py + ["clipengine.publish", str(root)]):
+        # exit 2 = the kit is made but has red checks: those are listed for the team, not a crash
+        if not r.step("publish kit", py + ["clipengine.publish", str(root)], ok_codes=(0, 2)):
             return 1
 
     # 8. one ping
