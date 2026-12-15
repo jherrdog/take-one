@@ -7,6 +7,15 @@ from .studio import CURRENT as STUDIO
 CREAM = STUDIO.light          # the light paper color (names kept from the first show's palette)
 BLACK = STUDIO.dark
 RED = STUDIO.accent           # the accent: the one word that pops
+
+
+def _neutral(hex_rgb: str) -> bool:
+    v = [int(hex_rgb.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)]
+    return max(v) - min(v) <= 12
+
+
+# cinema bars stay near-black even when the brand's dark color is, say, navy
+LETTERBOX = BLACK if _neutral(BLACK) else "#111111"
 FONTS_DIR = STUDIO.fonts_for_render()    # every font the renders use, in one folder (libass fontsdir)
 DISPLAY_FONT = STUDIO.display_font     # font family name, as libass/ASS styles use it
 BODY_FONT = STUDIO.body_font

@@ -395,6 +395,8 @@ def bed_score(length: float, swell_at: float | None = None) -> Score:
 
 def letterbox_ass(total: float, bites_tl: list[tuple[float, dict]], words: list[dict], card_at: float) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+    from .brand import LETTERBOX
+    bars = ass_color(LETTERBOX)
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -406,7 +408,7 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{DISPLAY_FONT},84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
 Style: KW,{DISPLAY_FONT},170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
-Style: Box,Arial,10,{black},{black},{black},{black},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Box,Arial,10,{bars},{bars},{bars},{bars},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
