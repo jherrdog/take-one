@@ -283,7 +283,7 @@ def _header(img: Image.Image, label: str, date: str, t: float) -> None:
         d.text((x0 + pw, 46), "A", font=fl, fill=ORANGE)
 
 
-BADGE_PATH = Path(__file__).resolve().parent / "assets" / "pba-badge.png"
+from .brand import BADGE as BADGE_PATH, HOST_SHORT
 _BADGES: dict = {}
 
 
@@ -395,7 +395,7 @@ class ChatScene:
             dy = int((1 - p) * 40)
             if kind == "q":
                 if prev != "q":
-                    d.text((W - 96 - d.textlength("JEREMY", font=self.fn) - 6, y + dy), "JEREMY", font=self.fn,
+                    d.text((W - 96 - d.textlength(HOST_SHORT.upper(), font=self.fn) - 6, y + dy), HOST_SHORT.upper(), font=self.fn,
                            fill=tuple(int(DARK[k] + (GREY[k] - DARK[k]) * p) for k in range(3)))
                     y += 44
                 else:

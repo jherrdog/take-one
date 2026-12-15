@@ -1,0 +1,70 @@
+{
+  "_about": "Jeremy Herr's show. Private brand: leave this folder out of anything given to another studio.",
+  "show": "Pastor Builds Apps",
+  "show_caps": "PASTOR BUILDS APPS",
+  "title_lines": [
+    "PASTOR",
+    "BUILDS",
+    "APPS"
+  ],
+  "tagline": "Look at what AI can do  |  Look at what AI can do to us",
+  "host": "Jeremy Herr",
+  "host_short": "Jeremy",
+  "about": "a podcast where a pastor builds real apps with AI and talks about what it means for faith and people. Tone: \"let's talk about cool stuff\", faith woven in, never a sermon",
+  "topic_words": [
+    "god",
+    "jesus",
+    "church",
+    "pastor",
+    "prayer",
+    "bible",
+    "scripture",
+    "ai",
+    "claude",
+    "app",
+    "built",
+    "build",
+    "code"
+  ],
+  "pick_hints": [
+    "mix the build half (\"look at what AI can do\") and the reflection half (\"look at what AI can do to us\")"
+  ],
+  "hashtags": [
+    "#faith",
+    "#AI",
+    "#pastor",
+    "#buildinpublic"
+  ],
+  "site": "https://pastorbuildsapps.com",
+  "youtube": "https://www.youtube.com/@PastorBuildsApps",
+  "handle": "@PastorBuildsApps",
+  "colors": {
+    "light": "#F5F0E6",
+    "dark": "#1a1a1a",
+    "accent": "#FF4F00"
+  },
+  "fonts": {
+    "display": "Anton",
+    "display_file": "Anton-Regular.ttf",
+    "body": "Oswald",
+    "body_file": "Oswald-Variable.ttf"
+  },
+  "badge": "badge.png",
+  "cover": "cover-1400.jpg",
+  "show_folder": "~/Movies/Pastor Who Builds Apps",
+  "approve_app": "the PBA app",
+  "segments": {
+    "pitch": {
+      "url": "PASTORBUILDSAPPS.COM/PITCH",
+      "rule": "3 SENTENCES OR LESS"
+    }
+  },
+  "launch": {
+    "kicker": "NEW SHOW  ·  LAUNCHING SOON",
+    "follow": "FOLLOW @PASTORBUILDSAPPS"
+  },
+  "posting": {
+    "service": "upload-post",
+    "profile": "pastorbuildsapps"
+  }
+}

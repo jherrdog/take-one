@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .brand import ass_color, BLACK, CREAM, RED, PITCH_RULE, PITCH_URL, SHOW_NAME, LAUNCH_KICKER, LAUNCH_FOLLOW
+from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, TITLE_LINES, TAGLINE, ass_color, BLACK, CREAM, RED, PITCH_RULE, PITCH_URL, SHOW_NAME, LAUNCH_KICKER, LAUNCH_FOLLOW
 from .transcribe import FILLERS
 
 W, H = 1080, 1920
@@ -53,11 +53,11 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,132,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,9,4,5,70,70,0,1
-Style: Title,Anton,{title_size},{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,20,0,8,90,90,300,1
-Style: Kicker,Oswald,40,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,12,0,8,90,90,215,1
-Style: Bug,Oswald,32,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,9,0,8,90,90,140,1
-Style: Rule,Oswald,36,{cream},{cream},{black},{black},1,0,0,0,100,100,3,0,3,10,0,8,60,60,430,1
+Style: Cap,{DISPLAY_FONT},132,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,9,4,5,70,70,0,1
+Style: Title,{DISPLAY_FONT},{title_size},{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,20,0,8,90,90,300,1
+Style: Kicker,{BODY_FONT},40,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,12,0,8,90,90,215,1
+Style: Bug,{BODY_FONT},32,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,9,0,8,90,90,140,1
+Style: Rule,{BODY_FONT},36,{cream},{cream},{black},{black},1,0,0,0,100,100,3,0,3,10,0,8,60,60,430,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -81,12 +81,12 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
         title_end = min(3.6, clip_len)
         t = _clean(title)
         lines.append(f"Dialogue: 2,{_ts(0)},{_ts(title_end)},Kicker,,0,0,0,,"
-                     r"{\fad(120,150)}PASTOR BUILDS APPS")
+                     r"{\fad(120,150)}" + SHOW_NAME)
         lines.append(f"Dialogue: 2,{_ts(0)},{_ts(title_end)},Title,,0,0,0,,"
                      r"{\fad(120,150)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + t)
     if show_brand and clip_len > title_end + 1:
         lines.append(f"Dialogue: 1,{_ts(title_end)},{_ts(clip_len)},Bug,,0,0,0,,"
-                     r"{\fad(250,0)\alpha&H30&}PASTOR BUILDS APPS")
+                     r"{\fad(250,0)\alpha&H30&}" + SHOW_NAME)
 
     rel = [{**w, "s": w["s"] - clip_start, "e": w["e"] - clip_start} for w in words
            if w["e"] > clip_start and w["s"] < clip_start + clip_len]
@@ -100,7 +100,7 @@ def build_ass(words: list[dict], clip_start: float, clip_len: float, title: str 
                      f"{{\\an8\\pos({W // 2},{CARD_Y + 66})}}" r"{\fad(200,0)\fscx85\fscy85\t(0,140,\fscx100\fscy100)}" + SHOW_NAME)
         lines.append(f"Dialogue: 3,{_ts(a + 0.3)},{_ts(clip_len)},Rule,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y + 150})\\fad(200,0)}}{LAUNCH_FOLLOW}")
         pitch_reminder = False
-    if pitch_reminder and clip_len > 8:
+    if pitch_reminder and PITCH_URL and clip_len > 8:
         # Pitch an App rule (Jeremy): every pitch must be 3 sentences or less. Last 4 s of the clip.
         a = max(title_end + 0.5, clip_len - 4.0)
         lines.append(f"Dialogue: 3,{_ts(a)},{_ts(clip_len)},Kicker,,0,0,0,,{{\\an8\\pos({W // 2},{CARD_Y})\\fad(200,0)}}PITCH AN APP")
@@ -134,7 +134,7 @@ def title_card_ass(w: int, h: int, length: float) -> str:
     from .brand import BLACK, CREAM, RED
     black, red, cream = ass_color(BLACK), ass_color(RED), ass_color(CREAM)
     s = h / 1080
-    return f"""[Script Info]
+    head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
 PlayResY: {h}
@@ -142,16 +142,23 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Big,Anton,{int(300 * s)},{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
-Style: Bar,Oswald,{int(46 * s)},{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,{int(14 * s)},0,5,0,0,0,1
+Style: Big,{DISPLAY_FONT},{int(300 * s)},{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
+Style: Bar,{BODY_FONT},{int(46 * s)},{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,{int(14 * s)},0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,{_ts(0)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}PASTOR
-Dialogue: 0,{_ts(0.06)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17 + 190 * s)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}BUILDS
-Dialogue: 0,{_ts(0.12)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17 + 380 * s)})\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}}{{\\c{red}&}}APPS
-Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.72)})\\fad(200,0)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US
 """
+    n = len(TITLE_LINES)
+    step = 190 if n <= 3 else int(570 / n)
+    L = []
+    for i, line in enumerate(TITLE_LINES):
+        col = f"{{\\c{red}&}}" if i == n - 1 else ""
+        k = fit_pct(line, 300 * s, w * 0.9)
+        L.append(f"Dialogue: 0,{_ts(0.06 * i)},{_ts(length)},Big,,0,0,0,,{{\\pos({w // 2},{int(h * 0.17 + step * i * s)})"
+                 f"\\fscx{int(k * .8)}\\fscy{int(k * .8)}\\t(0,160,\\fscx{k}\\fscy{k})}}{col}{line}")
+    if TAGLINE:
+        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Bar,,0,0,0,,{{\\pos({w // 2},{int(h * 0.72)})\\fad(200,0)}}{TAGLINE}")
+    return head + "\n".join(L) + "\n"
 
 
 def hook_ass(words: list[dict], timeline: list[tuple[float, dict]], w: int, h: int) -> str:
@@ -168,7 +175,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,{int(92 * s)},{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,{int(7 * s)},3,2,120,120,{int(90 * s)},1
+Style: Cap,{DISPLAY_FONT},{int(92 * s)},{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,{int(7 * s)},3,2,120,120,{int(90 * s)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

@@ -1,12 +1,39 @@
-"""The show's poster brand."""
-from pathlib import Path
+"""The show's poster brand, read from the studio's settings (studio.json; see studio.py).
 
-CREAM = "#F5F0E6"
-BLACK = "#1a1a1a"
-RED = "#FF4F00"  # International Orange, matches the site and YouTube
-FONTS_DIR = Path(__file__).resolve().parent.parent / "fonts"
-# The PBA badge (Alfa Slab PB, orange A, cream disc, pink ring). Source: podcast/brand/pba-mark.
-BADGE = Path(__file__).resolve().parent.parent / "assets" / "pba-badge.png"
+Every name here comes from the studio file, so one engine makes any studio's show.
+"""
+from .studio import CURRENT as STUDIO
+
+CREAM = STUDIO.light          # the light paper color (names kept from the first show's palette)
+BLACK = STUDIO.dark
+RED = STUDIO.accent           # the accent: the one word that pops
+FONTS_DIR = STUDIO.display_file.parent
+DISPLAY_FONT = STUDIO.display_font     # font family name, as libass/ASS styles use it
+BODY_FONT = STUDIO.body_font
+DISPLAY_FILE = STUDIO.display_file
+BODY_FILE = STUDIO.body_file
+BADGE = STUDIO.badge_png()             # square corner logo (studio's own, or a drawn monogram)
+COVER = STUDIO.cover_jpg()
+
+SHOW = STUDIO.show
+SHOW_NAME = STUDIO.show_caps
+TITLE_LINES = STUDIO.title_lines
+TAGLINE = STUDIO.tagline.upper()
+HOST = STUDIO.host
+HOST_SHORT = STUDIO.host_short
+SITE = STUDIO.site
+SITE_LABEL = STUDIO.site_label
+YOUTUBE = STUDIO.youtube
+HANDLE = STUDIO.handle
+APPROVE_APP = STUDIO.approve_app
+
+# optional recurring segment (PBA: "Pitch an App", every pitch 3 sentences or less). Empty = off.
+PITCH_URL = STUDIO.pitch_url
+PITCH_RULE = STUDIO.pitch_rule
+
+# Pre-launch promo clips (moments.json "launch": true): end tag.
+LAUNCH_KICKER = STUDIO.launch_kicker
+LAUNCH_FOLLOW = STUDIO.launch_follow
 
 
 def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9) -> str:
@@ -26,11 +53,17 @@ def ffmpeg_color(hex_rgb: str) -> str:
     return "0x" + hex_rgb.lstrip("#")
 
 
-# Pitch an App (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.
-PITCH_URL = "PASTORBUILDSAPPS.COM/PITCH"
-PITCH_RULE = "3 SENTENCES OR LESS"
+def ass_escape(s: str) -> str:
+    """Text safe inside an ASS Dialogue line."""
+    return s.replace("{", "(").replace("}", ")").replace("\\", "/")
 
-# Pre-launch promo clips (moments.json "launch": true): end tag. No date until Jeremy sets one.
-SHOW_NAME = "PASTOR BUILDS APPS"
-LAUNCH_KICKER = "NEW SHOW  ·  LAUNCHING SOON"
-LAUNCH_FOLLOW = "FOLLOW @PASTORBUILDSAPPS"
+
+def fit_pct(text: str, font_px: float, max_w: float, display: bool = True) -> int:
+    """ASS \\fscx/\\fscy percent (<=100) that keeps one line of text inside max_w pixels."""
+    try:
+        from PIL import ImageFont
+        f = ImageFont.truetype(str(DISPLAY_FILE if display else BODY_FILE), max(8, int(font_px)))
+        w = f.getlength(text)
+    except Exception:
+        return 100
+    return 100 if w <= max_w else max(30, int(100 * max_w / w))

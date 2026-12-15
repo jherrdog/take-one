@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from . import captions
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
@@ -403,8 +403,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
-Style: KW,Anton,170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
+Style: Cap,{DISPLAY_FONT},84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
+Style: KW,{DISPLAY_FONT},170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
 Style: Box,Arial,10,{black},{black},{black},{black},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]

@@ -195,7 +195,10 @@ def main(argv=None) -> int:
     if a.rehearsal:
         keys = [k for k in keys if k == "youtube"]
     api_key = _secret("UPLOAD_POST_API_KEY", "upload-post.key")
-    user = _secret("UPLOAD_POST_USER", "upload-post.user", "pastorbuildsapps")
+    from .studio import CURRENT as studio
+    user = _secret("UPLOAD_POST_USER", "upload-post.user", studio.posting.get("profile") or "")
+    if not user and not a.dry_run:
+        raise SystemExit("No Upload-Post profile: set posting.profile in studio.json (the profile name you made at upload-post.com)")
     if not api_key and not a.dry_run:
         raise SystemExit(f"No Upload-Post API key: put it in {SUPPORT / 'upload-post.key'}")
     report = {}

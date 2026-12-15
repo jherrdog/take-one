@@ -37,7 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .brand import BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
+from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
 from .media import VideoInfo, run
 from .reframe import track
 from .transcribe import FILLERS
@@ -383,9 +383,9 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,Inter,90,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,6,1.5,5,80,80,0,1
-Style: Hook,Anton,118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Hook,{DISPLAY_FONT},118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
 Style: Tag,Inter,40,{black},{black},{cream},{cream},-1,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
-Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
+Style: TagName,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -419,9 +419,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}PASTOR BUILDS APPS")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}{SHOW_NAME}")
         lines.append(f"Dialogue: 2,{_ts(a + 0.12)},{_ts(length)},Tag,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}NEW SHOW  ·  LAUNCHING SOON")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}{LAUNCH_KICKER}")
     return "\n".join(lines) + "\n"
 
 
@@ -538,7 +538,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cover,Anton,128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
+Style: Cover,{DISPLAY_FONT},128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

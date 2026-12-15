@@ -373,7 +373,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # badge
     bm = badge_match(video, dur)
     bad = [i for i, v in enumerate(bm) if v > 40]
-    checks.append(_ck("badge", "Full PBA badge in the corner", "fail" if bad else "pass",
+    checks.append(_ck("badge", "Full show badge in the corner", "fail" if bad else "pass",
                       f"missing or covered at the {', '.join(['start', 'middle', 'end'][i] for i in bad)}" if bad
                       else "there at the start, middle and end"))
 
@@ -630,7 +630,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
              " Nothing has been posted.", "",
              "Every short was checked against your bar before you saw it: your strongest line in the first 2 seconds, "
              "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
-             "your face, -14 LUFS even sound, the full PBA badge in the corner, no flashing, and a length that fits. "
+             "your face, -14 LUFS even sound, the full show badge in the corner, no flashing, and a length that fits. "
              "Anything that failed was fixed and re-rendered automatically, or held back.", "",
              "**About the scores:** they're honest estimates on your scale (10 = your mind is blown, it just works). "
              "The checks are measured on the finished file. Whether a moment moves you can't be measured, so the score "

@@ -22,13 +22,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from .brand import BLACK, CREAM, RED
+from .brand import BLACK, CREAM, RED, BADGE, SHOW_NAME as SHOW, DISPLAY_FILE, BODY_FILE
 from .media import probe
 
 W, H = 1280, 720
 FONTS = Path(__file__).resolve().parent.parent / "fonts"
-BADGE = Path(__file__).resolve().parent / "assets" / "pba-badge.png"
-SHOW = "PASTOR BUILDS APPS"
 
 
 def _frame(video: Path, t: float, width: int | None = None) -> Image.Image:
@@ -118,7 +116,7 @@ def render(video: Path, t: float, box: tuple | None, lines: list[str], out: Path
     canvas.paste(Image.new("RGB", (90, H), CREAM), (W - pw, 0), fade)
 
     d = ImageDraw.Draw(canvas)
-    anton = FONTS / "Anton-Regular.ttf"
+    anton = DISPLAY_FILE
     max_w = W - pw - 56 - 24
     # wrap each line so the words stay big: line 1 black, the rest orange
     rows = []
@@ -146,7 +144,7 @@ def render(video: Path, t: float, box: tuple | None, lines: list[str], out: Path
     if BADGE.exists():
         b = Image.open(BADGE).convert("RGBA").resize((64, 64), Image.LANCZOS)
         canvas.paste(b, (58, H - 58 - 64), b)
-    oswald = FONTS / "Oswald-Variable.ttf"
+    oswald = BODY_FILE
     f = ImageFont.truetype(str(oswald if oswald.exists() else anton), 34)
     try:
         f.set_variation_by_name("Bold")

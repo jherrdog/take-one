@@ -33,12 +33,7 @@ from pathlib import Path
 
 from .media import probe
 
-ASSETS = Path(__file__).resolve().parent / "assets"
-COVER = ASSETS / "pba-podcast-cover-1400.jpg"
-SHOW = "Pastor Builds Apps"
-HOST = "Jeremy Herr"
-SITE = "https://pastorbuildsapps.com"
-YOUTUBE = "https://www.youtube.com/@PastorBuildsApps"
+from .brand import COVER, SHOW, HOST, SITE, YOUTUBE, HANDLE, APPROVE_APP, PITCH_URL
 
 # Where each thing goes, and the limits that matter for an upload to go through first time.
 PLATFORMS = {
@@ -234,7 +229,7 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
     # before the show is out (publish-plan "prelaunch": true) a clip points at the show, not at an
     # episode nobody can watch yet
     soon = bool(over.get("prelaunch", plan.get("prelaunch")))
-    soon_line = "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps"
+    soon_line = f"New show: {SHOW}, launching soon." + (f" Follow {HANDLE}" if HANDLE else "")
     posts = {}
     for p in platforms:
         spec = PLATFORMS[p]
@@ -271,7 +266,8 @@ def episode_posts(plan: dict, ep_plan: dict, chapters_txt: str, platforms: list[
     chapters = chapters_txt.strip()
     desc = (plan.get("description") or "").strip()
     notes = (plan.get("show_notes") or desc).strip()
-    links = f"More: {SITE}\nPitch an app for the show: {SITE}/pitch"
+    links = "\n".join(x for x in [f"More: {SITE}" if SITE else "",
+                                   f"Pitch an app for the show: {SITE}/pitch" if SITE and PITCH_URL else ""] if x)
     out = {}
     if "youtube" in platforms:
         text = "\n\n".join(x for x in [desc, "CHAPTERS\n" + chapters if chapters else "", links] if x)
@@ -342,7 +338,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     check("Subtitles (SRT)", parts["srt"] is not None, parts["srt"].name if parts["srt"] else "missing", must=False)
     check("Chapters", bool(chapters_txt.strip()), f"{len(chapters_from(chapters_txt))} chapters")
     check("Thumbnail", parts["thumbnail"] is not None,
-          parts["thumbnail"].name if parts["thumbnail"] else "make it in the PBA app (episode > Publish)")
+          parts["thumbnail"].name if parts["thumbnail"] else f"make it in {APPROVE_APP} (episode > Publish)")
     kit["subtitles"] = str(parts["srt"]) if parts["srt"] else None
     kit["thumbnail"] = str(parts["thumbnail"]) if parts["thumbnail"] else None
     kit["chapters"] = chapters_txt.strip().splitlines()
@@ -410,7 +406,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
 
 def readable(k: dict) -> str:
     L = [f"# Approve and post: {k['episode']}", "",
-         "Nothing has been posted. Approve in the PBA app (Approve & post), then Claude posts only what you approved.", "",
+         f"Nothing has been posted. Approve in {APPROVE_APP} (Approve & post), then Claude posts only what you approved.", "",
          "## Checks", ""]
     L += [f"- {'OK' if c['ok'] else ('FIX' if c['must'] else 'NOTE')}: {c['name']} ({c['detail']})" for c in k["checks"]]
     for p, post in k.get("episode_posts", {}).items():

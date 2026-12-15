@@ -19,7 +19,7 @@ set +e
 status=$?
 set -e
 case $status in
-  0) printf "\n\033[1;32m✓ Ready to approve.\033[0m Open the PBA app > this episode > Approve & post.\n" ;;
+  0) printf "\n\033[1;32m✓ Ready to approve.\033[0m Open the approval screen > this episode > Approve & post.\n" ;;
   3) printf "\n\033[1mWaiting\033[0m (see above). It carries on by itself once that's there.\n" ;;
   *) printf "\n\033[1;31mSomething went wrong (above, and in run.log).\033[0m Tell Claude in the project.\n"
      read -r -p "Press Return to close." ;;

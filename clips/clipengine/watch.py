@@ -27,7 +27,8 @@ from pathlib import Path
 
 from . import run as runner
 
-SHOW = Path.home() / "Movies" / "Pastor Who Builds Apps"
+from .studio import CURRENT as _STUDIO
+SHOW = _STUDIO.show_folder
 SUPPORT = Path.home() / "Library" / "Application Support" / "Take One"
 STATE = SUPPORT / "watch-state.json"
 HANDOFF = SUPPORT / "episode.json"          # written by the PBA app's "Record with Take One"
@@ -85,7 +86,7 @@ def file_new_videos(state: dict, log=print) -> list[Path]:
         if ep is None:
             if key not in state["told"]:
                 runner.notify("Got a new video: " + p.name,
-                              "Which episode? Open it in the PBA app and press Record with Take One, then it files itself.")
+                              f"Which episode? Open it in {_STUDIO.approve_app} and press Record with Take One, then it files itself.")
                 state["told"].append(key)
             continue
         dest = ep / "Raw" / p.name

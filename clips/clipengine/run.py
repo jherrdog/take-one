@@ -29,6 +29,8 @@ import shutil
 import subprocess
 import sys
 import time
+
+from .brand import APPROVE_APP
 from pathlib import Path
 
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -266,10 +268,10 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
     r.save("ready", step=None, fixes_needed=len(bad), minutes=total)
     if bad:
         r.log(f"Ready, with {len(bad)} thing(s) to fix first (see Publish/APPROVE AND POST.md).")
-    r.log("✓ Ready to approve: open the PBA app > this episode > Approve & post. Nothing has been posted.")
+    r.log(f"✓ Ready to approve: open {APPROVE_APP} > this episode > Approve & post. Nothing has been posted.")
     if not already:
         notify("Ready to approve: " + root.name,
-               (f"{len(bad)} thing(s) to fix first. " if bad else "") + "Open the PBA app > Approve & post.")
+               (f"{len(bad)} thing(s) to fix first. " if bad else "") + f"Open {APPROVE_APP} > Approve & post.")
     return 0
 
 
