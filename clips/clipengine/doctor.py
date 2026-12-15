@@ -91,7 +91,7 @@ def checks(offline: bool = False) -> list[dict]:
     probe_dir = folder if folder.exists() else Path.home()
     free = shutil.disk_usage(probe_dir).free / 1e9
     add("disk", "Free space", free >= 60, f"{free:.0f} GB free at {probe_dir}",
-        "a one-hour 4K episode needs about 40-60 GB while it's being made", must=free >= 15)
+        "a one-hour 4K episode needs about 40-60 GB while it's being made", must=free < 15)
     add("disk", "Episodes folder", True, str(folder) + ("" if folder.exists() else " (made on first run)"), must=False)
 
     # posting
