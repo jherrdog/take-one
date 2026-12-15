@@ -18,7 +18,7 @@ R.notify = lambda t, x: pings.append(t)
 R.settled = lambda p, wait=0: True
 
 
-def fake_step(self, name, cmd):
+def fake_step(self, name, cmd, **kw):
     steps.append(name)
     out = {"transcript": self.clips / "transcript.json", "shorts": self.clips / "clips.json",
            "cold open": self.clips / "hook-cold-open.mp4", "full episode": self.clips / "episode.mp4",
