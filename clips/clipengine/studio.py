@@ -7,7 +7,7 @@ finds it in this order:
   1. the file named by $CLIPENGINE_STUDIO
   2. ~/Library/Application Support/Take One/studio.json   (a Mac with Take One)
   3. ~/.config/take-one-studio/studio.json                 (any computer)
-  4. clips/studio.json                                      (next to the engine, a studio's own copy)
+  4. studio.json at the top of the engine's folder, or clips/studio.json   (a studio's own copy)
   5. clips/studios/*/studio.json, if there is exactly one   (a studio folder shipped with the engine)
   6. clips/studios/example/studio.json                      (the neutral demo studio)
 
@@ -73,7 +73,7 @@ def candidates() -> list[Path]:
     home = Path.home()
     c += [home / "Library" / "Application Support" / "Take One" / "studio.json",
           home / ".config" / "take-one-studio" / "studio.json",
-          CLIPS / "studio.json"]
+          CLIPS.parent / "studio.json", CLIPS / "studio.json"]
     shipped = sorted(p for p in (CLIPS / "studios").glob("*/studio.json") if p.parent.name != "example")
     if len(shipped) == 1:
         c.append(shipped[0])
@@ -230,7 +230,38 @@ def load(path: str | Path | None = None) -> Studio:
 CURRENT = load()
 
 
+def preview(out: Path) -> list[Path]:
+    """Pictures to check a studio's look before the first episode: badge, cover, cold-open end card,
+    outro card, a thumbnail-style card. Uses the real renderers."""
+    import subprocess
+    import shutil as sh
+    out.mkdir(parents=True, exist_ok=True)
+    made = []
+    for src, name in ((CURRENT.badge_png(), "badge.png"), (CURRENT.cover_jpg(), "cover.jpg")):
+        sh.copy(src, out / name)
+        made.append(out / name)
+    from . import captions, episode
+    from .brand import FONTS_DIR, CREAM, ffmpeg_color
+    for name, ass in (("end-card.png", captions.title_card_ass(1920, 1080, 3.0)),
+                      ("outro-card.png", episode.card_ass("outro", "", 5.0)),
+                      ("title-card.png", episode.card_ass("title", ["How we built", "our first episode"], 5.0))):
+        a = out / (name + ".ass")
+        a.write_text(ass)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s=1920x1080:d=3",
+                        "-vf", f"ass={a}:fontsdir={FONTS_DIR}", "-ss", "2.5", "-frames:v", "1", str(out / name)], check=True)
+        a.unlink()
+        made.append(out / name)
+    return made
+
+
 def main() -> int:
+    if len(sys.argv) > 2 and sys.argv[1] == "--preview":
+        for p in preview(Path(sys.argv[2])):
+            print(p)
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "--folder":
+        print(CURRENT.show_folder)
+        return 0
     s = CURRENT
     print(f"studio file: {s.path or '(none: neutral defaults)'}")
     print(f"show: {s.show}   host: {s.host}   colors: {s.light} {s.dark} {s.accent}")
