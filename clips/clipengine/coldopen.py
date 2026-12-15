@@ -56,6 +56,7 @@ def _find_soundfont() -> str | None:
     import os
     cands = [os.environ.get("CLIPENGINE_SOUNDFONT") or "", "/usr/share/sounds/sf2/FluidR3_GM.sf2",
              str(Path.home() / "Library/Application Support/Take One/FluidR3_GM.sf2"),
+             str(Path.home() / ".config/take-one-studio/FluidR3_GM.sf2"),
              *sorted(glob.glob("/opt/homebrew/share/soundfonts/*.sf[23]")),
              *sorted(glob.glob("/usr/local/share/soundfonts/*.sf[23]"))]
     return next((c for c in cands if c and Path(c).exists()), None)
