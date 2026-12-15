@@ -4,9 +4,9 @@ Take One installs this as a login helper (install-watch.sh, a LaunchAgent). macO
 ~/Downloads, the top of ~/Movies or the show folder changes, and every 10 minutes anyway. Each time:
 
   1. A new phone video in ~/Downloads (AirDrop) or the top of ~/Movies (fresh, at least a minute long,
-     finished copying) is filed into the Raw folder of the episode Jeremy is working on: the one the
-     PBA app last sent to Take One ("Record with Take One"). With no such episode it is left where it is
-     and Jeremy gets one ping saying so.
+     finished copying) is filed into the Raw folder of the episode the host is working on: the one the
+     approval screen last sent to Take One ("Record with Take One"). With no such episode it is left where it is
+     and the host gets one ping saying so.
   2. Any episode with something new to do (a recording nobody has run yet, Claude's plans just arrived,
      a waiting step) gets `clipengine.run`, one episode at a time. That pings once when the transcript
      is ready for Claude and once when everything is ready to approve. Nothing is ever posted.
@@ -31,7 +31,7 @@ from .studio import CURRENT as _STUDIO
 SHOW = _STUDIO.show_folder
 SUPPORT = Path.home() / "Library" / "Application Support" / "Take One"
 STATE = SUPPORT / "watch-state.json"
-HANDOFF = SUPPORT / "episode.json"          # written by the PBA app's "Record with Take One"
+HANDOFF = SUPPORT / "episode.json"          # written by the approval screen's "Record with Take One"
 SKIP_DIRS = {"Recordings", "Brand", "Leftovers", "Leftovers - safe to delete"}
 
 
@@ -53,7 +53,7 @@ def save_state(s: dict) -> None:
 
 
 def current_episode() -> Path | None:
-    """The episode folder the PBA app last handed to Take One, if it is still there."""
+    """The episode folder the approval screen last handed to Take One, if it is still there."""
     for f in (HANDOFF, SUPPORT / "episode-current.json"):
         try:
             d = json.loads(f.read_text())

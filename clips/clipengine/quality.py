@@ -1,6 +1,6 @@
-"""The quality gate: every short is checked against Jeremy's bar before he ever sees it.
+"""The quality gate: every short is checked against the house bar before he ever sees it.
 
-Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
+the house bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
 (Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
 
   hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
@@ -10,13 +10,13 @@ Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of th
   captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
               never covers his face; the hook headline never covers his face
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
-  badge       the full PBA badge is in the top-right corner at the start, middle and end
+  badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
   length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
   ending      a held beat after his last word, ending on a finished sentence
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
-mistake Jeremy has called out so far. They can't feel whether a line is moving or funny; that part of the
+mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
 score is an estimate, calibrated on his own ratings (first trailer shorts: he gave 0.7; the remade
 phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywhere it is written.
 
@@ -137,7 +137,7 @@ def flashes(p: Path) -> tuple[int, float]:
 
 
 def badge_match(p: Path, dur: float) -> list[float]:
-    """How closely the top-right corner matches the PBA badge at the start, middle and end
+    """How closely the top-right corner matches the show badge at the start, middle and end
     (mean absolute difference on the badge's solid pixels, 0 = identical, ~>40 = not there)."""
     from PIL import Image
     from .brand import BADGE

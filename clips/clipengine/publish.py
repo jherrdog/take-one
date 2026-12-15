@@ -1,11 +1,11 @@
-"""Get a finished episode ready to post everywhere, and stop at Jeremy's approval.
+"""Get a finished episode ready to post everywhere, and stop at the host's approval.
 
     python -m clipengine.publish "<Episode folder>" [--plan publish-plan.json]
 
 <Episode folder> is the show folder for one episode (Raw/, Clips/, Episode/). This writes
 <Episode folder>/Publish/:
 
-    publish.json            everything the PBA app's Approve screen shows, and what gets posted
+    publish.json            everything the approval screen's Approve screen shows, and what gets posted
     APPROVE AND POST.md     the same, readable
     audio/<title>.mp3       the audio-only podcast master: -16 LUFS, -1 dBTP, 44.1 kHz, tags,
                             cover art and chapters (for podcast apps; Spotify for Creators sends
@@ -13,7 +13,7 @@
     approval.json           written by the Approve screen, never by this script
 
 Nothing here posts or uploads anything. Posting happens only after approval.json says so, one
-platform at a time, and only the items Jeremy approved.
+platform at a time, and only the items the host approved.
 
 publish-plan.json (written by Claude in a thread from the transcript; every key optional):
     {"title", "episode": 1, "season": 1, "description" (YouTube), "show_notes" (Spotify/podcast),

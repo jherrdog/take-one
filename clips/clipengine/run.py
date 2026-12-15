@@ -2,7 +2,7 @@
 
     python -m clipengine.run "<Episode folder>"          (Mac: make-everything.sh, bundled in Take One)
 
-<Episode folder> is the show folder (~/Movies/Pastor Who Builds Apps/<Episode>/ with Raw, Clips, Episode,
+<Episode folder> is the show folder (<studio show_folder>/<Episode>/ with Raw, Clips, Episode,
 Publish). Each step only runs when its inputs are newer than what it made last time, so running this
 again just picks up where it stopped:
 
@@ -12,11 +12,11 @@ again just picks up where it stopped:
   3. Claude's plans: Clips/moments.json (the shorts), Clips/coldopen.json, Clips/episode.json and
      Publish/publish-plan.json. Claude writes these from the transcript in the project (best), or the
      Claude API does the shorts if this Mac has a key. While any plan is missing this stops, says which
-     ones in "<Episode>/WAITING FOR CLAUDE.md", and pings Jeremy once; run it again when they are there.
+     ones in "<Episode>/WAITING FOR CLAUDE.md", and pings the host once; run it again when they are there.
   4. the shorts, 5. the cold open, 6. the full episode, 7. the publish kit (thumbnail included)
   8. one "Ready to approve" ping. Nothing is ever posted from here.
 
-Progress is in <Episode>/run-status.json (the PBA app can show it) and <Episode>/run.log.
+Progress is in <Episode>/run-status.json (the approval screen can show it) and <Episode>/run.log.
 Exit codes: 0 ready to approve, 3 waiting (for the video or for Claude's plans), 1 a step failed.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ def now() -> str:
 
 
 def notify(title: str, text: str) -> None:
-    """A Mac notification for Jeremy (his own Mac, nobody else). Quietly does nothing elsewhere."""
+    """A Mac notification for the host (his own Mac, nobody else). Quietly does nothing elsewhere."""
     if sys.platform != "darwin" or os.environ.get("CLIPENGINE_NO_NOTIFY"):
         return
     q = lambda s: s.replace("\\", "\\\\").replace('"', '\\"')

@@ -47,7 +47,7 @@ DEFAULTS: dict = {
     "badge_initials": None,            # letters for the drawn monogram (default: initials of show)
     "cover": None,                     # 1400-3000 px square podcast cover; None = drawn from the brand
     "show_folder": None,               # where episodes live (default: ~/Movies/<show>)
-    "approve_app": "the approval screen",   # what the host opens to approve (PBA: "the PBA app")
+    "approve_app": "the approval screen",   # what the host opens to approve (e.g. "the PBA app")
     "segments": {"pitch": None},       # optional recurring segment: {"url": "...", "rule": "..."}
     "launch": {"kicker": "NEW SHOW  ·  LAUNCHING SOON", "follow": None},
     "posting": {"service": "upload-post", "profile": None,

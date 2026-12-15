@@ -1,6 +1,6 @@
-"""Vertical shorts in the show's "human" style (Jeremy, 2026-12-10).
+"""Vertical shorts in the show's "human" style (the host, 2026-12-10).
 
-The rule: keep it Jeremy and the show's ethos (human, real; less preacher, more cool stuff),
+The rule: keep it the host and the show's ethos (human, real; less preacher, more cool stuff),
 at the standard of the best short-form creators for this kind of show. What that means here,
 learned from tonight's research and his notes on the first trailer test ("too many close-ups
 and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
@@ -12,13 +12,13 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
   * Captions are calm: short phrases (2-4 words), clean sans, cream with a soft shadow,
     one key word in brand orange, a quick fade. No bounce, no per-word flashing.
   * No title card on top of his face: the first spoken line is the hook.
-  * The full PBA badge sits steady in the top-right corner from the first frame (inside the
+  * The full show badge sits steady in the top-right corner from the first frame (inside the
     apps' safe area, below their top icons).
   * Sound: phone-mic cleanup (rumble, hiss, harsh "s"), gentle compression, -14 LUFS.
   * A light, natural grade: a little contrast and warmth, nothing stylised.
 
 Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
-creators to Jeremy: Wes Huff, Riley Brown, Jefferson Fisher):
+creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
   * The hook headline stays until his first sentence lands (2.4-4 s), two balanced lines when long.
   * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.

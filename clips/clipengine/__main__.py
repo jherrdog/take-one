@@ -134,7 +134,7 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
 def start_after_clap(transcript: dict, tjson: Path, main_path: Path, two_cams: bool, work: Path, log=print) -> dict:
     """Leave the clap (and any "are we rolling?" before it) out of the clips.
 
-    Jeremy claps on camera to start every episode take. When he's filming for an episode (the filming
+    the host claps on camera to start every episode take. When he's filming for an episode (the filming
     viewer's cue log is there) or with two cameras, find the clap and drop the words before it from the
     transcript, so no clip or hook starts with a clap. Saved back, so moments.json ids stay in step.
     """

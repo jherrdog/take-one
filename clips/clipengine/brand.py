@@ -27,7 +27,7 @@ YOUTUBE = STUDIO.youtube
 HANDLE = STUDIO.handle
 APPROVE_APP = STUDIO.approve_app
 
-# optional recurring segment (PBA: "Pitch an App", every pitch 3 sentences or less). Empty = off.
+# optional recurring segment (e.g. "Pitch an App": url + rule). Empty = off.
 PITCH_URL = STUDIO.pitch_url
 PITCH_RULE = STUDIO.pitch_rule
 

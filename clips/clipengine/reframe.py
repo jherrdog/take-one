@@ -25,7 +25,7 @@ _YUNET = {}
 
 
 def _yunet(w: int, h: int):
-    """OpenCV's small neural face detector. Haar missed Jeremy's face under a cap in 90% of
+    """OpenCV's small neural face detector. Haar missed the host's face under a cap in 90% of
     frames (2026-12-10 test); YuNet found it in all of them. None if unavailable."""
     import cv2
     if not YUNET.exists() or not hasattr(cv2, "FaceDetectorYN"):

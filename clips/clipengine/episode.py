@@ -294,7 +294,7 @@ Style: Url,{BODY_FONT},40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
-    # corner bug: the PBA badge is overlaid in the render (brand.badge_overlay), not drawn here
+    # corner bug: the show badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
@@ -564,7 +564,7 @@ def main(argv=None) -> int:
     ap.add_argument("--screen", action="append", default=[],
                     help="screen recording, Take One take folder or folder of them to cut to (default: the "
                          "episode's Screen folder, or episode.json's screen.sources)")
-    ap.add_argument("--cues", help="cue-markers.json from the PBA app's filming viewer (default: found next to the "
+    ap.add_argument("--cues", help="cue-markers.json from the approval screen's filming viewer (default: found next to the "
                     "video or in the episode's Raw folder; used for chapters when episode.json has none)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
     ap.add_argument("--journey", help="the episode's journey pack (journey.json); default: episode.json's "
@@ -838,7 +838,7 @@ def main(argv=None) -> int:
 
 
 def deliver(clips: Path, title: str) -> Path | None:
-    """Put the finished episode where Jeremy looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
+    """Put the finished episode where the host looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
     root = next((d for d in [clips, *clips.resolve().parents][:4] if (d / "Raw").is_dir()), None)
     if root is None:
         return None

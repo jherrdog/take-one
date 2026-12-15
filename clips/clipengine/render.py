@@ -143,7 +143,7 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
     clip["drop_sentences"] leaves out false starts. clip["launch"] adds the show-launch end tag."""
     style = clip.get("style") or "human"
     if style == "human":
-        # the house style (Jeremy, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
+        # the house style (the host, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
         # second phone it changes angle on a new thought (camera B file time = main time + angle2_offset).
         # Every short then goes through the quality gate (clipengine.quality): checked against his bar,
         # fixed and re-rendered when it can be, held back when it can't. "quality": false skips it.
@@ -219,7 +219,7 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
 
     title = clip.get("title") or ""
     ass = cdir / "captions.ass"
-    # brand bug = the PBA badge, overlaid below once the title card is gone
+    # brand bug = the show badge, overlaid below once the title card is gone
     ass.write_text(captions.build_ass(cw, 0.0, length, title, show_brand=False,
                                       pitch_reminder=clip.get("pitch_reminder"), launch=bool(clip.get("launch"))))
     badge_from = min(3.6, length) if title else 0.0

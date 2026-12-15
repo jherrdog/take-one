@@ -1,6 +1,6 @@
-"""Cue markers from the PBA app's filming viewer.
+"""Cue markers from the approval screen's filming viewer.
 
-While Jeremy films, the viewer logs every beat he moves to, plus G (good bit) and X (cut this),
+While the host films, the viewer logs every beat he moves to, plus G (good bit) and X (cut this),
 as seconds after the clap. It saves them to <Episode>/Raw/cue-markers.json on the Mac:
 
     {"episode": "ep1", "title": "...", "takes": [

@@ -1,5 +1,5 @@
 """The episode thumbnail, made by itself: his best face frame on the right, big Anton words on
-cream on the left, the PBA badge and show name underneath. 1280x720 PNG.
+cream on the left, the show badge and show name underneath. 1280x720 PNG.
 
     python -m clipengine.thumbnail <camera video> --clips <Clips folder> [--words "One week." "Everything changed."]
                                     [--out <Episode>/Episode/thumbnail.png] [--at 163.2]

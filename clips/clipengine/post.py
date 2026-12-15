@@ -1,16 +1,16 @@
-"""Post what Jeremy approved, and nothing else, through Upload-Post (upload-post.com).
+"""Post what the host approved, and nothing else, through Upload-Post (upload-post.com).
 
     python -m clipengine.post "<Episode folder>" [--rehearsal] [--dry-run] [--only youtube,clip2.tiktok]
 
-Reads <Episode>/Publish/approval.json (written by the PBA app's Approve & post screen). Each approved
+Reads <Episode>/Publish/approval.json (written by the approval screen's Approve & post screen). Each approved
 item that isn't already in approval.json "posted" goes out once; the result (link or error) is
 written back to "posted", so running it again never posts twice.
 
-Run it only after Jeremy says "post it". --rehearsal posts only the YouTube episode, as Private.
+Run it only after the host says "post it". --rehearsal posts only the YouTube episode, as Private.
 
 The API key is read from $UPLOAD_POST_API_KEY or ~/Library/Application Support/Take One/upload-post.key
-(one line); the Upload-Post profile name from $UPLOAD_POST_USER or upload-post.user next to it
-(default "pastorbuildsapps"). Spotify has no upload API: its item is left for the one manual drag.
+or ~/.config/take-one-studio/upload-post.key (one line); the Upload-Post profile name from $UPLOAD_POST_USER or upload-post.user next to it
+(default: posting.profile in studio.json). Spotify has no upload API: its item is left for the one manual drag.
 """
 from __future__ import annotations
 
@@ -31,7 +31,9 @@ def _secret(env: str, name: str, default: str | None = None) -> str | None:
     if v:
         return v.strip()
     # also where TextEdit tends to save it: one folder up, with .txt added
-    for f in (SUPPORT / name, SUPPORT / (name + ".txt"), SUPPORT.parent / name, SUPPORT.parent / (name + ".txt")):
+    cfg = Path.home() / ".config" / "take-one-studio"
+    for f in (SUPPORT / name, SUPPORT / (name + ".txt"), SUPPORT.parent / name, SUPPORT.parent / (name + ".txt"),
+              cfg / name, cfg / (name + ".txt")):
         if f.exists() and f.read_text().strip():
             return f.read_text().strip()
     return default
