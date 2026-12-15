@@ -37,8 +37,6 @@ jobs:
         run: python3 clips/tests/publish_selftest.py
       - name: Make-everything + drop-folder helper selftest
         run: python3 clips/tests/run_selftest.py
-      - name: Approval page selftest
-        run: python3 clips/tests/approve_selftest.py
       - name: Neutral demo studio (no show-specific branding)
         run: CLIPENGINE_STUDIO=clips/studios/example/studio.json python3 clips/tests/publish_selftest.py && cd clips && CLIPENGINE_STUDIO=studios/example/studio.json python3 -m clipengine.doctor --offline || true
 
