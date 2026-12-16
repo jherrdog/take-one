@@ -306,6 +306,15 @@ def main(argv=None) -> int:
               "timeline": fx_path.name,
               "minutes": round((time.time() - t_start) / 60, 1)}
     (out / "clips.json").write_text(json.dumps(report, indent=2))
+    if not only:     # a short renamed or dropped in the plan: move its old files aside, never delete
+        keep = {c.get("file") for c in done} | {c.get("thumbnail") for c in done}
+        stale = [p for p in out.glob("clip-[0-9][0-9]-*") if p.suffix in (".mp4", ".jpg") and p.name not in keep]
+        if stale:
+            dest = out.parent / "Leftovers" / f"old-shorts-{dt.datetime.now():%Y-%m-%d-%H%M}"
+            dest.mkdir(parents=True, exist_ok=True)
+            for p in stale:
+                p.rename(dest / p.name)
+            log(f"  moved {len(stale)} old short file(s) to {dest.relative_to(out.parent)}")
     write_post_sheet(out / "POST THESE.md", report)
     if any(c.get("quality") for c in done + held):
         from .quality import write_readme
