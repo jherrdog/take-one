@@ -286,6 +286,19 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
+CAP_MAX_PX = 880       # widest one-line caption page (frame 1080, the gate allows 960 with padding)
+
+
+def _cap_px(text: str) -> float:
+    """Width of a caption line in pixels as libass draws it (the quality gate's own measure)."""
+    try:
+        from .quality import _styles, _text_width
+        font, size, sp, pad, _ = _styles()["Cap"]
+        return float(_text_width(text, font, size, sp) + 2 * pad)
+    except Exception:
+        return len(text) * 40.0
+
+
 def _balance(ws: list[str]) -> int:
     """Where to break a page into two lines of about the same width."""
     return min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))) if len(ws) > 1 else 1
@@ -355,6 +368,8 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
             return False                     # never run two sentences into one page
         if len(both) <= max_words + 2 and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2:
             return True
+        if len(both) <= max_words + 3 and _cap_px(" ".join(x["w"] for x in both)) <= CAP_MAX_PX:
+            return True                      # still one line: measured, it fits the frame
         if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
             return False
         k = _balance([x["w"] for x in both])
@@ -448,7 +463,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
-        if len(" ".join(w["w"] for w in page)) > max_chars + 2 and len(page) > 1:
+        if len(page) > 1 and len(" ".join(w["w"] for w in page)) > max_chars + 2 \
+                and _cap_px(" ".join(w["w"] for w in page)) > CAP_MAX_PX:
             k = _balance([w["w"] for w in page])
             txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
