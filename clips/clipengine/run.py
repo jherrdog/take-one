@@ -34,6 +34,7 @@ from .brand import APPROVE_APP
 from pathlib import Path
 
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
+AUDIO_EXT = {".wav", ".m4a", ".mp3", ".aif", ".aiff", ".flac", ".caf"}
 PLANS = {"moments": ("Clips", "moments.json", "the shorts (which moments, words on screen)"),
          "coldopen": ("Clips", "coldopen.json", "the cold open (which bites)"),
          "episode": ("Clips", "episode.json", "the full episode (title, cuts, chapters)"),
@@ -147,6 +148,11 @@ def find_recording(root: Path, log=print, look_elsewhere: bool = True) -> Path |
     if takes:
         return takes[-1]                      # the clip engine finds the phone videos for a take
     vids = [p for p in _videos(raw) if _duration(p) >= 20]
+    auds = [p for p in raw.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXT and not p.name.startswith(".")]
+    if len(vids) > 1 or (vids and len(auds) == 1):
+        # a studio shoot: two cameras and/or a separate mic recording. Hand over the whole folder:
+        # the engine picks camera A (the biggest file, or one named main/cam1), B, and the mic
+        return raw
     if vids:
         return max(vids, key=lambda p: p.stat().st_size)
     if look_elsewhere:
@@ -198,7 +204,11 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
     r.log(f"  recording: {rec.name}")
     py = [python, "-m"]
     tjson = r.clips / "transcript.json"
-    rec_marker = rec / "take.json" if rec.is_dir() else rec
+    if rec.is_dir() and not (rec / "take.json").exists():     # a Raw folder of cameras + mic
+        media = [p for p in rec.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT | AUDIO_EXT]
+        rec_marker = max(media, key=lambda p: p.stat().st_mtime) if media else rec
+    else:
+        rec_marker = rec / "take.json" if rec.is_dir() else rec
 
     # 2. transcript
     if stale(tjson, rec_marker):

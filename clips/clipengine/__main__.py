@@ -10,6 +10,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -117,14 +118,18 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
                           key=lambda p: p.stat().st_size, reverse=True)
             if not vids:
                 raise SystemExit(f"No videos found in {src}")
-            named = [p for p in vids if any(k in p.stem.lower() for k in ("main", "front", "cam1", "camera1", "a-cam", "acam"))]
+            def tag(p):   # "CamA.mov", "camera a.mp4", "A-cam", "cam1": letters and digits only
+                return re.sub(r"[^a-z0-9]", "", p.stem.lower())
+            named = [p for p in vids if any(k in p.stem.lower() for k in ("main", "front", "cam1", "camera1", "a-cam", "acam"))
+                     or any(k in tag(p) for k in ("cama", "cameraa", "acam"))]
             main = named[0] if named else vids[0]
             extra = [p for p in vids if p != main]
             if audio is None:
                 auds = [p for p in src.iterdir() if p.suffix.lower() in AUDIO_EXT]
                 audio = auds[0] if len(auds) == 1 else None
         if angle2 is None and extra:
-            side = [p for p in extra if any(k in p.stem.lower() for k in ("side", "angle", "cam2", "camera2", "b-cam", "bcam", "wide"))]
+            side = [p for p in extra if any(k in p.stem.lower() for k in ("side", "angle", "cam2", "camera2", "b-cam", "bcam", "wide"))
+                    or any(k in re.sub(r"[^a-z0-9]", "", p.stem.lower()) for k in ("camb", "camerab", "bcam"))]
             angle2 = (side or extra)[0]
     else:
         main = src
@@ -195,6 +200,10 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
 
     log(f"Episode: {title}")
+    from .media import sdr_copy
+    main_path = sdr_copy(main_path, work, log)          # HDR camera files: a tone-mapped copy to edit
+    if angle2_path:
+        angle2_path = sdr_copy(angle2_path, work, log)
     main_v = probe(main_path)
     log(f"  main camera: {main_path.name} ({main_v.width}x{main_v.height}, {main_v.fps:.2f} fps, {fmt_tc(main_v.duration)})")
     audio_src = audio_path or main_path

@@ -146,6 +146,10 @@ def shots_for(segs: list[tuple[float, float]], emph: list[tuple[float, float]]) 
 def _face_stats(samples, lo: float, hi: float):
     pts = [d for t, d in samples if lo - 0.3 <= t <= hi + 0.3 and d]
     allp = [d for _, d in samples if d]
+    if pts and len(pts[0]) > 3:        # several people: frame whoever talks most in this shot
+        pid = max({d[3] for d in pts}, key=lambda q: sum(1 for d in pts if d[3] == q))
+        pts = [d for d in pts if d[3] == pid]
+        allp = [d for d in allp if d[3] == pid]
     if len(allp) >= 5:
         mx = float(np.median([d[0] for d in allp]))
         pts = [d for d in pts if abs(d[0] - mx) < 0.15] or pts
@@ -156,12 +160,50 @@ def _face_stats(samples, lo: float, hi: float):
     return tuple(float(np.median([d[i] for d in pts])) for i in range(3))
 
 
-def _cached_track(path: Path, lo: float, hi: float, cdir: Path):
+def split_at_speakers(shots: list[dict], samples, min_len: float = 1.0) -> list[dict]:
+    """Cut a shot where the talker changes, so each piece frames the person speaking."""
+    changes, last = [], None
+    for t, d in samples:
+        if d and len(d) > 3:
+            if last is not None and d[3] != last:
+                changes.append(t)
+            last = d[3]
+    out = []
+    for sh in shots:
+        cuts = [c for c in changes if sh["s"] + min_len <= c <= sh["e"] - min_len]
+        a = sh["s"]
+        for c in cuts + [sh["e"]]:
+            if c - a >= 0.3:
+                out.append({**sh, "s": a, "e": c})
+                a = c
+        if a < sh["e"] and out and out[-1]["e"] < sh["e"]:
+            out[-1]["e"] = sh["e"]
+    return out or shots
+
+
+def _several_people(path: Path, lo: float, hi: float) -> bool:
+    """A quick look (6 frames): are two or more people in this camera's shot?"""
+    from .media import gray_frames
+    from .reframe import all_faces
+    n = []
+    for _, g in gray_frames(path, lo, max(0.5, hi - lo), 6 / max(0.5, hi - lo), width=640):
+        n.append(len(all_faces(g)))
+    return bool(n) and float(np.median(n)) >= 2
+
+
+def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
     key = cdir.parent / "faces" / f"{path.name}-{lo:.2f}-{hi:.2f}.json"
     if key.exists():
         return [(t, tuple(d) if d else None) for t, d in json.loads(key.read_text())]
-    tr = track(path, lo, hi)
+    tr = None
+    if _several_people(path, lo, hi):
+        from .reframe import speaker_samples, track_people
+        tp = track_people(path, lo, hi)
+        if tp["people"]:
+            tr = speaker_samples(tp, words)
+    if tr is None:
+        tr = track(path, lo, hi)
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text(json.dumps([(t, list(d) if d else None) for t, d in tr]))
     return tr
@@ -734,7 +776,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 continue
             lo = max(off, min(a for a, _ in mine) - 0.5)
             hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
-            tr = _cached_track(v.path, lo - off, hi - off, cdir)
+            tr = _cached_track(v.path, lo - off, hi - off, cdir,
+                               [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if lo <= w["s"] <= hi])
             smp += [(t + off, d) for t, d in tr]
             fnd += sum(1 for _, d in tr if d)
         smp.sort(key=lambda x: x[0])
@@ -746,6 +789,11 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         log(f"    camera {'AB'[k]}: face found in {fnd}/{len(smp)} sampled frames")
         cam_samples.append(smp)
         cam_cx.append(_face_stats(smp, start, end)[0])
+    people_mode = any(d and len(d) > 3 for _, d in cam_samples[0])
+    if people_mode:
+        shots = split_at_speakers(shots, cam_samples[0])
+        angles = choose_angles(shots, two_cam)
+        log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
 
     parts, remap, pos = [], [], 0.0
     for i, sh in enumerate(shots):

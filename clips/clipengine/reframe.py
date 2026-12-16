@@ -83,6 +83,119 @@ def detect(gray: np.ndarray, prev_x: float | None) -> tuple[float, float, float]
     return (x + fw / 2) / w, (y + fh / 2) / h, fh / h
 
 
+def all_faces(gray: np.ndarray) -> list[tuple]:
+    """Every face YuNet finds: (cx, cy, h, x0, y0, w, mouth corner R x,y, mouth corner L x,y) in frame
+    fractions/pixels. Empty if YuNet isn't available."""
+    import cv2
+    h0, w0 = gray.shape
+    yn = _yunet(w0, h0)
+    if yn is None:
+        return []
+    _, found = yn.detect(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR))
+    out = []
+    for f in (found if found is not None else []):
+        x, y, fw, fh = f[:4]
+        out.append(((x + fw / 2) / w0, (y + fh / 2) / h0, fh / h0, x, y, fw, f[10], f[11], f[12], f[13]))
+    return out
+
+
+def _mouth(gray: np.ndarray, f: tuple) -> np.ndarray | None:
+    """The mouth region, normalised to 32x16, for frame-to-frame motion."""
+    import cv2
+    _, _, _, x, y, fw, rx, ry, lx, ly = f
+    cx, cy = (rx + lx) / 2, (ry + ly) / 2
+    half_w, half_h = max(6, abs(lx - rx) * 0.8), max(4, fw * 0.18)
+    a, b = int(max(0, cy - half_h)), int(min(gray.shape[0], cy + half_h))
+    c, d = int(max(0, cx - half_w)), int(min(gray.shape[1], cx + half_w))
+    if b - a < 4 or d - c < 6:
+        return None
+    return cv2.resize(gray[a:b, c:d], (32, 16)).astype(np.float32)
+
+
+def track_people(video: Path, start: float, end: float, fps: float = 8.0, frames=None) -> dict:
+    """Who's in the shot and who's talking. People sitting at a table stay roughly in place, so faces
+    are grouped by their position across the frame. Talking = the mouth region changing from frame to
+    frame (lips, jaw), measured per person and smoothed over about half a second.
+
+    Returns {"people": [cx of each person, left to right], "samples": [(t, [(person, cx, cy, h, motion), ...]), ...]}."""
+    raw = []
+    for t, g in (frames if frames is not None else gray_frames(video, start, end - start, fps, width=640)):
+        raw.append((t, g, all_faces(g)))
+    counts = [len(fs) for _, _, fs in raw]
+    if not raw or not counts or np.median(counts) < 2:
+        return {"people": [], "samples": []}
+    # positions of every face, clustered into people (1-D on cx; people are well apart at a table)
+    xs = sorted(f[0] for _, _, fs in raw for f in fs)
+    people, group = [], [xs[0]]
+    for x in xs[1:]:
+        if x - group[-1] > 0.08:
+            people.append(group)
+            group = []
+        group.append(x)
+    people.append(group)
+    people = [float(np.median(g)) for g in people if len(g) >= 0.2 * len(raw)]
+    if len(people) < 2:
+        return {"people": [], "samples": []}
+    prev_mouth: dict[int, np.ndarray] = {}
+    samples = []
+    for t, g, fs in raw:
+        row = []
+        for f in fs:
+            pid = int(np.argmin([abs(f[0] - p) for p in people]))
+            if abs(f[0] - people[pid]) > 0.12:
+                continue
+            m = _mouth(g, f)
+            motion = 0.0
+            if m is not None and pid in prev_mouth:
+                motion = float(np.mean(np.abs(m - prev_mouth[pid])) / (np.std(m) + 8.0))
+            if m is not None:
+                prev_mouth[pid] = m
+            row.append((pid, float(f[0]), float(f[1]), float(f[2]), motion))
+        samples.append((t, row))
+    return {"people": people, "samples": samples}
+
+
+def speaker_samples(tp: dict, words: list[dict] | None = None, hold: float = 1.2) -> list[tuple[float, tuple | None]]:
+    """track()-style samples that follow whoever is talking: (t, (cx, cy, h, person)).
+    A switch needs the other person to be clearly more active for `hold` seconds (no ping-pong);
+    while nobody talks (no words), the frame stays on the last speaker."""
+    smp = tp["samples"]
+    n = len(tp["people"])
+    if not smp:
+        return []
+    ts = np.array([t for t, _ in smp])
+    act = np.zeros((len(smp), n))
+    for i, (_, row) in enumerate(smp):
+        for pid, *_rest, mo in row:
+            act[i, pid] = max(act[i, pid], mo)
+    k = max(1, int(round(0.6 / max(1e-3, np.median(np.diff(ts)) if len(ts) > 1 else 0.125))))
+    ker = np.ones(k) / k
+    sm = np.stack([np.convolve(act[:, j], ker, mode="same") for j in range(n)], axis=1)
+    talking = np.ones(len(smp), bool)
+    if words:
+        talking = np.array([any(w["s"] - 0.2 <= t <= w["e"] + 0.2 for w in words) for t in ts])
+    cur, since, out = int(np.argmax(sm[0])), None, []
+    for i, (t, row) in enumerate(smp):
+        best = int(np.argmax(sm[i]))
+        if talking[i] and best != cur and sm[i, best] > 1.3 * sm[i, cur] + 0.01:
+            since = t if since is None else since
+            if t - since >= hold * 0.5:
+                cur = best
+                # the switch really happened when the new talker started: re-point those samples too
+                for j in range(len(out) - 1, -1, -1):
+                    if out[j][0] < since - 0.15:
+                        break
+                    f = next(((cx, cy, h, pid) for pid, cx, cy, h, _ in smp[j][1] if pid == cur), None)
+                    if f:
+                        out[j] = (out[j][0], f)
+                since = None
+        else:
+            since = None
+        face = next(((cx, cy, h, pid) for pid, cx, cy, h, _ in row if pid == cur), None)
+        out.append((float(t), face))
+    return out
+
+
 def track(video: Path, start: float, end: float, fps: float = 4.0) -> list[tuple[float, tuple | None]]:
     out, prev = [], None
     for t, g in gray_frames(video, start, end - start, fps, width=640):
