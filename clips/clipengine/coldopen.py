@@ -67,6 +67,25 @@ SOUNDFONT = _find_soundfont() or "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 # ---------- picking the exact words ----------
 
+LEAD_WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", "anyway", "alright"}
+
+
+def _trim_lead(ws: list[dict]) -> list[dict]:
+    """A cold open line starts on its first real word: no "And", "So", "Like," and no false start
+    ("I, someone just paid me": a lone word cut off by a comma and a pause). Never trims a line away."""
+    i = 0
+    while i < len(ws) - 2:
+        w, nxt = ws[i], ws[i + 1]
+        bare = re.sub(r"[^a-z']", "", w["w"].lower())
+        false_start = (w["w"].endswith((",", "-", "—")) and len(bare) <= 4
+                       and (nxt["s"] - w["e"] > 0.35 or w["e"] - w["s"] < 0.05))
+        if bare in LEAD_WARMUP or false_start:
+            i += 1
+            continue
+        break
+    return ws[i:]
+
+
 def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
     words, by_id = tr["words"], {s["id"]: s for s in tr["sentences"]}
     out = []
@@ -80,6 +99,8 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
                 if got == target:
                     ws = ws[i:]
                     break
+        else:
+            ws = _trim_lead(ws)
         if b.get("to"):
             target = [re.sub(r"[^a-z']", "", x) for x in b["to"].lower().split()]
             for i in range(len(ws) - len(target), -1, -1):

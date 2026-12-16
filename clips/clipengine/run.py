@@ -228,6 +228,14 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
     # 4. shorts
     clips_json = r.clips / "clips.json"
     if stale(clips_json, moments, tjson):
+        if claude_moments(moments):
+            try:                                  # the plan check: seconds now instead of a weak short later
+                from .plancheck import check_episode
+                code, text = check_episode(root)
+                for ln in text.splitlines():
+                    r.log("  " + ln if ln else "")
+            except Exception as e:                # never stops a run
+                r.log(f"  (plan check skipped: {e})")
         cmd = py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model, "--no-hook"]
         if claude_moments(moments):
             cmd += ["--moments", str(moments)]

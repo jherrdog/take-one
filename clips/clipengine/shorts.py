@@ -50,6 +50,7 @@ MAX_GAP = 0.42          # pauses longer than this are cut
 LEAD, TAIL = 0.07, 0.16  # kept around words at a cut
 SENTENCE_TAIL = 0.34    # kept after a finished sentence (a breath after a strong line)
 MIN_PIECE = 0.35
+MIN_PAGE = 0.5         # a caption page stays at least this long (else it's joined to a neighbour)
 
 # framing (zoom 1.0 = the full height of a 16:9 source)
 BASE_ZOOM = 1.0
@@ -101,6 +102,11 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
+        # never open on the tail of a word that was left out (a trimmed "But" would still be heard
+        # and captioned): start no earlier than the end of the word before
+        before = [w["e"] for w in words if w["s"] < r[0]["s"] and w["e"] <= r[0]["s"] + 0.01]
+        if before:
+            s0 = max(s0, min(max(before), r[0]["s"]))
         e0 = min(r[-1]["e"] + tail, nxt)
         if not end_hold:
             e0 = min(e0, max(end, r[-1]["e"] + 0.03))   # never past the piece: what follows may be cut on purpose
@@ -280,7 +286,13 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0) -> list[list[dict]]:
+def _balance(ws: list[str]) -> int:
+    """Where to break a page into two lines of about the same width."""
+    return min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))) if len(ws) > 1 else 1
+
+
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0,
+            two_lines_from: float = 0.0) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -328,16 +340,44 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 merged[-1] = both
                 continue
         merged.append(p)
-    if min_page:
-        # the quality gate's fix for pages that flash by when he talks fast: join a too-quick page to the next
-        steady = []
-        for p in merged:
-            if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
-                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 2:
-                steady[-1] = steady[-1] + p
+    # a page on screen for under min_page (fast talk, tight jump cuts) can't be read: join it to the
+    # next page, or the one before, when the result still fits on one line
+    min_page = max(min_page, MIN_PAGE)
+
+    def shown(i, pages):
+        end = pages[i + 1][0]["s"] if i + 1 < len(pages) else pages[i][-1]["e"] + 0.45
+        return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
+
+    def joinable(p, q):
+        # one line when it fits; else two balanced lines (only for pages too quick to read alone)
+        both = p + q
+        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
+            return False                     # never run two sentences into one page
+        if len(both) <= max_words + 2 and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2:
+            return True
+        if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
+            return False
+        k = _balance([x["w"] for x in both])
+        return len(both) <= 2 * max_words and max(len(" ".join(x["w"] for x in both[:k])),
+                                                  len(" ".join(x["w"] for x in both[k:]))) <= max_chars + 2
+
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(merged)):
+            n = len(merged[i])
+            d = shown(i, merged)
+            if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
+                continue
+            if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
+                    and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
+                merged[i:i + 2] = [merged[i] + merged[i + 1]]
+            elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
+                merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
             else:
-                steady.append(p)
-        merged = steady
+                continue
+            changed = True
+            break
     return merged
 
 
@@ -391,7 +431,9 @@ Style: TagName,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [head]
-    pg = phrases(words, max_chars=max_chars, min_page=min_page)
+    first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
+    hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
+    pg = phrases(words, max_chars=max_chars, min_page=min_page, two_lines_from=hook_end + 0.1 if hook else 0.0)
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
@@ -406,13 +448,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
+        if len(" ".join(w["w"] for w in page)) > max_chars + 2 and len(page) > 1:
+            k = _balance([w["w"] for w in page])
+            txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
         lines.append(f"Dialogue: 0,{_ts(s if s > 0.1 else 0)},{_ts(e)},Cap,,0,0,0,,{{\\pos({W // 2},{CAP_Y}){fade}}}" + " ".join(txt))
     if hook:
         # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here).
         # It stays until his first sentence lands (2.4-4 s), so a muted viewer can read it twice.
-        first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
-        hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
         hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
                      f"{{\\an5\\pos({W // 2},{hook_y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
