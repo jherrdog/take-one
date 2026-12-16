@@ -89,6 +89,23 @@ def find() -> Path | None:
     return None
 
 
+DRAWING_VERSION = 2   # bump when the drawn badge/cover/fonts change, so cached pictures are redrawn
+
+_PLAIN = {"regular", "book", "normal", "roman", "medium"}
+
+
+def _face_name(file: Path, family: str) -> str:
+    """The name libass should ask for: the family, or "Family Style" for a bold/black/etc. face."""
+    try:
+        from PIL import ImageFont
+        fam, style = ImageFont.truetype(str(file), 20).getname()
+    except Exception:
+        return family
+    if not style or style.lower() in _PLAIN or fam.lower() != family.lower():
+        return family
+    return f"{fam} {style}"
+
+
 class Studio:
     def __init__(self, data: dict, path: Path | None):
         self.path = path
@@ -117,6 +134,10 @@ class Studio:
         self.display_font, self.body_font = f["display"], f["body"]
         self.display_file = self._font(f["display_file"])
         self.body_file = self._font(f["body_file"])
+        # libass picks a face by name. A studio that hands us "Carlito-Bold.ttf" with family "Carlito"
+        # would get the system's regular Carlito instead: name the exact face when it isn't the plain one.
+        self.display_font = _face_name(self.display_file, self.display_font)
+        self.body_font = _face_name(self.body_file, self.body_font)
         self.badge_initials = d["badge_initials"] or "".join(w[0] for w in self.show.split()[:3]).upper()
         self.badge = self._path(d["badge"]) if d["badge"] else None
         self.cover = self._path(d["cover"]) if d["cover"] else None
@@ -170,7 +191,7 @@ class Studio:
 
     def _key(self) -> str:
         import hashlib
-        return hashlib.sha1(json.dumps([self.badge_initials, self.light, self.dark, self.accent,
+        return hashlib.sha1(json.dumps([DRAWING_VERSION, self.title_lines, str(self.body_file), self.badge_initials, self.light, self.dark, self.accent,
                                         str(self.display_file), self.show_caps, self.tagline]).encode()).hexdigest()[:10]
 
     def badge_png(self) -> Path:
@@ -217,9 +238,14 @@ class Studio:
                 d.text((S / 2, y + i * size * 1.05), line, font=font, anchor="mt",
                        fill=self.accent if i == len(lines) - 1 else self.dark)
             if self.tagline:
-                tf = ImageFont.truetype(str(self.body_file), 54)
+                tag = self.tagline.upper()
+                ts = 54
+                tf = ImageFont.truetype(str(self.body_file), ts)
+                while tf.getlength(tag) > S * 0.9 and ts > 24:      # long taglines shrink to fit
+                    ts -= 2
+                    tf = ImageFont.truetype(str(self.body_file), ts)
                 d.rectangle((0, S - 190, S, S - 80), fill=self.dark)
-                d.text((S / 2, S - 135), self.tagline.upper(), font=tf, fill=self.light, anchor="mm")
+                d.text((S / 2, S - 135), tag, font=tf, fill=self.light, anchor="mm")
             b = Image.open(self.badge_png()).convert("RGBA").resize((170, 170))
             im.paste(b, (S - 210, 40), b)
             im.save(out, quality=92)

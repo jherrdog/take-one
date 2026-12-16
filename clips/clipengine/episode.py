@@ -795,9 +795,10 @@ def main(argv=None) -> int:
     mix = work / "episode_audio.wav"
     write_wav(mix, audio_all.reshape(-1), channels=2)
     run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-         # a peak limiter at -1.5 dB so the AAC file stays under -1 dBTP (YouTube/Spotify spec; the
-         # practice episode measured -0.3 dBTP without it)
-         "-af", "alimiter=limit=0.84:attack=2:release=50:level=false",
+         # a true-peak limiter so the AAC file stays under -1 dBTP (YouTube/Spotify spec). It works at
+         # 4x the sample rate so it also catches the peaks between samples: the plain 48 kHz limiter
+         # still let a 2026-12-16 test episode reach -0.5 dBTP after AAC encoding; this measured -1.8.
+         "-af", "aresample=192000,alimiter=limit=0.79:attack=1:release=50:level=false,aresample=48000",
          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
          str(episode)])
 

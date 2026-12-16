@@ -1,5 +1,5 @@
 {
-  "_about": "The demo studio. Copy this file to clips/studio.json (or run: python -m clipengine.setup) and make it yours.",
+  "_about": "The demo studio. Copy this file to clips/studio.json (./setup.sh does this), then make it yours: in Claude Code, run /studio-setup.",
   "show": "Open Mic Lab",
   "tagline": "Real talk from the studio",
   "host": "Alex Rivera",
