@@ -789,6 +789,18 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         log(f"    camera {'AB'[k]}: face found in {fnd}/{len(smp)} sampled frames")
         cam_samples.append(smp)
         cam_cx.append(_face_stats(smp, start, end)[0])
+    if two_cam and len(cam_samples) > 1:
+        # camera B is only worth cutting to if it frames him like A does: a B shot that's much tighter
+        # reads as the odd close-up the quality gate holds back, and a crown near the top gets cut off
+        bh = [d[2] for _, d in cam_samples[1] if d]
+        by = [d[1] - d[2] / 2 for _, d in cam_samples[1] if d]
+        if bh:
+            fh_b, top_b = float(np.median(bh)), float(np.percentile(by, 10))
+            if fh_b > 0.36 or top_b - 0.4 * fh_b < 0.02:
+                log(f"    camera B is too tight for vertical shorts (face {fh_b * 100:.0f}% of the frame height): "
+                    "this short stays on camera A")
+                two_cam = False
+                angles = [0] * len(shots)
     people_mode = any(d and len(d) > 3 for _, d in cam_samples[0])
     if people_mode:
         shots = split_at_speakers(shots, cam_samples[0])
