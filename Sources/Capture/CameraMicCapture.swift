@@ -89,10 +89,6 @@ final class CameraMicCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
-    func stopAll() {
-        sessionQueue.async { if self.session.isRunning { self.session.stopRunning() } }
-    }
-
     /// Mic level in dBFS (roughly -60...0), for the meter.
     var micLevel: Float {
         guard hasMic, let channel = audioOut.connections.first?.audioChannels.first else { return -160 }
