@@ -116,6 +116,15 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
             add("claude", "Claude signed in", signed, how if signed else ("not signed in" if st else "couldn't ask Claude Code"),
                 "open Terminal and run: claude   then sign in with the studio's Claude account (Pro, Max or Team)")
 
+    # backups
+    from . import backup
+    t = max(backup.last() or 0, backup.time_machine() or 0)
+    days = (time.time() - t) / 86400 if t else None
+    add("backups", "Backed up in the last 7 days", days is not None and days < 7,
+        f"last backup {days:.0f} day(s) ago" if days is not None else "never backed up",
+        "plug in a backup drive and run: python -m clipengine.backup --to \"/Volumes/<drive name>\", "
+        "or turn on Time Machine", must=False)
+
     # version and updates (an installed studio)
     app = Path(__file__).resolve().parents[2]
     ver = (app / "VERSION").read_text().strip() if (app / "VERSION").exists() else ""

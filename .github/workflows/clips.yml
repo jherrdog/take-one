@@ -43,6 +43,10 @@ jobs:
         run: python3 clips/tests/cards_selftest.py
       - name: Problem report self-test (no keys, media or transcripts in it)
         run: python3 clips/tests/report_selftest.py
+      - name: Take-down self-test (cancel scheduled, delete live, never without --yes)
+        run: python3 clips/tests/takedown_selftest.py
+      - name: Backup self-test (copies only changes, never deletes, no keys)
+        run: python3 clips/tests/backup_selftest.py
       - name: Neutral demo studio (no show-specific branding)
         run: CLIPENGINE_STUDIO=clips/studios/example/studio.json python3 clips/tests/publish_selftest.py && cd clips && CLIPENGINE_STUDIO=studios/example/studio.json python3 -m clipengine.doctor --offline || true
 
