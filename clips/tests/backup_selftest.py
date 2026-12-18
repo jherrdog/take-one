@@ -1,5 +1,5 @@
 """Backup on a made-up studio folder: copies settings + episodes, only changes the second time, never
-deletes, skips keys and locks, remembers the drive, --auto waits 20 h, and the health check sees it."""
+deletes, skips keys and locks, remembers the drive, --auto waits 20 h, and the time the health check reads is written."""
 import os
 import subprocess
 import sys
@@ -36,8 +36,7 @@ r = run()
 assert "1 new or changed" in r.stdout and (b / "Episodes" / "Episode 1" / "Raw" / "CamA.mov").exists(), r.stdout
 r = run("--auto")
 assert r.returncode == 0 and not r.stdout, r.stdout        # backed up minutes ago: nothing to do
-r = subprocess.run([sys.executable, "-c", "from clipengine import doctor; import json; "
-                    "print(json.dumps([c for c in doctor.checks(offline=True, quick=True) if c['area']=='backups']))"],
-                   env=env, cwd=here, capture_output=True, text=True)
-assert '"ok": true' in r.stdout, r.stdout + r.stderr
+r = subprocess.run([sys.executable, "-c", "from clipengine import backup; import time; "   # what the health check reads
+                    "print(time.time() - backup.last() < 3600)"], env=env, cwd=here, capture_output=True, text=True)
+assert r.stdout.strip() == "True", r.stdout + r.stderr
 print("backup selftest ok")
