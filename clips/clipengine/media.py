@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import wave
@@ -10,18 +11,38 @@ from pathlib import Path
 
 import numpy as np
 
+# Homebrew's plain "ffmpeg" lost libass and freetype in 2025 (no captions, no text), so the engine
+# prefers the keg-only "ffmpeg-full" when it's there. make-clips.sh installs it when it's missing.
+for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
+    if os.path.exists(os.path.join(_full, "ffmpeg")):
+        if not os.environ.get("PATH", "").startswith(_full):
+            os.environ["PATH"] = _full + os.pathsep + os.environ.get("PATH", "")
+        break
+
 
 def need(tool: str) -> str:
     path = shutil.which(tool)
     if not path:
-        raise SystemExit(f"{tool} is not installed. On a Mac: brew install ffmpeg")
+        raise SystemExit(f"{tool} is not installed. On a Mac: brew install ffmpeg-full")
     return path
+
+
+def has_captions() -> bool:
+    """True when this ffmpeg can burn in captions (libass)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.split()[1:2] == ["ass"] for line in out.splitlines() if len(line.split()) > 1)
 
 
 def run(cmd: list[str], quiet: bool = True) -> subprocess.CompletedProcess:
     res = subprocess.run(cmd, capture_output=quiet, text=True)
     if res.returncode != 0:
         tail = (res.stderr or "")[-2000:] if quiet else ""
+        if "No such filter: 'ass'" in tail or ("ass=" in " ".join(map(str, cmd)) and not has_captions()):
+            tail += ("\nThis Mac's ffmpeg can't draw captions (Homebrew's plain ffmpeg has no libass). "
+                     "Fix: brew install ffmpeg-full (make-clips.sh does it for you).")
         raise RuntimeError(f"command failed: {' '.join(map(str, cmd[:6]))} ...\n{tail}")
     return res
 
