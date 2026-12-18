@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import re
 import subprocess
 import wave
@@ -25,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import broll, captions, cues, journey
+from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
@@ -144,11 +145,20 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
         pauses = [(a["e"] + b["s"]) / 2 for a, b in zip(words, words[1:])
                   if p["s"] + 4 < a["e"] < p["e"] - 3 and (b["s"] - a["e"] > 0.18 or re.search(r"[.?!,]$", a["w"]))]
         t = p["s"]
+        # LF-PACE-VARY: real edits vary their shot lengths (film research: a 1/f pattern), so each shot
+        # aims for its own length in 6.5-10.5 s instead of a fixed ~8.5 s timer. Seeded by the piece's
+        # time: the same plan always cuts the same way.
+        rng = random.Random(int(p["s"] * 1000))
         while p["e"] - t > MAX_SHOT + 3:
             cands = [x for x in pauses if t + 6 <= x <= t + MAX_SHOT]
             if not cands:
-                break
-            t = round(min(cands, key=lambda x: abs(x - (t + 8.5))) * FPS) / FPS
+                # no pause in the window: cut at the next one after it (was: stop cutting, which left
+                # the rest of a long piece, sometimes minutes, on one framing)
+                cands = [x for x in pauses if x > t + MAX_SHOT][:1]
+                if not cands:
+                    break
+            aim = t + rng.uniform(6.5, 10.5)
+            t = round(min(cands, key=lambda x: abs(x - aim)) * FPS) / FPS
             bounds.append(t)
         bounds.append(p["e"])
         for a, b in zip(bounds, bounds[1:]):
@@ -842,7 +852,12 @@ def main(argv=None) -> int:
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)
-    ch_lines = ([] if args.no_open else ["0:00 Cold open"]) + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
+    # LF-CHAPTERS: YouTube shows no chapters at all if one breaks its rules (0:00 first, 3+, 10 s+ each)
+    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, "Cold open")])
+                                            + [(t + offset, n) for t, n in chapters_edit])
+    for n in ch_notes:
+        print(f"chapters: {n}")
+    ch_lines = [f"{fmt_chapter(t)} {n}" for t, n in yt_ch]
     (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
     meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
@@ -853,6 +868,18 @@ def main(argv=None) -> int:
             "journey_steps": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
                                "step": i["step"]["n"], "label": i["label"], "sentence": i["sentence"]}
                               for i in inserts if i.get("kind") == "journey"]}
+    # what the study of top podcasts would flag (never blocks; see clipengine/playbook.py, clips/knowledge/)
+    holds, held = [], 0.0
+    for i, sh in enumerate(shots):
+        held += sh["e"] - sh["s"]
+        if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
+            holds.append(round(held, 2))
+            held = 0.0
+    meta.update({"title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
+                 "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds})
+    pb = playbook.check_episode(meta, plan["title"], playbook._cold_open_text(clips))
+    meta["playbook"] = [{"level": lvl, "rule": rid, "note": msg} for lvl, rid, msg in pb]
+    print(playbook.report(pb))
     # what was made (not the plan: Claude often keeps the plan, episode.json, in this same folder)
     (clips / "episode-made.json").write_text(json.dumps(meta, indent=1))
     # the Final Cut timeline: always made. On the Mac the video IS the original; from the cloud, pass

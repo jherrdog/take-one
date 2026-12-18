@@ -4,7 +4,7 @@
 
 For each clip in Clips/moments.json it measures, from the transcript, what the quality gate will
 measure later on the finished short:
-  * length after the tight jump cuts (sweet spot 20-45 s; the gate warns under 15 s)
+  * length after the tight jump cuts (sweet spot 20-50 s, rule SH-SWEET-LEN; the gate warns under 15 s)
   * the first word (a warm-up word like "But", "So", "And" costs points; the gate trims it)
   * the hook headline: are its key words said in the first 2 s, or does the headline carry it alone?
   * the ending: is there a natural pause (0.5 s+) after the last word for the end beat, or does he
@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from .moments import normalize
+from .playbook import rule
 from .quality import WARMUP
 from .shorts import segments
 
@@ -39,12 +40,13 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         segs += segments(words, a, b, set(c.get("drop_sentences") or []), sentences,
                          end_hold=1.0 if k == len(pieces) - 1 else 0.0)
     length = sum(b - a for a, b in segs)
+    lo, hi = rule("SH-SWEET-LEN")
     if length < 15:
-        out.append(("fix", f"about {length:.0f} s after cuts: too short (aim for 20-45 s; add the line before or after)"))
-    elif length < 20:
-        out.append(("warn", f"about {length:.0f} s after cuts: on the short side (20-45 s is the sweet spot)"))
-    elif length > 45:
-        out.append(("warn", f"about {length:.0f} s after cuts: long (keep it under 45 s)"))
+        out.append(("fix", f"about {length:.0f} s after cuts: too short (aim for {lo}-{hi} s; add the line before or after)"))
+    elif length < lo:
+        out.append(("warn", f"about {length:.0f} s after cuts: on the short side ({lo}-{hi} s is the sweet spot)"))
+    elif length > hi:
+        out.append(("warn", f"about {length:.0f} s after cuts: long (keep it under {hi} s)"))
     else:
         out.append(("ok", f"about {length:.0f} s after cuts"))
 
@@ -82,6 +84,26 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
     return out
 
 
+def check_batch(clips: list[dict]) -> list[str]:
+    """SH-VARIETY: shorts that all share one template read mass-produced (YouTube's "inauthentic content"
+    policy, 2025-07-15) and look AI-made. Flags headlines that open the same way and lengths that match."""
+    out = []
+    if len(clips) < 3:
+        return out
+    firsts = {}
+    for c in clips:
+        w = (c.get("hook") or "").split()
+        if w:
+            firsts.setdefault(_bare(w[0]), []).append(c.get("title") or c["hook"])
+    for w, titles in firsts.items():
+        if w and len(titles) >= max(3, (len(clips) + 1) // 2):
+            out.append(f"{len(titles)} headlines start with \"{w}\": vary how the hooks open")
+    lens = [c["end"] - c["start"] for c in clips if c.get("end") and c.get("start") is not None]
+    if len(lens) >= 4 and max(lens) - min(lens) < 6:
+        out.append(f"every short is {min(lens):.0f}-{max(lens):.0f} s long: let some be shorter or longer, as the moment needs")
+    return out
+
+
 def check_episode(root: Path) -> tuple[int, str]:
     clips_dir = root / "Clips"
     t = json.loads((clips_dir / "transcript.json").read_text())
@@ -94,6 +116,10 @@ def check_episode(root: Path) -> tuple[int, str]:
         lines.append(f"{i}. {c.get('title', '(no title)')}")
         for lvl, msg in res:
             lines.append(f"   {'ok ' if lvl == 'ok' else 'FIX' if lvl == 'fix' else ' ! '} {msg}")
+    batch = check_batch(m["clips"])
+    if batch:
+        lines += ["", "The batch as a whole:"] + [f"    !  {msg}" for msg in batch]
+        problems += len(batch)
     lines.append("")
     lines.append("No problems found." if not problems else
                  f"{problems} thing(s) to look at. These are the same things the quality gate scores after rendering.")

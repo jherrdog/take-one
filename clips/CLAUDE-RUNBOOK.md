@@ -126,7 +126,7 @@ file: hook on frame 1 / talking at once / no warm-up word / hook words said in t
 in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
 frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
 in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,
-no dead air; the full badge at start/middle/end; no flashing or black; 15-45 s; a beat after the last word.
+no dead air; the full badge at start/middle/end; no flashing or black; 15-50 s; a beat after the last word.
 Fails are fixed and re-rendered (up to 2 times: skip a warm-up word or a looking-away first line, frame wider,
 more headroom, shorter caption lines, re-level, drop flashing b-roll) or the short goes to
 `Held back by the quality check/` and out of clips.json (listed under "held_back"). Scores (1-10, Jeremy's
@@ -226,10 +226,22 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
 reads `drip` from approval.json. Nothing posts without Jeremy's "post it".
 
+## Before writing any plan: read the editing knowledge base
+
+`clips/knowledge/` is what the daily study of top studio podcasts and of YouTube/TikTok/Instagram research
+found (longform.md, shorts.md, log.md), each finding labelled A (documented), B (second-hand) or C (our
+guess), with its source. Write moments.json, coldopen.json and episode.json with it in mind, and never
+against Jeremy's own rule ("keep it me": human, real, not AI-looking). The rules as data and their checks
+are in `clipengine/playbook.py` (`python -m clipengine.playbook --rules`). After every episode render a
+"Playbook check" is printed and saved in `episode-made.json` ("playbook"): cold-open length, talk by 2:00,
+YouTube chapter rules (fixed automatically), shot-length variety, longest hold on one camera, and whether
+the cold open says the title's words.
+
 ## Check the shorts plan before rendering
 
 After writing `Clips/moments.json`, run `python -m clipengine.plancheck "<Episode folder>"` (seconds).
 It measures what the quality gate scores later: length after cuts, a warm-up first word ("But", "So"),
-headline words said in the first 2 s, and a natural pause after the last word. Fix what it lists
+headline words said in the first 2 s, a natural pause after the last word, and whether the batch
+all shares one template (same headline opener, same length). Fix what it lists
 (different start/end sentence, or `pieces` with times to start on a word) before the long render.
 `clipengine.run` also prints it into run.log before the shorts step.

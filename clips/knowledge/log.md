@@ -1,0 +1,31 @@
+# Study log
+
+One entry per day. Long-form study at 10 AM ET, shorts at 11 AM ET, Dec 18-28, 2026.
+
+## Day 1 - 2026-12-18 (started 3:20 PM ET, both studies)
+Studied: DOAC (most documented), Lex Fridman, JRE, Hot Ones, Flagrant, Lenny's, Modern Wisdom, Dwarkesh,
+Theo Von; YouTube's own help/blog pages; MrBeast memo; film cut research. Shorts: YouTube/TikTok/Instagram
+official statements, Emplifi Reels study, subtitle reading-speed study, Jefferson Fisher, Riley Brown,
+Hormozi captions, clip-channel advice. Details + sources: longform.md, shorts.md.
+
+Already true in the engine before today (the study confirms it): transcript-first cold open (DOAC's method),
+cold open lands on the title, no booms outside the cold open, -14 LUFS / -1 dBTP, speech + face + claim in the
+first seconds of a short, 2-4 word captions with one keyword colour, no music under shorts, own badge only.
+
+Changed in the code:
+- New clipengine/playbook.py: every rule as data with label + source; "Playbook check" after every episode.
+- Chapters always follow YouTube's rules (0:00 first, 10 s+ apart; fewer than 3 is flagged). Before, a
+  plan with beats close together produced a list YouTube silently ignores.
+- Long-form shot lengths vary (6.5-10.5 s aim) instead of a fixed ~8.5 s timer (LF-PACE-VARY, C).
+- Bug found while testing: when one 5 s stretch of talk had no pause, the rest of that piece stayed on one
+  framing (338 s in a synthetic test). Now it cuts at the next pause.
+- Shorts sweet spot 20-50 s (was 45 s upper): Fisher's 45-50 s and OpusClip's 41 s median (B).
+- Shorts plan check flags a batch that shares one template (YouTube inauthentic-content policy, A).
+
+Open questions for the next days (not acted on, evidence too weak):
+- Caption height: a vendor (Cut.Pro) cites Meta's ad safe zone (bottom 35%); our captions sit at ~70% of the
+  height. Find Meta's and YouTube's official organic safe zones before moving anything.
+- Music bed under the long-form talk: top shows seem to use none in the body (C, not verified). Jeremy asked
+  for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
+- Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
+- Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
