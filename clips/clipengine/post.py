@@ -226,18 +226,28 @@ def main(argv=None) -> int:
         res = curl_post(api_key or "", user, plats, text, files, idem, when, a.dry_run)
         if a.dry_run:
             report[k] = {**res, "goes_live": when or "now"}
+            first = next((v for f, v in text if f in ("title", "description")), "")
+            print(f"  would post: {k} to {', '.join(plats)}, {when or 'now'}: "
+                  f"{', '.join(Path(f).name for _, f in files)}; words start: \"{first[:70]}\"", flush=True)
             continue
         if res.get("request_id") and not res.get("results"):
             res = wait_status(api_key, res["request_id"])
         entry = {"at": dt.datetime.now().isoformat(timespec="seconds"), "links": links(res),
                  "ok": bool(res.get("success", True)) and not res.get("timeout"),
-                 "request_id": res.get("request_id"), "rehearsal": a.rehearsal or None}
+                 "request_id": res.get("request_id"), "job_id": res.get("job_id"), "scheduled_for": when,
+                 "platforms": plats, "rehearsal": a.rehearsal or None,
+                 # what each platform answered (post ids, links): what a take-down needs later
+                 "results": {p: {x: r.get(x) for x in ("url", "post_id", "id", "video_id", "success", "error")
+                                 if isinstance(r, dict) and r.get(x) is not None}
+                             for p, r in (res.get("results") or {}).items()}}
         if not res.get("results"):
             entry["raw"] = {x: res.get(x) for x in ("error", "error_code", "message", "status", "timeout") if res.get(x)}
         report[k] = entry
         if not a.rehearsal:       # a rehearsal doesn't count as the real post
             posted[k] = entry
             apf.write_text(json.dumps(ap, indent=1))
+    if a.dry_run:
+        print(f"\nDry run: {len(keys)} post(s) would go out (listed above). Nothing was sent.")
     print(json.dumps(report, indent=1))
     return 0
 

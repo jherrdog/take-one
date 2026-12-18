@@ -182,6 +182,29 @@ def make(out_dir: Path, only: Path | None = None, online: bool = True) -> Path:
     return zpath
 
 
+def support() -> tuple[str, str] | None:
+    """Who this studio's problem reports go to: ~/.config/take-one-studio/support (name, then email),
+    written by the installer from the seller's handoff."""
+    try:
+        lines = [x.strip() for x in (DATA / "support").read_text().splitlines() if x.strip()]
+    except OSError:
+        return None
+    email = next((x for x in lines if "@" in x), "")
+    name = next((x for x in lines if "@" not in x), "") or email
+    return (name, email) if email else None
+
+
+def mailto(z: Path) -> str | None:
+    """A mailto: link that opens a ready email to support in this computer's own mail app."""
+    who = support()
+    if not who:
+        return None
+    from urllib.parse import quote
+    body = (f"Hi {who[0].split()[0]},\n\nSomething went wrong in Take One Studio. The problem report is attached "
+            f"(\"{z.name}\", in {z.parent}).\n\nWhat I was doing:\n\n")
+    return f"mailto:{who[1]}?subject={quote('Take One Studio problem report ' + z.stem[-10:])}&body={quote(body)}"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.report", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -194,9 +217,15 @@ def main(argv=None) -> int:
                                      if (Path.home() / "Desktop").is_dir() else Path.cwd())
     z = make(out, Path(a.episode) if a.episode else None, online=not a.no_online)
     print(f"Problem report: {z}")
-    print("Attach this file to an email to support. It has no videos, keys or passwords in it.")
+    who, link = support(), mailto(z)
+    print(f"Send it to {who[0]} <{who[1]}>: " if who else "Attach this file to an email to support. ",
+          end="")
+    print("it has no videos, keys or passwords in it." if who else "It has no videos, keys or passwords in it.")
     if sys.platform == "darwin":
         subprocess.run(["open", "-R", str(z)], capture_output=True)
+        if link:                     # a ready email in their own Mail app: they attach the file and press Send
+            subprocess.run(["open", link], capture_output=True)
+            print("An email to support is open in Mail: drag the report into it and press Send.")
     return 0
 
 
