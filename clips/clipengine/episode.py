@@ -395,6 +395,49 @@ def pad_music(length: float, fade_in: float = 0.8, fade_out: float = 2.0, vol: f
     return (x / max(1e-6, np.abs(x).max()) * vol).astype(np.float32)
 
 
+def _loudness(path: Path) -> tuple[float, float]:
+    """(integrated LUFS, true peak dBTP) of a finished file, measured the way the platforms measure it."""
+    import re
+    out = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af", "ebur128=peak=true",
+                          "-f", "null", "-"], capture_output=True, text=True).stderr
+    summ = out[out.rfind("Summary:"):]
+    i = re.search(r"I:\s+(-?[\d.]+) LUFS", summ)
+    tp = re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summ)
+    return (float(i.group(1)) if i else -70.0, float(tp.group(1)) if tp and tp.group(1) != "-inf" else -70.0)
+
+
+def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: float = -1.0) -> tuple[float, float]:
+    """Put the final sound on the picture at -14 LUFS with the true peak under -1 dBTP AFTER AAC encoding.
+
+    A limiter at 4x the sample rate catches the peaks between samples, but AAC encoding can still push a sharp
+    transient up by 2 dB (the 2026-12-18 pipeline test: -2.0 dB out of the limiter, 0.0 dBTP in the AAC file,
+    on the cold open's first hit). So the file is measured after encoding and, if it's off, made again with
+    the gain and the limiter corrected by what was measured (at most 3 tries; the best one is kept)."""
+    gain, limit, best = 0.0, 0.79, None
+    for attempt in range(3):
+        tmp = out.with_name(f".{out.stem}-master{attempt}{out.suffix}")
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(mix), "-map", "0:v", "-map", "1:a",
+             "-af", f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
+                    "aresample=48000",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
+             str(tmp)])
+        i, tp = _loudness(tmp)
+        miss = max(0.0, tp - ceiling + 0.2) * 3 + max(0.0, abs(i - lufs) - 0.5)
+        if best is None or miss < best[0]:
+            if best:
+                best[1].unlink(missing_ok=True)
+            best = (miss, tmp, i, tp)
+        else:
+            tmp.unlink(missing_ok=True)
+        if tp <= ceiling - 0.1 and abs(i - lufs) <= 0.5:
+            break
+        gain += max(-4.0, min(4.0, lufs - i))
+        if tp > ceiling - 0.2:
+            limit *= 10 ** (-(tp - ceiling + 0.4) / 20)
+    best[1].replace(out)
+    return best[2], best[3]
+
+
 def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
     ass = work / f"{kind}.ass"
     ass.write_text(card_ass(kind, title, length))
@@ -795,13 +838,7 @@ def main(argv=None) -> int:
     audio_all /= max(1.0, np.abs(audio_all).max() / 0.97)
     mix = work / "episode_audio.wav"
     write_wav(mix, audio_all.reshape(-1), channels=2)
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-         # a true-peak limiter so the AAC file stays under -1 dBTP (YouTube/Spotify spec). It works at
-         # 4x the sample rate so it also catches the peaks between samples: the plain 48 kHz limiter
-         # still let a 2026-12-16 test episode reach -0.5 dBTP after AAC encoding; this measured -1.8.
-         "-af", "aresample=192000,alimiter=limit=0.79:attack=1:release=50:level=false,aresample=48000",
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
-         str(episode)])
+    master(joined, mix, episode)
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)
