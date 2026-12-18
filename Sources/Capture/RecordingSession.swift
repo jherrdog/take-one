@@ -169,6 +169,11 @@ final class RecordingSession {
         if screenWriter.framesDropped > 0 {
             out.append("Screen: \(screenWriter.framesDropped) frames skipped (the Mac was busy; try 30 fps or HEVC)")
         }
+        for (name, w) in [("Mic", micWriter), ("System audio", systemWriter)] {
+            if let w, w.framesLost > 0 {
+                out.append("\(name): \(w.framesLost * 1000 / 48_000) ms of sound lost while the Mac was busy (sync kept)")
+            }
+        }
         return out
     }
 }

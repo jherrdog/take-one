@@ -18,7 +18,7 @@ jobs:
       - name: Toolchain
         run: xcrun swiftc --version && sw_vers
 
-      - name: FCPXML self-test
+      - name: Self-tests (FCPXML, audio sync)
         run: ./scripts/selftest.sh
 
       - name: Build app (Apple Silicon + Intel)
