@@ -107,8 +107,9 @@ final class Updater: ObservableObject {
     /// Swap in a waiting update now, if this is a quiet moment: nothing in progress and you're in another app.
     func installIfQuiet() {
         guard stagedBuild != nil, isQuiet(), !NSApp.isActive else { return }
-        swap(reopen: "--open-bg")
-        NSApp.terminate(nil)
+        // Quit only once the swap helper is really running: if it couldn't start, Take One stays open
+        // (and tries again at quit) instead of closing and never coming back.
+        if swap(reopen: "--open-bg") { NSApp.terminate(nil) }
     }
 
     private func installOnQuit() {
@@ -117,9 +118,11 @@ final class Updater: ObservableObject {
     }
 
     private var swapped = false
-    private func swap(reopen: String?) {
-        guard let script, !swapped else { return }
-        swapped = true
+    /// Starts the swap helper. Returns true when it is running (or already was).
+    @discardableResult
+    private func swap(reopen: String?) -> Bool {
+        if swapped { return true }
+        guard let script else { return false }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         var args = [script, "swap", "--app", appPath, "--wait", String(ProcessInfo.processInfo.processIdentifier)]
@@ -130,7 +133,12 @@ final class Updater: ObservableObject {
         p.arguments = args
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        try? p.run()
+        do { try p.run() } catch {
+            NSLog("Take One update: couldn't start the swap helper: \(error)")
+            return false
+        }
+        swapped = true
+        return true
     }
 
     private static func run(_ exe: String, _ args: [String]) async -> (status: Int32, out: String, err: String) {

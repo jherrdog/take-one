@@ -141,6 +141,11 @@ final class AudioFileWriter {
     private let sampleRate: Double = 48_000
     private(set) var silencePadded = 0
     private(set) var framesTrimmed = 0
+    /// Audio frames the writer was too busy to take. Sync is kept (the gap is filled with silence
+    /// once it's ready again), but that much sound is missing, so it's reported after the take.
+    private(set) var framesLost = 0
+    /// Whether the writer can take more audio. Only the self-test replaces it (to act out a busy Mac).
+    lazy var ready: () -> Bool = { [unowned self] in self.input.isReadyForMoreMediaData }
 
     init(url: URL, channels: Int, label: String) throws {
         self.url = url
@@ -197,8 +202,9 @@ final class AudioFileWriter {
 
         if gap > tolerance {
             // Missing audio (or the device clock is running slow): fill with silence.
-            appendSilence(frames: gap, at: expected, like: buffer)
-            expected = CMTimeAdd(expected, CMTime(value: CMTimeValue(gap), timescale: CMTimeScale(rate)))
+            let filled = appendSilence(frames: gap, at: expected, like: buffer)
+            expected = CMTimeAdd(expected, CMTime(value: CMTimeValue(filled), timescale: CMTimeScale(rate)))
+            if filled < gap { nextPTS = expected; framesLost += count; return }   // still busy: try again next buffer
         } else if gap < -tolerance || pts < start {
             // Overlap (device clock running fast, or buffer straddles the start): trim the head.
             let trim = min(-gap, count)
@@ -210,32 +216,44 @@ final class AudioFileWriter {
         }
         pts = expected
         if let retimed = retime(buffer, to: pts) { buffer = retimed }
-        write(buffer)
-        nextPTS = CMTimeAdd(expected, CMTime(value: CMTimeValue(count), timescale: CMTimeScale(rate)))
+        if write(buffer) {
+            nextPTS = CMTimeAdd(expected, CMTime(value: CMTimeValue(count), timescale: CMTimeScale(rate)))
+        } else {
+            // Not written: leave nextPTS where it was, so the next buffer fills this hole with
+            // silence instead of everything after it sliding earlier (out of sync).
+            nextPTS = expected
+            framesLost += count
+        }
     }
 
-    private func write(_ buffer: CMSampleBuffer) {
+    @discardableResult
+    private func write(_ buffer: CMSampleBuffer) -> Bool {
         // Audio buffers are small; if the writer is momentarily busy, wait briefly instead
         // of dropping (a dropped audio buffer would shift everything after it).
         var spins = 0
-        while !input.isReadyForMoreMediaData && spins < 200 {
+        while !ready() && spins < 200 {
             usleep(1000)
             spins += 1
         }
-        if input.isReadyForMoreMediaData { input.append(buffer) }
+        return ready() && input.append(buffer)
     }
 
-    private func appendSilence(frames: Int, at pts: CMTime, like model: CMSampleBuffer) {
+    /// Returns how many frames of silence were really written (fewer if the writer stayed busy).
+    @discardableResult
+    private func appendSilence(frames: Int, at pts: CMTime, like model: CMSampleBuffer) -> Int {
         var remaining = frames
         var t = pts
         let rate = sampleRateOf(model) ?? sampleRate
         while remaining > 0 {
             let n = min(remaining, 4800)
-            if let s = makeSilence(like: model, frames: n, pts: t) { write(s) }
+            // Writer busy: stop here; the caller retries the rest with the next buffer.
+            // (If silence can't even be made, skip it as before rather than retry forever.)
+            if let s = makeSilence(like: model, frames: n, pts: t), !write(s) { break }
             silencePadded += n
             remaining -= n
             t = CMTimeAdd(t, CMTime(value: CMTimeValue(n), timescale: CMTimeScale(rate)))
         }
+        return frames - remaining
     }
 
     func finish(at end: CMTime) async {

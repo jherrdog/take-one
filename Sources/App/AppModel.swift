@@ -302,7 +302,7 @@ final class AppModel: ObservableObject {
     private func runCountdownAndRecord() async {
         // Fresh window list (windows come and go).
         await refreshSources()
-        guard let content = content, let filter = currentFilter() else {
+        guard let filter = currentFilter() else {
             errorMessage = screenPermission
                 ? "Pick a screen or window to record first."
                 : "Take One needs Screen Recording permission. Turn it on in System Settings, then quit and reopen Take One."
@@ -346,7 +346,6 @@ final class AppModel: ObservableObject {
             try? FileManager.default.removeItem(at: folderInfo.url)
             return
         }
-        _ = content
 
         for n in stride(from: 3, through: 1, by: -1) {
             if Task.isCancelled { break }
