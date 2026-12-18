@@ -72,7 +72,9 @@ check("a finished episode isn't picked up again", resume.interrupted(home / "Epi
 lock = ep / ".run.lock"
 lock.write_text(f"{os.getppid()} now\n")              # a live process
 check("a second run while one is alive does nothing (exit 4)", R.run(ep, "x", sys.executable, look_elsewhere=False) == 4)
-lock.write_text("999999 then\n")                      # a crashed run's lock
+lock.write_text(f"999999 then\n{os.getppid()}\n")    # the run died but the step it started is still going
+check("a step still running after its run died also blocks a second run", R.run(ep, "x", sys.executable, look_elsewhere=False) == 4)
+lock.write_text("999999 then\n999998\n")            # a crashed run's lock, its step gone too
 steps.clear()
 check("a crashed run's lock is taken over", R.run(ep, "x", sys.executable, look_elsewhere=False) == 0)
 check("the lock is removed after the run", not lock.exists())

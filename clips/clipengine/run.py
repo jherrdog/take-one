@@ -94,8 +94,15 @@ class Run:
         self.log(f"▸ {name}")
         t0 = time.time()
         start = self.logf.stat().st_size if self.logf.exists() else 0
+        lock = self.root / ".run.lock"
         with self.logf.open("a") as f:
-            p = subprocess.run(cmd, cwd=ENGINE, stdout=f, stderr=subprocess.STDOUT)
+            p = subprocess.Popen(cmd, cwd=ENGINE, stdout=f, stderr=subprocess.STDOUT)
+            try:                    # the step's own process is in the lock too: if this run is killed but the
+                if lock.exists():   # step keeps going, no second run starts the same step beside it
+                    lock.write_text(lock.read_text().splitlines()[0] + f"\n{p.pid}\n")
+            except (OSError, IndexError):
+                pass
+            p.wait()
         mins = round((time.time() - t0) / 60, 1)
         self.status["steps"][name] = {"ok": p.returncode in ok_codes, "minutes": mins, "at": now()}
         if p.returncode not in ok_codes:
@@ -272,17 +279,23 @@ class Lock:
         self.path = root / ".run.lock"
 
     def holder(self) -> int | None:
+        """The live process holding this episode (the run, or a step it started), if any."""
         try:
-            pid = int(self.path.read_text().split()[0])
+            lines = self.path.read_text().splitlines()
+            pids = [int(lines[0].split()[0])] + [int(x) for x in lines[1:] if x.strip().isdigit()]
         except (OSError, ValueError, IndexError):
             return None
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return None
-        except PermissionError:
-            pass
-        return pid if pid != os.getpid() else None
+        for pid in pids:
+            if pid == os.getpid():
+                continue
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            except PermissionError:
+                pass
+            return pid
+        return None
 
     def __enter__(self):
         pid = self.holder()
