@@ -37,6 +37,10 @@ jobs:
         run: python3 clips/tests/publish_selftest.py
       - name: Make-everything + drop-folder helper selftest
         run: python3 clips/tests/run_selftest.py
+      - name: Crash-safe resume self-test (sleep, restart, power loss mid-run)
+        run: python3 clips/tests/resume_selftest.py
+      - name: Problem report self-test (no keys, media or transcripts in it)
+        run: python3 clips/tests/report_selftest.py
       - name: Neutral demo studio (no show-specific branding)
         run: CLIPENGINE_STUDIO=clips/studios/example/studio.json python3 clips/tests/publish_selftest.py && cd clips && CLIPENGINE_STUDIO=studios/example/studio.json python3 -m clipengine.doctor --offline || true
 

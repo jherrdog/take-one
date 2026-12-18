@@ -17,7 +17,10 @@ again just picks up where it stopped:
   8. one "Ready to approve" ping. Nothing is ever posted from here.
 
 Progress is in <Episode>/run-status.json (the approval screen can show it) and <Episode>/run.log.
-Exit codes: 0 ready to approve, 3 waiting (for the video or for Claude's plans), 1 a step failed.
+Exit codes: 0 ready to approve, 3 waiting (for the video or for Claude's plans), 1 a step failed (run-status.json
+then says what happened and what to do, in plain words), 4 already being made by another run.
+If the computer sleeps, crashes or loses power mid-step, the next run redoes that step (never trusts its half-made
+file) and keeps everything finished before it.
 """
 from __future__ import annotations
 
@@ -75,24 +78,90 @@ class Run:
 
     def save(self, state: str, **extra) -> None:
         self.status.update({"episode": self.root.name, "state": state, "at": now(), **extra})
-        for k in [k for k in ("waiting_for", "error") if k not in extra]:
+        for k in [k for k in ("waiting_for", "error", "error_fix", "error_kind") if k not in extra]:
             self.status.pop(k, None)
-        self.status_file.write_text(json.dumps(self.status, indent=1))
+        if state in ("ready", "waiting"):
+            self.status.pop("resumes", None)
+        tmp = self.status_file.with_suffix(".tmp")         # never a half-written status, even on power loss
+        tmp.write_text(json.dumps(self.status, indent=1))
+        os.replace(tmp, self.status_file)
 
     def step(self, name: str, cmd: list[str], ok_codes: tuple[int, ...] = (0,)) -> bool:
+        # "running" stays in run-status.json until the step finishes: if the computer sleeps, crashes or
+        # loses power, the next run sees it and redoes this step instead of trusting a half-made file
+        self.status["steps"][name] = {"running": True, "at": now()}
         self.save("working", step=name)
         self.log(f"▸ {name}")
         t0 = time.time()
+        start = self.logf.stat().st_size if self.logf.exists() else 0
         with self.logf.open("a") as f:
             p = subprocess.run(cmd, cwd=ENGINE, stdout=f, stderr=subprocess.STDOUT)
         mins = round((time.time() - t0) / 60, 1)
         self.status["steps"][name] = {"ok": p.returncode in ok_codes, "minutes": mins, "at": now()}
         if p.returncode not in ok_codes:
-            self.log(f"  ✗ {name} failed (exit {p.returncode}) after {mins} min; the details are above in run.log")
-            self.save("failed", step=name, error=f"{name} failed")
+            with self.logf.open("rb") as f:
+                f.seek(start)
+                out = f.read().decode("utf-8", "replace")
+            kind, what, fix = explain(out, p.returncode)
+            self.log(f"  ✗ {name} failed after {mins} min. {what}")
+            self.log(f"    What to do: {fix}")
+            self.save("failed", step=name, error=what, error_fix=fix, error_kind=kind)
             return False
         self.log(f"  ✓ {name} ({mins} min)")
         return True
+
+    def interrupted(self, name: str) -> bool:
+        return bool(self.status["steps"].get(name, {}).get("running"))
+
+
+# Plain-words explanations for the ways a step can fail. Order matters: the first match wins.
+PROBLEMS = [
+    ("disk", ("No space left on device", "ENOSPC", "Disk quota exceeded"),
+     "The disk is full.",
+     "Free up space (a one-hour 4K episode needs about 40-60 GB while it's being made), then run it again. "
+     "Nothing is lost: it carries on from this step."),
+    ("tools", ("ffmpeg: not found", "No such file or directory: 'ffmpeg'", "No such file or directory: 'ffprobe'",
+               "command not found"),
+     "A video tool is missing on this computer.",
+     "Run: studio setup (it installs what's missing), then run this again."),
+    ("video", ("moov atom not found", "Invalid data found when processing input", "End of file",
+               "could not find codec parameters"),
+     "A video file in Raw is damaged or wasn't copied completely.",
+     "Copy the recording into Raw again from the camera or card (wait until the copy finishes), then run it again."),
+    ("permission", ("Permission denied", "Operation not permitted", "Read-only file system"),
+     "This computer didn't allow reading or writing a file.",
+     "On a Mac: System Settings > Privacy & Security > Files and Folders (or Full Disk Access): allow Terminal "
+     "and Claude. Make sure the episodes folder isn't on a locked or read-only drive."),
+    ("network", ("huggingface.co", "Connection refused", "Temporary failure in name resolution",
+                 "Could not resolve host", "Max retries exceeded", "timed out"),
+     "It needed the internet (the speech model downloads once, about 1.6 GB) and couldn't reach it.",
+     "Connect to the internet and run it again."),
+    ("memory", ("MemoryError", "Cannot allocate memory", "Killed"),
+     "The computer ran out of memory.",
+     "Close other big apps (editors, browsers with many tabs) and run it again."),
+    ("input", ("No such file or directory", "FileNotFoundError"),
+     "A file it needed wasn't there.",
+     "Check that the recording is in the episode's Raw folder and the plans are in Clips/ and Publish/, "
+     "then run it again. If it happens again, make a problem report."),
+]
+
+
+def explain(output: str, code: int) -> tuple[str, str, str]:
+    """(kind, what happened, what to do) for a failed step's output, in plain words."""
+    for kind, needles, what, fix in PROBLEMS:
+        if any(n in output for n in needles):
+            # a crash that merely mentions a missing file is still an engine fault when there's a traceback
+            if kind == "input" and "Traceback" in output and "FileNotFoundError" not in output:
+                break
+            return kind, what, fix
+    if code < 0 or code in (137, 143):
+        return ("stopped", "The step was stopped before it finished (the computer slept, restarted or it was cancelled).",
+                "Run it again: it redoes only this step.")
+    if "Traceback (most recent call last)" in output:
+        return ("internal", "The engine itself hit an error. This isn't something you did.",
+                "Make a problem report (studio report, or the button on the studio page) and send it to support.")
+    return ("unknown", f"It stopped with code {code}; the details are in run.log.",
+            "Run it again. If it fails the same way, make a problem report (studio report) and send it to support.")
 
 
 def newest(paths) -> float:
@@ -192,9 +261,59 @@ def waiting_note(root: Path, missing: list[str]) -> Path:
     return note
 
 
+class Busy(Exception):
+    pass
+
+
+class Lock:
+    """One run per episode at a time. A lock left by a crashed run (its process is gone) is taken over."""
+
+    def __init__(self, root: Path):
+        self.path = root / ".run.lock"
+
+    def holder(self) -> int | None:
+        try:
+            pid = int(self.path.read_text().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return None
+        except PermissionError:
+            pass
+        return pid if pid != os.getpid() else None
+
+    def __enter__(self):
+        pid = self.holder()
+        if pid:
+            raise Busy(pid)
+        self.path.write_text(f"{os.getpid()} {now()}\n")
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if self.path.read_text().split()[0] == str(os.getpid()):
+                self.path.unlink()
+        except (OSError, IndexError):
+            pass
+
+
 def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_wait: bool = False) -> int:
+    try:
+        with Lock(root):
+            return _run(root, model, python, look_elsewhere, quiet_wait)
+    except Busy as b:
+        print(f"{root.name} is already being made (process {b.args[0]}); nothing to do until it finishes.")
+        return 4
+
+
+def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: bool) -> int:
     r = Run(root)
     r.log(f"=== {root.name}: make everything ===")
+    redo = [k for k, v in r.status["steps"].items() if v.get("running")]
+    if redo:
+        r.log("  picking up where it stopped: " + ", ".join(redo) + " didn't finish last time, so it's redone")
     rec = find_recording(root, r.log, look_elsewhere)
     if rec is None:
         r.log("No recording yet: put the video in Raw (or AirDrop it; it lands in Downloads and gets filed here).")
@@ -211,7 +330,7 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
         rec_marker = rec / "take.json" if rec.is_dir() else rec
 
     # 2. transcript
-    if stale(tjson, rec_marker):
+    if stale(tjson, rec_marker) or r.interrupted("transcript"):
         if not r.step("transcript", py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model,
                                           "--transcribe-only"]):
             return 1
@@ -237,7 +356,7 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
 
     # 4. shorts
     clips_json = r.clips / "clips.json"
-    if stale(clips_json, moments, tjson):
+    if stale(clips_json, moments, tjson) or r.interrupted("shorts"):
         if claude_moments(moments):
             try:                                  # the plan check: seconds now instead of a weak short later
                 from .plancheck import check_episode
@@ -259,19 +378,19 @@ def run(root: Path, model: str, python: str, look_elsewhere: bool = True, quiet_
         video = rec
     # 5. cold open
     co_plan, co_made = plan_path(root, "coldopen"), r.clips / "hook-cold-open.mp4"
-    if stale(co_made, co_plan, tjson):
+    if stale(co_made, co_plan, tjson) or r.interrupted("cold open"):
         if not r.step("cold open", py + ["clipengine.coldopen", str(video), "--clips", str(r.clips), "--plan", str(co_plan)]):
             return 1
     # 6. full episode
     ep_plan = plan_path(root, "episode")
     ep_made = r.clips / "episode.mp4"
-    if stale(ep_made, ep_plan, co_made, tjson):
+    if stale(ep_made, ep_plan, co_made, tjson) or r.interrupted("full episode"):
         if not r.step("full episode", py + ["clipengine.episode", str(video), "--clips", str(r.clips), "--plan",
                                             str(ep_plan), "--model", model, "--mac-dir", str(r.clips)]):
             return 1
     # 7. publish kit (makes the thumbnail when there isn't one)
     pub_plan, pub_made = plan_path(root, "publish"), r.publish / "publish.json"
-    if stale(pub_made, pub_plan, ep_made, clips_json):
+    if stale(pub_made, pub_plan, ep_made, clips_json) or r.interrupted("publish kit"):
         # exit 2 = the kit is made but has red checks: those are listed for the team, not a crash
         if not r.step("publish kit", py + ["clipengine.publish", str(root)], ok_codes=(0, 2)):
             return 1

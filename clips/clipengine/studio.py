@@ -5,6 +5,7 @@ Nothing in the engine is written for one show. Each studio keeps a `studio.json`
 finds it in this order:
 
   1. the file named by $CLIPENGINE_STUDIO
+     then Settings/studio.json in an installed studio's folder (~/Take One Studio)
   2. ~/Library/Application Support/Take One/studio.json   (a Mac with Take One)
   3. ~/.config/take-one-studio/studio.json                 (any computer)
   4. studio.json at the top of the engine's folder, or clips/studio.json   (a studio's own copy)
@@ -67,11 +68,23 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+def workspace() -> Path:
+    """The studio's own folder of an installed Take One Studio (Settings/, Episodes/, Reports/)."""
+    if os.environ.get("TOS_WORKSPACE"):
+        return Path(os.environ["TOS_WORKSPACE"]).expanduser()
+    f = Path.home() / ".config" / "take-one-studio" / "workspace"
+    try:
+        return Path(f.read_text().strip()).expanduser()
+    except OSError:
+        return Path.home() / "Take One Studio"
+
+
 def candidates() -> list[Path]:
     c: list[Path] = []
     if os.environ.get("CLIPENGINE_STUDIO"):
         c.append(Path(os.environ["CLIPENGINE_STUDIO"]).expanduser())
     home = Path.home()
+    c.append(workspace() / "Settings" / "studio.json")          # an installed Take One Studio
     c += [home / "Library" / "Application Support" / "Take One" / "studio.json",
           home / ".config" / "take-one-studio" / "studio.json",
           CLIPS.parent / "studio.json", CLIPS / "studio.json"]
