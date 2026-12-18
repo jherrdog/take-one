@@ -68,9 +68,15 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/real/Clips"
           shopt -s nullglob; files=(*.mp4 *.png *.fcpxml *.md *.json *.txt)
-          # the tag goes on the default branch: a GitHub token may not create a tag on a commit that changes a
-          # workflow file (HTTP 403 "Resource not accessible by integration"); the notes name the tested commit
-          gh release delete clip-engine-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create clip-engine-test "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
-            --prerelease --title "Clip engine: latest test run" --target "${{ github.event.repository.default_branch }}" \
-            --notes "Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
+          # Replace the files in place (never delete the release first: cloud sessions download the speech model
+          # from it, see CLAUDE-RUNBOOK.md). Its tag sits on the default branch: a GitHub token may not tag a
+          # commit that changes a workflow file (HTTP 403 "Resource not accessible by integration").
+          R=clip-engine-test
+          notes="Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
+          if gh release view "$R" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$R" "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$R" --notes "$notes" -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$R" "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
+              --prerelease --title "Clip engine: latest test run" --target "${{ github.event.repository.default_branch }}" --notes "$notes"
+          fi
