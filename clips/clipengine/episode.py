@@ -355,13 +355,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     L = []
     if kind == "title":
-        if isinstance(title, list):          # lines given by the plan
+        if isinstance(title, list) and len(title) == 2:          # two lines given by the plan
             line1 = captions._clean(title[0])
             rest = captions._clean(title[1]).split()
-        else:
-            words = captions._clean(title).split()
-            cut = max(1, len(words) // 2)
+        else:                                # one line, three lines or a plain title: split it in two
+            words = captions._clean(" ".join(title) if isinstance(title, list) else title).split()
+            cut = len(words) // 2
             line1, rest = " ".join(words[:cut]), words[cut:]
+        rest = rest or [""]
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
         L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}{SHOW_NAME}")
         L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
