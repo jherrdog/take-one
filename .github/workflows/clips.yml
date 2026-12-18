@@ -66,6 +66,7 @@ jobs:
         run: ./clips/tests/real_footage.sh "$RUNNER_TEMP/real"
 
       - name: Publish results
+        if: github.event_name == 'push'   # pull_request runs get a read-only token (403)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
