@@ -409,6 +409,14 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
                         f"{info['width']}x{info['height']}, {ld['lufs']} LUFS (want 1080x1920, -14)")
             clips.append(entry)
     check("Short clips", bool(clips), f"{len(clips)} vertical clips" if clips else "none yet (Make clips)")
+    from .quality import banned_hits   # studio.json "banned_words": never said, shown or written anywhere
+    said = Path(parts["srt"]).read_text(errors="ignore") if parts.get("srt") and Path(parts["srt"]).exists() else ""
+    words = [kit.get("episode", ""), said] + [x for p in kit.get("episode_posts", {}).values()
+                                              for x in (p.get("title", ""), p.get("text", ""))]
+    words += [x for c in clips for x in [c.get("title", "")] + [q.get("text", "") for q in c["posts"].values()]]
+    hits = banned_hits(*words)
+    check("No banned words", not hits, f"says \"{', '.join(hits)}\": cut it (episode.json drop_sentences) or "
+          "change the words" if hits else "clear")
     kit["clips"] = clips
     kit["checks"] = checks
     kit["ready"] = all(c["ok"] for c in checks if c["must"])

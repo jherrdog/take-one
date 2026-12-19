@@ -56,6 +56,13 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         out.append(("warn", f"opens on the warm-up word \"{kept[0]['w']}\" (the engine trims it; "
                             "better: start the clip on the line after it, or accept the trim)"))
 
+    from .quality import banned_hits
+    hits = banned_hits(" ".join(w["w"] for w in kept), c.get("title", ""), c.get("caption", ""), c.get("hook", ""),
+                       *(c.get("hashtags") or []))
+    if hits:
+        out.append(("fix", f"says \"{', '.join(hits)}\": this show never allows that word "
+                           "(pick a range without it, or drop that sentence)"))
+
     if c.get("hook"):
         # time on the short's clock: the first 2 s of kept talk
         t, said = 0.0, set()

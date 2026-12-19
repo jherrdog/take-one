@@ -40,7 +40,16 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
-BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face"}
+BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
+
+
+
+def banned_hits(*texts: str) -> list[str]:
+    """The studio's banned words (studio.json "banned_words") found in any of these texts: case-insensitive,
+    inside longer words too. A hit holds a short back and puts a red check in the publish kit."""
+    from .studio import CURRENT
+    blob = " ".join(t for t in texts if t).lower()
+    return [b for b in CURRENT.banned_words if b in blob]
 
 
 # ---------------------------------------------------------------- measuring
@@ -220,6 +229,12 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-45 s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
+
+    # words this studio never allows (studio.json "banned_words"): on screen, said, or in the post
+    on_screen = " ".join(" ".join(c["lines"]) for c in caps)
+    hits = banned_hits(on_screen, " ".join(w.get("w", "") for w in words or []), *[clip.get(k, "") for k in ("title", "caption", "hook")], *(clip.get("hashtags") or []))
+    checks.append(_ck("banned_words", "No banned words", "fail" if hits else "pass",
+                      f"says \"{', '.join(hits)}\" (this show's rule: never on anything it makes)" if hits else "clear"))
 
     # hook: claim on screen from frame 0, talking at once, no warm-up word, first words carry the hook
     hook_ev = [c for c in caps if c["style"] == "Hook"]

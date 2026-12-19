@@ -220,6 +220,12 @@ def main(argv=None) -> int:
             report[k] = "manual: drag the episode video into Spotify for Creators (no upload API)"
             continue
         plats, text, files = form_for(k, items[k], ap, a.rehearsal)
+        from .quality import banned_hits   # the last guard: words edited on the approval page count too
+        hits = banned_hits(*(v for _, v in text))
+        if hits:
+            report[k] = {"error": f"not posted: its words say \"{', '.join(hits)}\" (studio.json banned_words)"}
+            print(f"  NOT posting {k}: its words say \"{', '.join(hits)}\"", flush=True)
+            continue
         idem = f"{ap.get('episode_id', 'ep')}-{k}-{'rehearsal' if a.rehearsal else 'live'}"
         print(f"posting {k} -> {', '.join(plats)}", flush=True)
         when = None if a.rehearsal else when_for(k, items[k], ap)
