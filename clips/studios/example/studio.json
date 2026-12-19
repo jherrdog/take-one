@@ -1,0 +1,53 @@
+{
+  "_about": "The demo studio. Copy this file to clips/studio.json (./setup.sh does this), then make it yours: in Claude Code, run /studio-setup.",
+  "show": "Open Mic Lab",
+  "tagline": "Real talk from the studio",
+  "host": "Alex Rivera",
+  "about": "a conversation podcast recorded in a campus studio: guests, ideas and honest stories",
+  "topic_words": [
+    "learn",
+    "story",
+    "idea",
+    "student",
+    "research",
+    "future"
+  ],
+  "hashtags": [
+    "#podcast",
+    "#interview"
+  ],
+  "site": "https://example.org/podcast",
+  "site_label": "EXAMPLE.ORG/PODCAST",
+  "youtube": "",
+  "handle": "@openmiclab",
+  "colors": {
+    "light": "#F4F6FA",
+    "dark": "#12213A",
+    "accent": "#2D7FF9"
+  },
+  "fonts": {
+    "display": "Anton",
+    "display_file": "Anton-Regular.ttf",
+    "body": "Oswald",
+    "body_file": "Oswald-Variable.ttf"
+  },
+  "badge": null,
+  "cover": null,
+  "show_folder": null,
+  "approve_app": "the approval page",
+  "segments": {
+    "pitch": null
+  },
+  "posting": {
+    "service": "upload-post",
+    "profile": null,
+    "publish_to": [
+      "youtube",
+      "spotify",
+      "shorts",
+      "tiktok",
+      "instagram",
+      "linkedin"
+    ]
+  }
+}

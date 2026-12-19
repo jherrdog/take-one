@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from . import captions
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
@@ -56,6 +56,7 @@ def _find_soundfont() -> str | None:
     import os
     cands = [os.environ.get("CLIPENGINE_SOUNDFONT") or "", "/usr/share/sounds/sf2/FluidR3_GM.sf2",
              str(Path.home() / "Library/Application Support/Take One/FluidR3_GM.sf2"),
+             str(Path.home() / ".config/take-one-studio/FluidR3_GM.sf2"),
              *sorted(glob.glob("/opt/homebrew/share/soundfonts/*.sf[23]")),
              *sorted(glob.glob("/usr/local/share/soundfonts/*.sf[23]"))]
     return next((c for c in cands if c and Path(c).exists()), None)
@@ -65,6 +66,25 @@ SOUNDFONT = _find_soundfont() or "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 
 # ---------- picking the exact words ----------
+
+LEAD_WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", "anyway", "alright"}
+
+
+def _trim_lead(ws: list[dict]) -> list[dict]:
+    """A cold open line starts on its first real word: no "And", "So", "Like," and no false start
+    ("I, someone just paid me": a lone word cut off by a comma and a pause). Never trims a line away."""
+    i = 0
+    while i < len(ws) - 2:
+        w, nxt = ws[i], ws[i + 1]
+        bare = re.sub(r"[^a-z']", "", w["w"].lower())
+        false_start = (w["w"].endswith((",", "-", "—")) and len(bare) <= 4
+                       and (nxt["s"] - w["e"] > 0.35 or w["e"] - w["s"] < 0.05))
+        if bare in LEAD_WARMUP or false_start:
+            i += 1
+            continue
+        break
+    return ws[i:]
+
 
 def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
     words, by_id = tr["words"], {s["id"]: s for s in tr["sentences"]}
@@ -79,6 +99,8 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
                 if got == target:
                     ws = ws[i:]
                     break
+        else:
+            ws = _trim_lead(ws)
         if b.get("to"):
             target = [re.sub(r"[^a-z']", "", x) for x in b["to"].lower().split()]
             for i in range(len(ws) - len(target), -1, -1):
@@ -390,10 +412,66 @@ def bed_score(length: float, swell_at: float | None = None) -> Score:
     return sc
 
 
+
+# the mood a short's music follows: which chords, how fast the harmony moves, whether a pulse comes in
+MOODS = {
+    "lift":    {"prog": [["F", "C", "Dm", "Bb"], ["Bb", "F", "C", "C"]], "span": 3.0, "pulse": 0.75, "home": "F"},
+    "tension": {"prog": [["Dm", "Bb", "Gm", "A"]], "span": 2.4, "pulse": 0.375, "home": "Dm"},
+    "tender":  {"prog": [["F", "Dm", "Bb", "C"]], "span": 3.6, "pulse": None, "home": "F"},
+}
+
+
+def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift") -> Score:
+    """Music that follows a short: sparse under the first lines, building toward the best line (peak_at),
+    landing on the home chord with the last word (end_at) and breathing after it. It moves (the piano
+    doubles its pace once the story turns, a low pulse comes in) but it never plays a tune of its own
+    over the words: the voice stays the song."""
+    m = MOODS.get(mood) or MOODS["lift"]
+    sc = Score()
+    end_at = max(1.0, min(end_at, length))
+    peak_at = min(max(peak_at, 2.0), end_at)
+    t, k = 0.0, 0
+    while t < end_at - 0.1:
+        ch = CHORDS[m["prog"][(k // 4) % len(m["prog"])][k % 4]]
+        d = min(m["span"], end_at - t)
+        x = min(1.0, t / peak_at)                     # 0 -> 1 as the story builds
+        for p in ch[1:4]:
+            sc.note(t, d + 0.1, p, int(44 + 26 * x), STRINGS)
+        sc.note(t, d + 0.1, ch[0] - 12, int(40 + 24 * x), CELLO)
+        step = 0.75 if x < 0.45 else 0.375            # movement: the figure picks up once the story turns
+        fig = [ch[2] + 12, ch[4] + 12, ch[3] + 12, ch[4] + 12]
+        tt, n = t, 0
+        while tt < t + d - 0.05:
+            sc.note(tt, step * 1.8, fig[n % 4], int(48 + 16 * x) - (5 if n % 2 else 0), PIANO)
+            tt += step
+            n += 1
+        if m["pulse"] and x >= 0.5:                   # a low pulse under the build, never under the first lines
+            tt = t
+            while tt < t + d - 0.05:
+                sc.note(tt, m["pulse"] * 0.6, ch[0] - 12, int(38 + 30 * x), BASS)
+                tt += m["pulse"]
+        t += d
+        k += 1
+    sc.ramp(0, peak_at, STRINGS, 55, 100)
+    # the landing: the home chord on the last word, held and swelling, then gone
+    home, land = CHORDS[m["home"]], max(0.0, end_at - 0.05)
+    hold = max(0.6, length - land + 0.3)
+    for p in home[:4]:
+        sc.note(land, hold, p, 72, STRINGS)
+    sc.note(land, hold, home[0] - 12, 70, CELLO)
+    sc.note(land, hold, home[0] - 12, 58, BASS)
+    sc.note(land, 2.2, home[4] + 12, 64, PIANO)
+    sc.ramp(land, min(length, land + 1.0), STRINGS, 100, 118)
+    sc.ramp(max(land + 0.3, length - 0.9), length, STRINGS, 118, 0)
+    sc.ramp(max(land + 0.3, length - 0.9), length, PIANO, 100, 0)
+    return sc
+
 # ---------- picture ----------
 
 def letterbox_ass(total: float, bites_tl: list[tuple[float, dict]], words: list[dict], card_at: float) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+    from .brand import LETTERBOX
+    bars = ass_color(LETTERBOX)
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -403,9 +481,9 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
-Style: KW,Anton,170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
-Style: Box,Arial,10,{black},{black},{black},{black},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Cap,{DISPLAY_FONT},84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
+Style: KW,{DISPLAY_FONT},170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
+Style: Box,Arial,10,{bars},{bars},{bars},{bars},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

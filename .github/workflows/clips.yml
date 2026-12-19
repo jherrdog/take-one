@@ -25,6 +25,9 @@ jobs:
       - name: Shoot-day self-test (two phones + Take One screen and mic, clap, cue markers)
         run: python3 clips/tests/pipeline_selftest.py
 
+      - name: Editing playbook self-test
+        run: python3 clips/tests/playbook_selftest.py
+
       - name: Shorts (house style) self-test
         run: python3 clips/tests/shorts_selftest.py
 
@@ -37,6 +40,26 @@ jobs:
         run: python3 clips/tests/publish_selftest.py
       - name: Make-everything + drop-folder helper selftest
         run: python3 clips/tests/run_selftest.py
+      - name: Crash-safe resume self-test (sleep, restart, power loss mid-run)
+        run: python3 clips/tests/resume_selftest.py
+      - name: Title cards self-test
+        run: python3 clips/tests/cards_selftest.py
+      - name: Problem report self-test (no keys, media or transcripts in it)
+        run: python3 clips/tests/report_selftest.py
+      - name: Take-down self-test (cancel scheduled, delete live, never without --yes)
+        run: python3 clips/tests/takedown_selftest.py
+      - name: Story thumbnail self-test (3 words max, problem/answer split, measured)
+        run: python3 clips/tests/thumbnail_selftest.py
+      - name: Banned words self-test (never shown, said or posted)
+        run: python3 clips/tests/banned_selftest.py
+      - name: Music and endings self-test (builds with the story, under the words, last word lands)
+        run: python3 clips/tests/music_selftest.py
+      - name: Finished videos to the drive self-test (follows the drive by name, waits when unplugged, never deletes)
+        run: python3 clips/tests/deliver_selftest.py
+      - name: Backup self-test (copies only changes, never deletes, no keys)
+        run: python3 clips/tests/backup_selftest.py
+      - name: Neutral demo studio (no show-specific branding)
+        run: CLIPENGINE_STUDIO=clips/studios/example/studio.json python3 clips/tests/publish_selftest.py && cd clips && CLIPENGINE_STUDIO=studios/example/studio.json python3 -m clipengine.doctor --offline || true
 
       - name: Speech model (also published for cloud runs)
         run: |
@@ -56,7 +79,15 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/real/Clips"
           shopt -s nullglob; files=(*.mp4 *.png *.fcpxml *.md *.json *.txt)
-          gh release delete clip-engine-test --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
-          gh release create clip-engine-test "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
-            --prerelease --title "Clip engine: latest test run" --target "$GITHUB_SHA" \
-            --notes "Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
+          # Replace the files in place (never delete the release first: cloud sessions download the speech model
+          # from it, see CLAUDE-RUNBOOK.md). Its tag sits on the default branch: a GitHub token may not tag a
+          # commit that changes a workflow file (HTTP 403 "Resource not accessible by integration").
+          R=clip-engine-test
+          notes="Made automatically from ${GITHUB_SHA::7} on a real CC-licensed talking-head video (Ward Cunningham, Wikimedia Commons) with a simulated second camera. Also holds the speech model for cloud runs."
+          if gh release view "$R" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$R" "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$R" --notes "$notes" -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$R" "${files[@]}" "$GITHUB_WORKSPACE/whisper-small.en.tar.gz" -R "$GITHUB_REPOSITORY" \
+              --prerelease --title "Clip engine: latest test run" --target "${{ github.event.repository.default_branch }}" --notes "$notes"
+          fi

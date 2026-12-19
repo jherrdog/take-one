@@ -115,6 +115,9 @@ swap() {
   if [[ -d "$app" ]]; then mv "$app" "$old"; fi
   if mv "$PARK/Take One.app" "$app"; then
     rm -rf "$old"
+    # Tell macOS the app changed, so the Dock and Finder show the new build's icon without a restart.
+    touch "$app"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" 2>/dev/null || true
   else
     [[ -d "$old" ]] && mv "$old" "$app"      # put the old one back rather than leave nothing
   fi

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import wave
@@ -10,18 +11,44 @@ from pathlib import Path
 
 import numpy as np
 
+# Homebrew's plain "ffmpeg" lost libass and freetype in 2025 (no captions, no text), so the engine
+# prefers the keg-only "ffmpeg-full" when it's there. make-clips.sh installs it when it's missing.
+for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
+    if os.path.exists(os.path.join(_full, "ffmpeg")):
+        if not os.environ.get("PATH", "").startswith(_full):
+            os.environ["PATH"] = _full + os.pathsep + os.environ.get("PATH", "")
+        break
+
+
+def concat_line(p) -> str:
+    """One line of an ffmpeg concat list. A ' in the path (an episode called "You Can't Make Jesus Up")
+    must be written '\\'' or ffmpeg cuts the path short there."""
+    return "file '" + str(p).replace("'", "'\\''") + "'\n"
+
 
 def need(tool: str) -> str:
     path = shutil.which(tool)
     if not path:
-        raise SystemExit(f"{tool} is not installed. On a Mac: brew install ffmpeg")
+        raise SystemExit(f"{tool} is not installed. On a Mac: brew install ffmpeg-full")
     return path
+
+
+def has_captions() -> bool:
+    """True when this ffmpeg can burn in captions (libass)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.split()[1:2] == ["ass"] for line in out.splitlines() if len(line.split()) > 1)
 
 
 def run(cmd: list[str], quiet: bool = True) -> subprocess.CompletedProcess:
     res = subprocess.run(cmd, capture_output=quiet, text=True)
     if res.returncode != 0:
         tail = (res.stderr or "")[-2000:] if quiet else ""
+        if "No such filter: 'ass'" in tail or ("ass=" in " ".join(map(str, cmd)) and not has_captions()):
+            tail += ("\nThis Mac's ffmpeg can't draw captions (Homebrew's plain ffmpeg has no libass). "
+                     "Fix: brew install ffmpeg-full (make-clips.sh does it for you).")
         raise RuntimeError(f"command failed: {' '.join(map(str, cmd[:6]))} ...\n{tail}")
     return res
 
@@ -138,3 +165,57 @@ def movavg(x, k: int):
     lo = np.clip(idx - half, 0, len(x))
     hi = np.clip(idx - half + k, 0, len(x))
     return ((c[hi] - c[lo]) / k).astype(np.float32)
+
+
+# ---------------------------------------------------------------- HDR / log footage
+
+HDR_TRANSFERS = {"arib-std-b67": "HLG", "smpte2084": "HDR10/Dolby Vision (PQ)"}
+
+
+def color_info(path: Path) -> dict:
+    """The video's colour tags: transfer, primaries, pixel format."""
+    out = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+               "stream=color_transfer,color_primaries,color_space,pix_fmt", "-of", "json", str(path)]).stdout
+    s = (json.loads(out).get("streams") or [{}])[0]
+    return {k: s.get(k, "") for k in ("color_transfer", "color_primaries", "color_space", "pix_fmt")}
+
+
+def footage_kind(path: Path) -> tuple[str, str]:
+    """("sdr" | "hdr" | "log?", what to tell the team)."""
+    c = color_info(path)
+    if c["color_transfer"] in HDR_TRANSFERS:
+        return "hdr", (f"{path.name} is HDR ({HDR_TRANSFERS[c['color_transfer']]}). The engine tone-maps it to "
+                       "normal video, which takes extra time. Next time: turn HDR off in the camera settings.")
+    if c["color_primaries"] == "bt2020" and c["color_transfer"] not in ("bt709", "bt2020-10", "bt2020-12", ""):
+        return "log?", (f"{path.name} has wide-gamut colour tags ({c['color_transfer'] or 'unknown'} transfer): "
+                        "if it's Log footage (Apple Log, S-Log3), it will look flat and grey. Record in Rec.709/SDR.")
+    return "sdr", ""
+
+
+# mobius keeps normal-brightness skin and walls where they were (hable came out ~35% darker on a test)
+TONEMAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,"
+           "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+
+
+def sdr_copy(path: Path, work: Path, log=print) -> Path:
+    """HDR camera files (iPhone HDR is on by default) come out washed out or dark when they're cut,
+    captioned and encoded as normal video. Make a tone-mapped SDR copy once and use that instead.
+    SDR files are returned unchanged. The copy is cached by name, size and date."""
+    kind, note = footage_kind(path)
+    if note:
+        log(f"  ! {note}")
+    if kind != "hdr":
+        return path
+    st = path.stat()
+    out = work / "sdr" / f"{path.stem}-{st.st_size}-{int(st.st_mtime)}.mp4"
+    if out.exists() and out.stat().st_size > 0:
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part.mp4")
+    log(f"  making a normal (SDR) copy of {path.name} for editing...")
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-map", "0:v:0", "-map", "0:a?",
+         "-vf", TONEMAP, "-c:v", "libx264", "-preset", "fast", "-crf", "14",
+         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+         "-c:a", "copy", "-movflags", "+faststart", str(tmp)])
+    tmp.replace(out)
+    return out

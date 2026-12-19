@@ -9,7 +9,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUPPORT="$HOME/Library/Application Support/Take One"
 ENV="$SUPPORT/clip-engine-env"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export PATH="/opt/homebrew/opt/ffmpeg-full/bin:/usr/local/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 
 say_step() { printf "\n\033[1;31m▸\033[0m \033[1m%s\033[0m\n" "$1"; }
 
@@ -20,7 +20,7 @@ if [[ $# -lt 1 ]]; then
   set -- "$INPUT"
 fi
 
-printf "\033[1mPastor Builds Apps · clip engine\033[0m\n"
+printf "\033[1mTake One Studio · clip engine\033[0m\n"
 
 if ! command -v ffmpeg >/dev/null; then
   say_step "Installing ffmpeg (once)"
@@ -30,6 +30,12 @@ if ! command -v ffmpeg >/dev/null; then
     eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
   fi
   brew install ffmpeg
+fi
+
+if command -v brew >/dev/null && ! ffmpeg -hide_banner -filters 2>/dev/null | grep -qE '^ *[A-Z.]+ +ass '; then
+  say_step "Installing the full ffmpeg, for captions and on-screen text (once)"
+  brew install ffmpeg-full || echo "  (couldn't install ffmpeg-full: captions won't render)"
+  brew upgrade ffmpeg >/dev/null 2>&1 || true   # its shared libraries move on with ffmpeg-full's; keep plain ffmpeg working
 fi
 
 if ! command -v tesseract >/dev/null && command -v brew >/dev/null; then

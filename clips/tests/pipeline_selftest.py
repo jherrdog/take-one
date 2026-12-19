@@ -152,8 +152,8 @@ print("two cameras: ok")
 # 8. the journey pack is found from the episode folder, however deep the take is
 (ep / "Journey").mkdir()
 (ep / "Journey" / "journey.json").write_text("{}")
-assert journey.find_pack(main, ep / "Clips" / take.name, {}) == ep / "Journey" / "journey.json"
-assert journey.find_pack(take / "camera.mov", take / "Clips", {}) == ep / "Journey" / "journey.json"
+assert journey.find_pack(main, ep / "Clips" / take.name, {}) == (ep / "Journey" / "journey.json").resolve()
+assert journey.find_pack(take / "camera.mov", take / "Clips", {}) == (ep / "Journey" / "journey.json").resolve()
 print("journey pack: found from Raw/<take>")
 
 # 9. Episode 1 in two parts: joined into one, with subtitles and chapters moved along

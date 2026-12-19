@@ -1,6 +1,6 @@
-"""Vertical shorts in the show's "human" style (Jeremy, 2026-12-10).
+"""Vertical shorts in the show's "human" style (the host, 2026-12-10).
 
-The rule: keep it Jeremy and the show's ethos (human, real; less preacher, more cool stuff),
+The rule: keep it the host and the show's ethos (human, real; less preacher, more cool stuff),
 at the standard of the best short-form creators for this kind of show. What that means here,
 learned from tonight's research and his notes on the first trailer test ("too many close-ups
 and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
@@ -12,19 +12,29 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
   * Captions are calm: short phrases (2-4 words), clean sans, cream with a soft shadow,
     one key word in brand orange, a quick fade. No bounce, no per-word flashing.
   * No title card on top of his face: the first spoken line is the hook.
-  * The full PBA badge sits steady in the top-right corner from the first frame (inside the
+  * ONE THOUGHT, ONE LAYER OF WRITING (the host, 2026-12-18, after the first FYP shorts "drag on", read "like
+    non sequiturs" and had "writing on top of writing"): a short is one continuous range of the recording that
+    starts where the thought gets profound and stops where it ends, any length; never pieces from different
+    moments. The only words on screen are the captions: the plan's "hook" is the post's title and the cover's
+    words, never a headline box over the captions.
+  * The full show badge sits steady in the top-right corner from the first frame (inside the
     apps' safe area, below their top icons).
   * Sound: phone-mic cleanup (rumble, hiss, harsh "s"), gentle compression, -14 LUFS.
   * A light, natural grade: a little contrast and warmth, nothing stylised.
 
 Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
-creators to Jeremy: Wes Huff, Riley Brown, Jefferson Fisher):
-  * The hook headline stays until his first sentence lands (2.4-4 s), two balanced lines when long.
-  * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
+creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
+  * (retired 2026-12-18: a hook headline box over the captions; see ONE THOUGHT above)
+  * MUSIC THAT MOVES IT: the show's own composed music under every short (YouTube-safe), following the
+    story: sparse at first, building to the best line, landing with the last word. It ducks under his
+    words and breathes up in pauses, ~12 dB under his voice ("2/3 the video, 1/3 music"). Plan keys:
+    "mood": "lift" (hopeful, default) | "tension" (unresolved, pulsing) | "tender" (soft, no pulse);
+    "music_db" (+/- nudge); "music": "none" to drop it.
+  * THE LAST WORD LANDS: at least END_BEAT s after it (his next words, if any, are faded, not cut mid-word).
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
   * Two cameras: camera B comes in on a new thought only, never for the first, emphasis or last line.
 
-Plan fields used from a moments.json clip: start, end (or pieces), title, hook, drop_sentences, emphasis
+Plan fields used from a moments.json clip: start, end, title, hook (post title and cover words), drop_sentences, emphasis
 (sentence ids for the held tighter frame), keywords (words to colour), launch (end tag),
 broll ([{"at": sentence id or seconds, "video": path, "dur": s}]), look, voice, music, calm_wall.
 """
@@ -37,8 +47,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .brand import BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, run
+from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
+from .media import VideoInfo, concat_line, run
 from .reframe import track
 from .transcribe import FILLERS
 
@@ -50,6 +60,7 @@ MAX_GAP = 0.42          # pauses longer than this are cut
 LEAD, TAIL = 0.07, 0.16  # kept around words at a cut
 SENTENCE_TAIL = 0.34    # kept after a finished sentence (a breath after a strong line)
 MIN_PIECE = 0.35
+MIN_PAGE = 0.5         # a caption page stays at least this long (else it's joined to a neighbour)
 
 # framing (zoom 1.0 = the full height of a 16:9 source)
 BASE_ZOOM = 1.0
@@ -101,6 +112,11 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
+        # never open on the tail of a word that was left out (a trimmed "But" would still be heard
+        # and captioned): start no earlier than the end of the word before
+        before = [w["e"] for w in words if w["s"] < r[0]["s"] and w["e"] <= r[0]["s"] + 0.01]
+        if before:
+            s0 = max(s0, min(max(before), r[0]["s"]))
         e0 = min(r[-1]["e"] + tail, nxt)
         if not end_hold:
             e0 = min(e0, max(end, r[-1]["e"] + 0.03))   # never past the piece: what follows may be cut on purpose
@@ -140,6 +156,10 @@ def shots_for(segs: list[tuple[float, float]], emph: list[tuple[float, float]]) 
 def _face_stats(samples, lo: float, hi: float):
     pts = [d for t, d in samples if lo - 0.3 <= t <= hi + 0.3 and d]
     allp = [d for _, d in samples if d]
+    if pts and len(pts[0]) > 3:        # several people: frame whoever talks most in this shot
+        pid = max({d[3] for d in pts}, key=lambda q: sum(1 for d in pts if d[3] == q))
+        pts = [d for d in pts if d[3] == pid]
+        allp = [d for d in allp if d[3] == pid]
     if len(allp) >= 5:
         mx = float(np.median([d[0] for d in allp]))
         pts = [d for d in pts if abs(d[0] - mx) < 0.15] or pts
@@ -150,12 +170,50 @@ def _face_stats(samples, lo: float, hi: float):
     return tuple(float(np.median([d[i] for d in pts])) for i in range(3))
 
 
-def _cached_track(path: Path, lo: float, hi: float, cdir: Path):
+def split_at_speakers(shots: list[dict], samples, min_len: float = 1.0) -> list[dict]:
+    """Cut a shot where the talker changes, so each piece frames the person speaking."""
+    changes, last = [], None
+    for t, d in samples:
+        if d and len(d) > 3:
+            if last is not None and d[3] != last:
+                changes.append(t)
+            last = d[3]
+    out = []
+    for sh in shots:
+        cuts = [c for c in changes if sh["s"] + min_len <= c <= sh["e"] - min_len]
+        a = sh["s"]
+        for c in cuts + [sh["e"]]:
+            if c - a >= 0.3:
+                out.append({**sh, "s": a, "e": c})
+                a = c
+        if a < sh["e"] and out and out[-1]["e"] < sh["e"]:
+            out[-1]["e"] = sh["e"]
+    return out or shots
+
+
+def _several_people(path: Path, lo: float, hi: float) -> bool:
+    """A quick look (6 frames): are two or more people in this camera's shot?"""
+    from .media import gray_frames
+    from .reframe import all_faces
+    n = []
+    for _, g in gray_frames(path, lo, max(0.5, hi - lo), 6 / max(0.5, hi - lo), width=640):
+        n.append(len(all_faces(g)))
+    return bool(n) and float(np.median(n)) >= 2
+
+
+def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
     key = cdir.parent / "faces" / f"{path.name}-{lo:.2f}-{hi:.2f}.json"
     if key.exists():
         return [(t, tuple(d) if d else None) for t, d in json.loads(key.read_text())]
-    tr = track(path, lo, hi)
+    tr = None
+    if _several_people(path, lo, hi):
+        from .reframe import speaker_samples, track_people
+        tp = track_people(path, lo, hi)
+        if tp["people"]:
+            tr = speaker_samples(tp, words)
+    if tr is None:
+        tr = track(path, lo, hi)
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text(json.dumps([(t, list(d) if d else None) for t, d in tr]))
     return tr
@@ -280,7 +338,26 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0) -> list[list[dict]]:
+CAP_MAX_PX = 880       # widest one-line caption page (frame 1080, the gate allows 960 with padding)
+
+
+def _cap_px(text: str) -> float:
+    """Width of a caption line in pixels as libass draws it (the quality gate's own measure)."""
+    try:
+        from .quality import _styles, _text_width
+        font, size, sp, pad, _ = _styles()["Cap"]
+        return float(_text_width(text, font, size, sp) + 2 * pad)
+    except Exception:
+        return len(text) * 40.0
+
+
+def _balance(ws: list[str]) -> int:
+    """Where to break a page into two lines of about the same width."""
+    return min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))) if len(ws) > 1 else 1
+
+
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0,
+            two_lines_from: float = 0.0) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -328,16 +405,46 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 merged[-1] = both
                 continue
         merged.append(p)
-    if min_page:
-        # the quality gate's fix for pages that flash by when he talks fast: join a too-quick page to the next
-        steady = []
-        for p in merged:
-            if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
-                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 2:
-                steady[-1] = steady[-1] + p
+    # a page on screen for under min_page (fast talk, tight jump cuts) can't be read: join it to the
+    # next page, or the one before, when the result still fits on one line
+    min_page = max(min_page, MIN_PAGE)
+
+    def shown(i, pages):
+        end = pages[i + 1][0]["s"] if i + 1 < len(pages) else pages[i][-1]["e"] + 0.45
+        return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
+
+    def joinable(p, q):
+        # one line when it fits; else two balanced lines (only for pages too quick to read alone)
+        both = p + q
+        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
+            return False                     # never run two sentences into one page
+        if len(both) <= max_words + 2 and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2:
+            return True
+        if len(both) <= max_words + 3 and _cap_px(" ".join(x["w"] for x in both)) <= CAP_MAX_PX:
+            return True                      # still one line: measured, it fits the frame
+        if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
+            return False
+        k = _balance([x["w"] for x in both])
+        return len(both) <= 2 * max_words and max(len(" ".join(x["w"] for x in both[:k])),
+                                                  len(" ".join(x["w"] for x in both[k:]))) <= max_chars + 2
+
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(merged)):
+            n = len(merged[i])
+            d = shown(i, merged)
+            if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
+                continue
+            if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
+                    and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
+                merged[i:i + 2] = [merged[i] + merged[i + 1]]
+            elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
+                merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
             else:
-                steady.append(p)
-        merged = steady
+                continue
+            changed = True
+            break
     return merged
 
 
@@ -383,15 +490,17 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,Inter,90,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,6,1.5,5,80,80,0,1
-Style: Hook,Anton,118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Hook,{DISPLAY_FONT},118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
 Style: Tag,Inter,40,{black},{black},{cream},{cream},-1,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
-Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
+Style: TagName,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [head]
-    pg = phrases(words, max_chars=max_chars, min_page=min_page)
+    first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
+    hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
+    pg = phrases(words, max_chars=max_chars, min_page=min_page, two_lines_from=hook_end + 0.1 if hook else 0.0)
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
@@ -406,22 +515,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
+        if len(page) > 1 and len(" ".join(w["w"] for w in page)) > max_chars + 2 \
+                and _cap_px(" ".join(w["w"] for w in page)) > CAP_MAX_PX:
+            k = _balance([w["w"] for w in page])
+            txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
         lines.append(f"Dialogue: 0,{_ts(s if s > 0.1 else 0)},{_ts(e)},Cap,,0,0,0,,{{\\pos({W // 2},{CAP_Y}){fade}}}" + " ".join(txt))
     if hook:
         # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here).
         # It stays until his first sentence lands (2.4-4 s), so a muted viewer can read it twice.
-        first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
-        hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
         hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
+        # never lower than the captions' top: the quality gate's "hook lower" fix pushed the box over
+        # his first words (seen on 3 of 5 test episodes, 2026-12-18). Half the box: ~74 px a line + border.
+        half = 30 + 74 * (hook_txt.count(r"\N") + 1)
+        hy = min(hook_y - (62 if chr(92) in hook_txt else 0), CAP_Y - 72 - half)
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{hook_y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
+                     f"{{\\an5\\pos({W // 2},{hy})\\fad(0,160)}}{hook_txt}")
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}PASTOR BUILDS APPS")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}{SHOW_NAME}")
         lines.append(f"Dialogue: 2,{_ts(a + 0.12)},{_ts(length)},Tag,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}NEW SHOW  ·  LAUNCHING SOON")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}{LAUNCH_KICKER}")
     return "\n".join(lines) + "\n"
 
 
@@ -482,9 +597,10 @@ def hum_notches(audio: Path, t0: float, t1: float, room_tone: tuple[float, float
     return ",".join(f"bandreject=f={hz:.1f}:width_type=q:w=30" for hz in out)
 
 
-def _integrated(path: Path) -> float | None:
+def _integrated(path: Path, upto: float | None = None) -> float | None:
     import subprocess
-    r = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-map", "0:a", "-af", "ebur128", "-f", "null", "-"],
+    r = subprocess.run(["ffmpeg", "-nostats", *(["-t", f"{upto:.3f}"] if upto else []), "-i", str(path),
+                        "-map", "0:a", "-af", "ebur128", "-f", "null", "-"],
                        capture_output=True, text=True)
     m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
     return float(m[-1]) if m else None
@@ -538,7 +654,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cover,Anton,128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
+Style: Cover,{DISPLAY_FONT},128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -555,7 +671,8 @@ Dialogue: 0,0:00:00.00,0:00:05.00,Cover,,0,0,0,,{{\\an5\\pos({W // 2},{HOOK_Y + 
 # ---------------------------------------------------------------- the clip
 
 def _ass_path(p: Path) -> str:
-    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+    from .render import _ass_path as same     # one escaper: render's handles a ' in the folder name
+    return same(p)
 
 
 def split_for_angles(shots: list[dict], words: list[dict], min_len: float = 2.6) -> list[dict]:
@@ -602,30 +719,63 @@ def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
     return out
 
 
-def music_bed(length: float, swell_at: float | None, cdir: Path, level_lufs: float = -31.0) -> Path | None:
-    """The show's own quiet piano-and-strings bed (composed here, so it's safe on YouTube): it makes every
-    short sound like the same show, the way a known podcast's sting does. It sits far under his voice
-    and lifts gently under the end tag."""
+MUSIC_GAP = 12.0   # dB the music sits under his voice while he talks ("2/3 the video, 1/3 music")
+END_BEAT = 0.8     # seconds kept after his last word, so it lands instead of being cut off
+
+
+def end_beat(segs: list[tuple[float, float]], words: list[dict], sources, beat: float = END_BEAT
+             ) -> tuple[list[tuple[float, float]], float | None]:
+    """Let the last word land: the last piece runs at least `beat` past his last word. If he goes straight
+    on into his next sentence, the picture keeps running on him but that sound is faded out (and never
+    captioned): the music carries the beat, the way editors end on a reaction. Returns (segs, mute_at)."""
+    if not segs or beat <= 0:
+        return segs, None
+    s0, e0 = segs[-1]
+    said = [w for w in words if s0 <= (w["s"] + w["e"]) / 2 <= e0]
+    if not said:
+        return segs, None
+    le = max(w["e"] for w in said)
+    cover = max((off + v.duration for v, off in sources if off - 0.01 <= s0), default=e0)
+    want = min(le + beat, cover - 0.02)
+    if e0 >= want:
+        return segs, None
+    nxt = [w["s"] for w in words if w["s"] >= le - 0.02 and not any(w is x for x in said)]
+    mute = max(le + 0.05, min(nxt) - 0.03) if nxt and min(nxt) < want else None
+    return segs[:-1] + [(s0, want)], mute
+
+
+def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
+              db: float = 0.0, launch: bool = False) -> dict | None:
+    """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
+    follows the story: sparse under the first lines, building to the best line, landing on the home chord
+    with the last word and lifting after it. It ducks under his words and breathes back up in his pauses,
+    so it moves with what he says, and it's set MUSIC_GAP dB under his voice (measured, not guessed):
+    there to be felt, never over the words. db: the plan's nudge (+ louder, - quieter)."""
     try:
         from . import coldopen as co
         import wave
-        x = co.render_score(co.bed_score(length + 0.5, swell_at=swell_at), cdir, "short_bed", length + 0.5)
-    except Exception as e:   # no synth: the short still gets made, just without the bed
-        print(f"    (music bed skipped: {e})")
+        x = co.render_score(co.story_score(length + 0.5, peak_at, end_at, mood), cdir, "short_music", length + 0.5)
+    except Exception as e:   # no synth: the short still gets made, just without music
+        print(f"    (music skipped: {e})")
         return None
-    raw = cdir / "bed-raw.wav"
+    raw = cdir / "music-raw.wav"
     pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
     with wave.open(str(raw), "wb") as w:
         w.setnchannels(pcm.shape[1] if pcm.ndim == 2 else 1)
         w.setsampwidth(2)
         w.setframerate(co.SR)
         w.writeframes(pcm.tobytes())
-    out = cdir / "bed.wav"
-    i = _integrated(raw)
-    gain = (level_lufs - i) if i is not None and i > -70 else -20.0
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-af", f"volume={gain:.2f}dB,aresample=48000",
-         "-ac", "2", str(out)])
-    return out
+    lift, up = end_at + 0.05, (1.6 if launch else 1.0)
+    out = cdir / "music.wav"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(voice_wav), "-filter_complex",
+         "[0:a]aresample=48000,aformat=channel_layouts=stereo[m];[1:a]aformat=channel_layouts=stereo[k];"
+         "[m][k]sidechaincompress=threshold=0.1:ratio=2:attack=40:release=600:makeup=1[d];"
+         f"[d]volume='if(gte(t,{lift:.2f}),1+{up}*min(1,(t-{lift:.2f})/0.6),1)':eval=frame,afade=t=in:d=0.4[o]",
+         "-map", "[o]", "-t", f"{length:.3f}", str(out)])
+    gap = MUSIC_GAP - db
+    v, m = _integrated(voice_wav, end_at), _integrated(out, end_at)
+    gain = (v - gap - m) if v is not None and m is not None and m > -70 else -12.0
+    return {"file": out, "gain_db": round(gain, 2), "gap_db": gap, "mood": mood}
 
 
 def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], audio: Path, audio_offset: float,
@@ -645,6 +795,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0
         segs += segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, end_hold=hold)
+    segs, mute_at = end_beat(segs, words, sources, float(clip.get("end_beat") or END_BEAT))
     start, end = pieces[0][0], pieces[-1][1]
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     shots = shots_for(segs, emph)
@@ -675,7 +826,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 continue
             lo = max(off, min(a for a, _ in mine) - 0.5)
             hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
-            tr = _cached_track(v.path, lo - off, hi - off, cdir)
+            tr = _cached_track(v.path, lo - off, hi - off, cdir,
+                               [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if lo <= w["s"] <= hi])
             smp += [(t + off, d) for t, d in tr]
             fnd += sum(1 for _, d in tr if d)
         smp.sort(key=lambda x: x[0])
@@ -687,6 +839,23 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         log(f"    camera {'AB'[k]}: face found in {fnd}/{len(smp)} sampled frames")
         cam_samples.append(smp)
         cam_cx.append(_face_stats(smp, start, end)[0])
+    if two_cam and len(cam_samples) > 1:
+        # camera B is only worth cutting to if it frames him like A does: a B shot that's much tighter
+        # reads as the odd close-up the quality gate holds back, and a crown near the top gets cut off
+        bh = [d[2] for _, d in cam_samples[1] if d]
+        by = [d[1] - d[2] / 2 for _, d in cam_samples[1] if d]
+        if bh:
+            fh_b, top_b = float(np.median(bh)), float(np.percentile(by, 10))
+            if fh_b > 0.36 or top_b - 0.4 * fh_b < 0.02:
+                log(f"    camera B is too tight for vertical shorts (face {fh_b * 100:.0f}% of the frame height): "
+                    "this short stays on camera A")
+                two_cam = False
+                angles = [0] * len(shots)
+    people_mode = any(d and len(d) > 3 for _, d in cam_samples[0])
+    if people_mode:
+        shots = split_at_speakers(shots, cam_samples[0])
+        angles = choose_angles(shots, two_cam)
+        log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
 
     parts, remap, pos = [], [], 0.0
     for i, sh in enumerate(shots):
@@ -709,7 +878,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         pos += nf / FPS
     length = pos
     lst = cdir / "list.txt"
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     video = cdir / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(video)])
 
@@ -743,6 +912,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
 
     cw = []
     for w in words:
+        if mute_at is not None and w["s"] >= mute_at:
+            continue
         m = (w["s"] + w["e"]) / 2
         for a, b, p0 in remap:
             if a <= m < b:
@@ -751,15 +922,19 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
-                               cw[-1]["e"] if cw else None, clip.get("hook"),
+                               cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
                                min_page=float(clip.get("cap_min_page") or 0.0)))
 
+    # his voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
     for i, (a, b, _) in enumerate(remap):
         dd = b - a
-        chain.append(f"[1:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:d=0.012,afade=t=out:st={max(0, dd - 0.018):.4f}:d=0.018[a{i}]")
+        fo, fd = dd - 0.018, 0.018
+        if mute_at is not None and b > mute_at:        # the end beat: his next words are never heard
+            fo, fd = max(0.0, min(dd - 0.04, mute_at - a - 0.04)), 0.04
+        chain.append(f"[0:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
+                     f"afade=t=in:d=0.012,afade=t=out:st={fo:.4f}:d={fd}[a{i}]")
         labels.append(f"[a{i}]")
     voice = voice or clip.get("voice") or ("mv7" if two_cam else "phone")
     notch = hum_notches(audio, start + audio_offset, end + audio_offset,
@@ -767,31 +942,31 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     if notch:
         log(f"    hum removed: {notch.count('bandreject')} narrow notch(es)")
     vchain = ",".join(x for x in (notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
-    last_word = None
-    for w in words:
-        m = (w["s"] + w["e"]) / 2
-        for a, b, p0 in remap:
-            if a <= m < b:
-                last_word = max(last_word or 0.0, p0 + min(b - a, w["e"] - a))
-    bed = None if (clip.get("music") or "bed") == "none" else \
-        music_bed(length, (last_word + 0.1) if clip.get("launch") and last_word else None, cdir)
-    if bed:
-        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000[voice]")
-        lift = f"{(last_word or length) + 0.05:.2f}"
-        chain.append(f"[3:a]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,"
-                     f"volume='if(gte(t,{lift}),1+1.8*min(1,(t-{lift})/0.6),1)':eval=frame,"
-                     f"afade=t=in:d=0.4[bed]")
-        chain.append("[voice][bed]amix=inputs=2:normalize=0:duration=first,"
-                     f"afade=t=out:st={max(0, length - 0.35):.2f}:d=0.35,aresample=48000[aout]")
-    else:
-        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},"
-                     f"afade=t=out:st={max(0, length - 0.25):.2f}:d=0.25,aresample=48000[aout]")
+    chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000,"
+                 "aformat=channel_layouts=stereo[voice]")
+    vwav = cdir / "voice.wav"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(audio), "-filter_complex", ";".join(chain), "-map", "[voice]",
+         "-t", f"{length:.3f}", str(vwav)])
+    last_word = max((w["e"] for w in cw), default=None)
+    music = None
+    if (clip.get("music") or "bed") != "none":
+        # the build peaks on the best line, which the picking rules put last: where the last sentence starts
+        ends = [j for j, w in enumerate(cw[:-1]) if _sentence_end(w["w"])]
+        peak = cw[ends[-1] + 1]["s"] if ends else 0.7 * (last_word or length)
+        music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
+                          float(clip.get("music_db") or 0.0), bool(clip.get("launch")))
+    out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade his last word
     fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
-          f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];" + ";".join(chain))
+          f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];")
+    if music:
+        fc += (f"[3:a]volume={music['gain_db']:.2f}dB[mu];[1:a][mu]amix=inputs=2:normalize=0:duration=first,"
+               f"afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]")
+    else:
+        fc += f"[1:a]afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]"
     final = out_dir / f"{name}.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(audio), "-loop", "1", "-i", str(BADGE),
-         *(["-i", str(bed)] if bed else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(vwav), "-loop", "1", "-i", str(BADGE),
+         *(["-i", str(music["file"])] if music else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart",
          "-t", f"{length:.3f}", str(final)])
@@ -803,7 +978,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
             "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
-            "music": "bed" if bed else "none",
+            "music": music["mood"] if music else "none",
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),
-                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)]}}
+                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)
+                                   and (mute_at is None or w["s"] < mute_at)],
+                    **({"voice_stem": str(vwav), "music_stem": str(music["file"]), "music_gain_db": music["gain_db"],
+                        "music_gap": music["gap_db"], "talk_end": last_word} if music else {})}}

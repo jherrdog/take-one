@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import re
 import subprocess
 import wave
@@ -25,8 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import broll, captions, cues, journey
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
+from . import broll, captions, cues, journey, playbook
+from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import movavg, probe, run
 from .reframe import track
 from .sync import find_offset
@@ -144,11 +145,20 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
         pauses = [(a["e"] + b["s"]) / 2 for a, b in zip(words, words[1:])
                   if p["s"] + 4 < a["e"] < p["e"] - 3 and (b["s"] - a["e"] > 0.18 or re.search(r"[.?!,]$", a["w"]))]
         t = p["s"]
+        # LF-PACE-VARY: real edits vary their shot lengths (film research: a 1/f pattern), so each shot
+        # aims for its own length in 6.5-10.5 s instead of a fixed ~8.5 s timer. Seeded by the piece's
+        # time: the same plan always cuts the same way.
+        rng = random.Random(int(p["s"] * 1000))
         while p["e"] - t > MAX_SHOT + 3:
             cands = [x for x in pauses if t + 6 <= x <= t + MAX_SHOT]
             if not cands:
-                break
-            t = round(min(cands, key=lambda x: abs(x - (t + 8.5))) * FPS) / FPS
+                # no pause in the window: cut at the next one after it (was: stop cutting, which left
+                # the rest of a long piece, sometimes minutes, on one framing)
+                cands = [x for x in pauses if x > t + MAX_SHOT][:1]
+                if not cands:
+                    break
+            aim = t + rng.uniform(6.5, 10.5)
+            t = round(min(cands, key=lambda x: abs(x - aim)) * FPS) / FPS
             bounds.append(t)
         bounds.append(p["e"])
         for a, b in zip(bounds, bounds[1:]):
@@ -236,7 +246,7 @@ from .brand import PITCH_URL, PITCH_RULE
 
 def is_pitch(title: str) -> bool:
     """The Pitch an App segment: any chapter whose name says "pitch an app"."""
-    return "pitch an app" in title.lower()
+    return bool(PITCH_URL) and "pitch an app" in title.lower()
 
 
 def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) -> list[str]:
@@ -281,25 +291,28 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Name,Anton,86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
-Style: Role,Oswald,38,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
-Style: ChapK,Oswald,34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
-Style: ChapT,Anton,70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
-Style: Bug,Oswald,26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
-Style: Cap,Anton,96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
-Style: PitchK,Anton,60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
-Style: Stamp,Anton,120,{cream},{cream},{red},{red},0,0,0,0,100,100,2,0,3,22,0,5,0,0,0,1
-Style: Url,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,8,0,0,60,1
+Style: Name,{DISPLAY_FONT},86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
+Style: Role,{BODY_FONT},38,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: ChapK,{BODY_FONT},34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
+Style: ChapT,{DISPLAY_FONT},70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
+Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
+Style: Cap,{DISPLAY_FONT},96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
+Style: PitchK,{DISPLAY_FONT},60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
+Style: Stamp,{DISPLAY_FONT},120,{cream},{cream},{red},{red},0,0,0,0,100,100,2,0,3,22,0,5,0,0,0,1
+Style: Url,{BODY_FONT},40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,8,0,0,60,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
-    # corner bug: the PBA badge is overlaid in the render (brand.badge_overlay), not drawn here
+    # corner bug: the show badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
     t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
-    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{plan['host']}")
-    out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{plan['host_role']}")
+    from .studio import CURRENT as _studio
+    host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{host}")
+    if role:
+        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
     # chapter cards (skip the first: it opens on the host lower third)
     for i, (t, title) in enumerate(chapters_edit):
         if is_pitch(title):
@@ -341,35 +354,43 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Small,Oswald,50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
-Style: Big,Anton,200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
-Style: Mid,Anton,220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
-Style: Bar,Oswald,42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
-Style: Url,Oswald,52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
+Style: Small,{BODY_FONT},50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
+Style: Big,{DISPLAY_FONT},200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
+Style: Mid,{DISPLAY_FONT},220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
+Style: Bar,{BODY_FONT},42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
+Style: Url,{BODY_FONT},52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     L = []
     if kind == "title":
-        if isinstance(title, list):          # lines given by the plan
+        if isinstance(title, list) and len(title) == 2:          # two lines given by the plan
             line1 = captions._clean(title[0])
             rest = captions._clean(title[1]).split()
-        else:
-            words = captions._clean(title).split()
-            cut = max(1, len(words) // 2)
+        else:                                # one line, three lines or a plain title: split it in two
+            words = captions._clean(" ".join(title) if isinstance(title, list) else title).split()
+            cut = len(words) // 2
             line1, rest = " ".join(words[:cut]), words[cut:]
+        rest = rest or [""]
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}PASTOR BUILDS APPS")
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}{SHOW_NAME}")
         L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
         L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},700)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line2} {{\\c{red}&}}{last}")
     else:  # outro: lockup in the top half, room below for YouTube's end screen
-        L.append(f"Dialogue: 0,{_ts(0)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},110)\\fad(250,400)}}PASTOR")
-        L.append(f"Dialogue: 0,{_ts(0.05)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},246)\\fad(250,400)}}BUILDS")
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},382)\\fad(250,400)}}{{\\c{red}&}}APPS")
-        L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},530)\\fad(250,400)}}LOOK AT WHAT AI CAN DO  |  LOOK AT WHAT AI CAN DO TO US")
-        L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}PASTORBUILDSAPPS.COM")
-        L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
+        n = len(TITLE_LINES)
+        step = 136 if n <= 3 else int(408 / n)
+        for i, line in enumerate(TITLE_LINES):
+            col = f"{{\\c{red}&}}" if i == n - 1 else ""
+            k = fit_pct(line, 220, W * 0.9)
+            L.append(f"Dialogue: 0,{_ts(0.05 * i)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},{110 + step * i})\\fad(250,400)\\fscx{k}\\fscy{k}}}{col}{line}")
+        y = 110 + step * (n - 1) + 148
+        if TAGLINE:
+            L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)}}{TAGLINE}")
+        if SITE_LABEL:
+            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}{SITE_LABEL}")
+        if PITCH_URL:
+            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 
@@ -382,6 +403,50 @@ def pad_music(length: float, fade_in: float = 0.8, fade_out: float = 2.0, vol: f
     env = np.minimum(1, t / fade_in) * np.minimum(1, np.maximum(0, (length - t) / fade_out))
     x = x * env * (0.85 + 0.15 * np.sin(2 * np.pi * 0.25 * t))
     return (x / max(1e-6, np.abs(x).max()) * vol).astype(np.float32)
+
+
+def _loudness(path: Path) -> tuple[float, float]:
+    """(integrated LUFS, true peak dBTP) of a finished file, measured the way the platforms measure it."""
+    import re
+    out = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af", "ebur128=peak=true",
+                          "-f", "null", "-"], capture_output=True, text=True).stderr
+    summ = out[out.rfind("Summary:"):]
+    i = re.search(r"I:\s+(-?[\d.]+) LUFS", summ)
+    tp = re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summ)
+    return (float(i.group(1)) if i else -70.0, float(tp.group(1)) if tp and tp.group(1) != "-inf" else -70.0)
+
+
+def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: float = -1.0) -> tuple[float, float]:
+    """Put the final sound on the picture at -14 LUFS with the true peak under -1 dBTP AFTER AAC encoding.
+
+    A limiter at 4x the sample rate catches the peaks between samples, but AAC encoding can still push a sharp
+    transient up by 2 dB (the 2026-12-18 pipeline test: -2.0 dB out of the limiter, 0.0 dBTP in the AAC file,
+    on the cold open's first hit). So the file is measured after encoding and, if it's off, made again with
+    the gain and the limiter corrected by what was measured (at most 3 tries; the best one is kept)."""
+    gain, limit, best = 0.0, 0.79, None
+    norm = _final_loudness(mix)   # a measured two-pass loudnorm first, so the first try is usually already right
+    for attempt in range(3):
+        tmp = out.with_name(f".{out.stem}-master{attempt}{out.suffix}")
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(mix), "-map", "0:v", "-map", "1:a",
+             "-af", f"{norm}volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
+                    "aresample=48000",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
+             str(tmp)])
+        i, tp = _loudness(tmp)
+        miss = max(0.0, tp - ceiling + 0.2) * 3 + max(0.0, abs(i - lufs) - 0.5)
+        if best is None or miss < best[0]:
+            if best:
+                best[1].unlink(missing_ok=True)
+            best = (miss, tmp, i, tp)
+        else:
+            tmp.unlink(missing_ok=True)
+        if tp <= ceiling - 0.1 and abs(i - lufs) <= 0.5:
+            break
+        gain += max(-4.0, min(4.0, lufs - i))
+        if tp > ceiling - 0.2:
+            limit *= 10 ** (-(tp - ceiling + 0.4) / 20)
+    best[1].replace(out)
+    return best[2], best[3]
 
 
 def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
@@ -535,6 +600,20 @@ def fmt_chapter(t: float) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+
+def _final_loudness(wav: Path, target: str = "I=-14:TP=-1.5:LRA=11") -> str:
+    """A measured (two-pass, linear) loudnorm for the finished mix, as a filter prefix; '' if it can't measure."""
+    import re
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(wav), "-af",
+                        f"loudnorm={target}:print_format=json", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+    if not m:
+        return ""
+    j = json.loads(m.group(0))
+    return (f"loudnorm={target}:measured_I={j['input_i']}:measured_TP={j['input_tp']}:measured_LRA={j['input_lra']}"
+            f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true,aresample={SR},")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.episode")
     ap.add_argument("video", help="the camera video (any size; 16:9)")
@@ -557,7 +636,7 @@ def main(argv=None) -> int:
     ap.add_argument("--screen", action="append", default=[],
                     help="screen recording, Take One take folder or folder of them to cut to (default: the "
                          "episode's Screen folder, or episode.json's screen.sources)")
-    ap.add_argument("--cues", help="cue-markers.json from the PBA app's filming viewer (default: found next to the "
+    ap.add_argument("--cues", help="cue-markers.json from the filming viewer (default: found next to the "
                     "video or in the episode's Raw folder; used for chapters when episode.json has none)")
     ap.add_argument("--no-screen", action="store_true", help="no screen-recording cut-ins")
     ap.add_argument("--journey", help="the episode's journey pack (journey.json); default: episode.json's "
@@ -784,16 +863,16 @@ def main(argv=None) -> int:
     audio_all /= max(1.0, np.abs(audio_all).max() / 0.97)
     mix = work / "episode_audio.wav"
     write_wav(mix, audio_all.reshape(-1), channels=2)
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-         # a peak limiter at -1.5 dB so the AAC file stays under -1 dBTP (YouTube/Spotify spec; the
-         # practice episode measured -0.3 dBTP without it)
-         "-af", "alimiter=limit=0.84:attack=2:release=50:level=false",
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
-         str(episode)])
+    master(joined, mix, episode)
 
     offset = hook_len + title_len
     srt(words_edit, clips / "episode.srt", offset)
-    ch_lines = ([] if args.no_open else ["0:00 Cold open"]) + [f"{fmt_chapter(t + offset)} {n}" for t, n in chapters_edit]
+    # LF-CHAPTERS: YouTube shows no chapters at all if one breaks its rules (0:00 first, 3+, 10 s+ each)
+    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, "Cold open")])
+                                            + [(t + offset, n) for t, n in chapters_edit])
+    for n in ch_notes:
+        print(f"chapters: {n}")
+    ch_lines = [f"{fmt_chapter(t)} {n}" for t, n in yt_ch]
     (clips / "episode-chapters.txt").write_text("\n".join(ch_lines) + "\n")
     meta = {"length": round(probe(episode).duration, 2), "main_length": round(main_len, 2), "pieces": len(pieces),
             "shots": len(shots), "kept_minutes": round(kept / 60, 2), "chapters": ch_lines,
@@ -804,6 +883,18 @@ def main(argv=None) -> int:
             "journey_steps": [{"at_episode": fmt_chapter(i["s"] + offset), "length": round(i["e"] - i["s"], 1),
                                "step": i["step"]["n"], "label": i["label"], "sentence": i["sentence"]}
                               for i in inserts if i.get("kind") == "journey"]}
+    # what the study of top podcasts would flag (never blocks; see clipengine/playbook.py, clips/knowledge/)
+    holds, held = [], 0.0
+    for i, sh in enumerate(shots):
+        held += sh["e"] - sh["s"]
+        if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
+            holds.append(round(held, 2))
+            held = 0.0
+    meta.update({"title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
+                 "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds})
+    pb = playbook.check_episode(meta, plan["title"], playbook._cold_open_text(clips))
+    meta["playbook"] = [{"level": lvl, "rule": rid, "note": msg} for lvl, rid, msg in pb]
+    print(playbook.report(pb))
     # what was made (not the plan: Claude often keeps the plan, episode.json, in this same folder)
     (clips / "episode-made.json").write_text(json.dumps(meta, indent=1))
     # the Final Cut timeline: always made. On the Mac the video IS the original; from the cloud, pass
@@ -831,7 +922,7 @@ def main(argv=None) -> int:
 
 
 def deliver(clips: Path, title: str) -> Path | None:
-    """Put the finished episode where Jeremy looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
+    """Put the finished episode where the host looks for it: <Episode>/Episode/ (next to Raw and Clips)."""
     root = next((d for d in [clips, *clips.resolve().parents][:4] if (d / "Raw").is_dir()), None)
     if root is None:
         return None

@@ -1,6 +1,6 @@
-"""The quality gate: every short is checked against Jeremy's bar before he ever sees it.
+"""The quality gate: every short is checked against the house bar before he ever sees it.
 
-Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
+the house bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
 (Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
 
   hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
@@ -10,13 +10,16 @@ Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of th
   captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
               never covers his face; the hook headline never covers his face
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
-  badge       the full PBA badge is in the top-right corner at the start, middle and end
+  badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
-  length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
-  ending      a held beat after his last word, ending on a finished sentence
+  length      one whole thought: any length from 6 to 90 s
+  ending      at least 0.6 s after his last word (cut off sooner = a fail, fixed by holding longer),
+              ending on a finished sentence
+  music       the show's own music sits about 12 dB under his voice while he talks (felt, never over
+              the words); closer than 6 dB, or 4 dB louder than planned, is a fail (turned down and re-made)
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
-mistake Jeremy has called out so far. They can't feel whether a line is moving or funny; that part of the
+mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
 score is an estimate, calibrated on his own ratings (first trailer shorts: he gave 0.7; the remade
 phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywhere it is written.
 
@@ -30,6 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 import numpy as np
 
 W, H = 1080, 1920
@@ -40,7 +44,16 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
-BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face"}
+BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
+
+
+
+def banned_hits(*texts: str) -> list[str]:
+    """The studio's banned words (studio.json "banned_words") found in any of these texts: case-insensitive,
+    inside longer words too. A hit holds a short back and puts a red check in the publish kit."""
+    from .studio import CURRENT
+    blob = " ".join(t for t in texts if t).lower()
+    return [b for b in CURRENT.banned_words if b in blob]
 
 
 # ---------------------------------------------------------------- measuring
@@ -111,6 +124,13 @@ def loudness(p: Path) -> dict:
             "TP": num(r"Peak:\s+(-?[\d.]+) dBFS"), "M": mo, "S": sh}
 
 
+def _lufs(p: Path, upto: float | None = None) -> float | None:
+    r = subprocess.run(["ffmpeg", "-nostats", *(["-t", f"{upto:.3f}"] if upto else []), "-i", str(p),
+                        "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(m[-1]) if m else None
+
+
 def black_frames(p: Path) -> float:
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(p), "-vf", "blackdetect=d=0.08:pix_th=0.06",
                         "-an", "-f", "null", "-"], capture_output=True, text=True)
@@ -137,7 +157,7 @@ def flashes(p: Path) -> tuple[int, float]:
 
 
 def badge_match(p: Path, dur: float) -> list[float]:
-    """How closely the top-right corner matches the PBA badge at the start, middle and end
+    """How closely the top-right corner matches the show badge at the start, middle and end
     (mean absolute difference on the badge's solid pixels, 0 = identical, ~>40 = not there)."""
     from PIL import Image
     from .brand import BADGE
@@ -186,10 +206,10 @@ def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float
 
 # style -> (font file, size, letter spacing, box padding each side, line height)
 def _styles():
-    from .brand import FONTS_DIR
+    from .brand import FONTS_DIR, DISPLAY_FILE
     return {"Cap": (FONTS_DIR / "Inter-Bold.otf", 90, 0, 6, 100),
-            "Hook": (FONTS_DIR / "Anton-Regular.ttf", 118, 1, 22, 150),
-            "TagName": (FONTS_DIR / "Anton-Regular.ttf", 84, 1.5, 16, 110),
+            "Hook": (DISPLAY_FILE, 118, 1, 22, 150),
+            "TagName": (DISPLAY_FILE, 84, 1.5, 16, 110),
             "Tag": (FONTS_DIR / "Inter-Bold.otf", 40, 1.5, 16, 48)}
 
 
@@ -214,19 +234,24 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     words = words or []
 
     # length
-    if dur < 10 or dur > 60:
-        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (hold back under 10 s or over 60 s)"))
-    elif dur < 15 or dur > 45:
-        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-45 s)"))
+    # one whole thought, any length (the host, 2026-12-18: "don't force the time"); only a fragment or a ramble
+    if dur < 6 or dur > 90:
+        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (held back under 6 s or over 90 s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
+
+    # words this studio never allows (studio.json "banned_words"): on screen, said, or in the post
+    on_screen = " ".join(" ".join(c["lines"]) for c in caps)
+    hits = banned_hits(on_screen, " ".join(w.get("w", "") for w in words or []), *[clip.get(k, "") for k in ("title", "caption", "hook")], *(clip.get("hashtags") or []))
+    checks.append(_ck("banned_words", "No banned words", "fail" if hits else "pass",
+                      f"says \"{', '.join(hits)}\" (this show's rule: never on anything it makes)" if hits else "clear"))
 
     # hook: claim on screen from frame 0, talking at once, no warm-up word, first words carry the hook
     hook_ev = [c for c in caps if c["style"] == "Hook"]
     first_w = words[0] if words else None
     issues, level = [], "pass"
-    if clip.get("hook") and not (hook_ev and hook_ev[0]["s"] <= 0.05):
-        issues.append("hook headline isn't on the first frame")
+    if len(hook_ev) and caps and any(c["style"] == "Cap" and c["s"] < hook_ev[0]["e"] for c in caps):
+        issues.append("a headline sits over the captions (two layers of writing)")
         level = "fail"
     if first_w and first_w["s"] > 0.6:
         issues.append(f"first word comes at {first_w['s']:.1f} s")
@@ -235,7 +260,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     if bare in WARMUP:
         issues.append(f"opens on a warm-up word (\"{first_w['w']}\")")
         level = "fail"
-    if clip.get("hook") and words:
+    if hook_ev and clip.get("hook") and words:
         stop = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
         hw = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in clip["hook"].split()} - stop - {""}
         said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}
@@ -373,7 +398,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # badge
     bm = badge_match(video, dur)
     bad = [i for i, v in enumerate(bm) if v > 40]
-    checks.append(_ck("badge", "Full PBA badge in the corner", "fail" if bad else "pass",
+    checks.append(_ck("badge", "Full show badge in the corner", "fail" if bad else "pass",
                       f"missing or covered at the {', '.join(['start', 'middle', 'end'][i] for i in bad)}" if bad
                       else "there at the start, middle and end"))
 
@@ -395,14 +420,31 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         last = words[-1]
         hold = dur - last["e"]
         issues, lvl = [], "pass"
-        if hold < 0.45:
-            issues.append(f"only {hold:.2f} s after his last word")
-            lvl = "warn"
+        fix = None
+        if hold < 0.6:      # the team's note: endings that cut off right on the last word feel clipped
+            issues.append(f"only {hold:.2f} s after his last word: it's cut off")
+            lvl, fix = "fail", "longer_end"
         if clip.get("_full_words") is not None and not re.search(r"[.?!]$", clip["_full_words"][-1]["w"]):
             issues.append(f"ends mid-sentence (\"{clip['_full_words'][-1]['w']}\")")
             lvl = "warn"
         checks.append(_ck("ending", "Ends on a finished line, with a beat", lvl,
-                          "; ".join(issues) or f"{hold:.1f} s beat after his last word"))
+                          "; ".join(issues) or f"{hold:.1f} s beat after his last word", fix))
+
+    # music: there to be felt and moving the story along, never over his words
+    mu = clip.get("_music") or {}
+    if mu.get("music_stem") and mu.get("voice_stem"):
+        upto = mu.get("talk_end")
+        v, m = _lufs(Path(mu["voice_stem"]), upto), _lufs(Path(mu["music_stem"]), upto)
+        if v is None or m is None:
+            checks.append(_ck("music", "Music under the words, never over them", "warn", "couldn't measure the music"))
+        else:
+            gap, want = v - (m + float(mu.get("music_gain_db") or 0)), float(mu.get("music_gap") or 12)
+            lvl, fix, why = "pass", None, f"{gap:.0f} dB under his voice while he talks (aim {want:.0f})"
+            if gap < want - 4 or gap < 6:
+                lvl, fix, why = "fail", "music_down", f"music only {gap:.0f} dB under his voice: it competes with the words"
+            elif gap > want + 5:
+                lvl, why = "warn", f"music {gap:.0f} dB under his voice: too quiet to feel"
+            checks.append(_ck("music", "Music under the words, never over them", lvl, why, fix))
 
     return {"file": video.name, "length": round(dur, 2), "checks": checks, **score(checks, footage or {})}
 
@@ -486,6 +528,14 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         elif fx == "narrow_captions":
             c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
             done.append("shorter caption lines")
+        elif fx == "longer_end":
+            if float(c.get("end_beat") or 0.8) >= 1.2:
+                continue
+            c["end_beat"] = 1.2
+            done.append("held longer after the last word, so it lands")
+        elif fx == "music_down":
+            c["music_db"] = float(c.get("music_db") or 0) - 3
+            done.append("turned the music down 3 dB, under his words")
         elif fx == "no_broll" and c.get("broll"):
             c["broll"] = []
             done.append("took out the cutaways that flashed")
@@ -545,12 +595,12 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
         video = out_dir / res["file"]
         keep = Path(qa.get("cdir") or out_dir)
         rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
-                    {**plan, "_full_words": qa.get("plan_words")}, res)
+                    {**plan, "_full_words": qa.get("plan_words"), "_music": qa}, res)
         if any(c["id"] == "audio" and c.get("fix") == "loudness" for c in rep["checks"]):
             fix_loudness(video, Path(qa.get("cdir") or out_dir))
             history.append("re-levelled the sound to -14 LUFS")
             rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
-                        {**plan, "_full_words": qa.get("plan_words")}, res)
+                        {**plan, "_full_words": qa.get("plan_words"), "_music": qa}, res)
         # keep every attempt: a fix can make something else worse, and the best one wins
         saved = [keep / f"attempt{attempt}{Path(f).suffix}" for f in (res["file"], res.get("thumbnail") or "")]
         shutil.copy2(video, saved[0])
@@ -630,7 +680,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
              " Nothing has been posted.", "",
              "Every short was checked against your bar before you saw it: your strongest line in the first 2 seconds, "
              "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
-             "your face, -14 LUFS even sound, the full PBA badge in the corner, no flashing, and a length that fits. "
+             "your face, -14 LUFS even sound, the full show badge in the corner, no flashing, and a length that fits. "
              "Anything that failed was fixed and re-rendered automatically, or held back.", "",
              "**About the scores:** they're honest estimates on your scale (10 = your mind is blown, it just works). "
              "The checks are measured on the finished file. Whether a moment moves you can't be measured, so the score "

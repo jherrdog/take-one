@@ -1,16 +1,16 @@
-"""Post what Jeremy approved, and nothing else, through Upload-Post (upload-post.com).
+"""Post what the host approved, and nothing else, through Upload-Post (upload-post.com).
 
     python -m clipengine.post "<Episode folder>" [--rehearsal] [--dry-run] [--only youtube,clip2.tiktok]
 
-Reads <Episode>/Publish/approval.json (written by the PBA app's Approve & post screen). Each approved
+Reads <Episode>/Publish/approval.json (written by the Approve & post screen). Each approved
 item that isn't already in approval.json "posted" goes out once; the result (link or error) is
 written back to "posted", so running it again never posts twice.
 
-Run it only after Jeremy says "post it". --rehearsal posts only the YouTube episode, as Private.
+Run it only after the host says "post it". --rehearsal posts only the YouTube episode, as Private.
 
 The API key is read from $UPLOAD_POST_API_KEY or ~/Library/Application Support/Take One/upload-post.key
-(one line); the Upload-Post profile name from $UPLOAD_POST_USER or upload-post.user next to it
-(default "pastorbuildsapps"). Spotify has no upload API: its item is left for the one manual drag.
+or ~/.config/take-one-studio/upload-post.key (one line); the Upload-Post profile name from $UPLOAD_POST_USER or upload-post.user next to it
+(default: posting.profile in studio.json). Spotify has no upload API: its item is left for the one manual drag.
 """
 from __future__ import annotations
 
@@ -31,7 +31,9 @@ def _secret(env: str, name: str, default: str | None = None) -> str | None:
     if v:
         return v.strip()
     # also where TextEdit tends to save it: one folder up, with .txt added
-    for f in (SUPPORT / name, SUPPORT / (name + ".txt"), SUPPORT.parent / name, SUPPORT.parent / (name + ".txt")):
+    cfg = Path.home() / ".config" / "take-one-studio"
+    for f in (SUPPORT / name, SUPPORT / (name + ".txt"), SUPPORT.parent / name, SUPPORT.parent / (name + ".txt"),
+              cfg / name, cfg / (name + ".txt")):
         if f.exists() and f.read_text().strip():
             return f.read_text().strip()
     return default
@@ -81,6 +83,15 @@ def form_for(key: str, item: dict, ap: dict, rehearsal: bool) -> tuple[list[str]
     elif p == "x":
         plats = ["x"]
         text += [("x_title", t)]
+    elif p == "linkedin":
+        plats = ["linkedin"]
+        text += [("linkedin_title", title), ("linkedin_description", t), ("visibility", "PUBLIC")]
+    elif p == "threads":
+        plats = ["threads"]
+        text += [("threads_title", t)]
+    elif p == "bluesky":
+        plats = ["bluesky"]
+        text += [("bluesky_title", t)]
     else:
         raise SystemExit(f"Unknown platform in approval.json: {p}")
     if item.get("cover") and Path(item["cover"]).exists() and p == "instagram":
@@ -183,6 +194,8 @@ def main(argv=None) -> int:
     ap_.add_argument("--dry-run", action="store_true", help="show what would go out; send nothing")
     ap_.add_argument("--only", help="comma list of approval keys to post (e.g. youtube,clip2.tiktok)")
     a = ap_.parse_args(argv)
+    if os.environ.get("CLIPENGINE_POST_DRY"):        # tests and demos: never reaches a platform
+        a.dry_run = True
     root = Path(a.episode_folder).expanduser()
     apf = root / "Publish" / "approval.json"
     if not apf.exists():
@@ -195,7 +208,10 @@ def main(argv=None) -> int:
     if a.rehearsal:
         keys = [k for k in keys if k == "youtube"]
     api_key = _secret("UPLOAD_POST_API_KEY", "upload-post.key")
-    user = _secret("UPLOAD_POST_USER", "upload-post.user", "pastorbuildsapps")
+    from .studio import CURRENT as studio
+    user = _secret("UPLOAD_POST_USER", "upload-post.user", studio.posting.get("profile") or "")
+    if not user and not a.dry_run:
+        raise SystemExit("No Upload-Post profile: set posting.profile in studio.json (the profile name you made at upload-post.com)")
     if not api_key and not a.dry_run:
         raise SystemExit(f"No Upload-Post API key: put it in {SUPPORT / 'upload-post.key'}")
     report = {}
@@ -204,24 +220,40 @@ def main(argv=None) -> int:
             report[k] = "manual: drag the episode video into Spotify for Creators (no upload API)"
             continue
         plats, text, files = form_for(k, items[k], ap, a.rehearsal)
+        from .quality import banned_hits   # the last guard: words edited on the approval page count too
+        hits = banned_hits(*(v for _, v in text))
+        if hits:
+            report[k] = {"error": f"not posted: its words say \"{', '.join(hits)}\" (studio.json banned_words)"}
+            print(f"  NOT posting {k}: its words say \"{', '.join(hits)}\"", flush=True)
+            continue
         idem = f"{ap.get('episode_id', 'ep')}-{k}-{'rehearsal' if a.rehearsal else 'live'}"
         print(f"posting {k} -> {', '.join(plats)}", flush=True)
         when = None if a.rehearsal else when_for(k, items[k], ap)
         res = curl_post(api_key or "", user, plats, text, files, idem, when, a.dry_run)
         if a.dry_run:
             report[k] = {**res, "goes_live": when or "now"}
+            first = next((v for f, v in text if f in ("title", "description")), "")
+            print(f"  would post: {k} to {', '.join(plats)}, {when or 'now'}: "
+                  f"{', '.join(Path(f).name for _, f in files)}; words start: \"{first[:70]}\"", flush=True)
             continue
         if res.get("request_id") and not res.get("results"):
             res = wait_status(api_key, res["request_id"])
         entry = {"at": dt.datetime.now().isoformat(timespec="seconds"), "links": links(res),
                  "ok": bool(res.get("success", True)) and not res.get("timeout"),
-                 "request_id": res.get("request_id"), "rehearsal": a.rehearsal or None}
+                 "request_id": res.get("request_id"), "job_id": res.get("job_id"), "scheduled_for": when,
+                 "platforms": plats, "rehearsal": a.rehearsal or None,
+                 # what each platform answered (post ids, links): what a take-down needs later
+                 "results": {p: {x: r.get(x) for x in ("url", "post_id", "id", "video_id", "success", "error")
+                                 if isinstance(r, dict) and r.get(x) is not None}
+                             for p, r in (res.get("results") or {}).items()}}
         if not res.get("results"):
             entry["raw"] = {x: res.get(x) for x in ("error", "error_code", "message", "status", "timeout") if res.get(x)}
         report[k] = entry
         if not a.rehearsal:       # a rehearsal doesn't count as the real post
             posted[k] = entry
             apf.write_text(json.dumps(ap, indent=1))
+    if a.dry_run:
+        print(f"\nDry run: {len(keys)} post(s) would go out (listed above). Nothing was sent.")
     print(json.dumps(report, indent=1))
     return 0
 

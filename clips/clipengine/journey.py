@@ -47,9 +47,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from .brand import BLACK, CREAM, RED, FONTS_DIR
+from .brand import BLACK, CREAM, RED, FONTS_DIR, DISPLAY_FILE
 from .broll import tokens, _vec, _cos
-from .media import fmt_tc
+from .media import concat_line, fmt_tc
 from .render import _encode_args
 
 FPS = 30
@@ -76,7 +76,7 @@ def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-ANTON = lambda s: _font("Anton-Regular.ttf", s)          # noqa: E731
+ANTON = lambda s: _font(DISPLAY_FILE.name, s)            # noqa: E731  (the studio's headline font)
 INTER = lambda s: _font("Inter-SemiBold.otf", s)         # noqa: E731
 INTER_B = lambda s: _font("Inter-Bold.otf", s)           # noqa: E731
 
@@ -104,7 +104,7 @@ def find_pack(video: Path, clips: Path, plan: dict) -> Path | None:
         p = Path(str(named)).expanduser()
         if not p.is_absolute():
             p = clips / p
-        return p if p.exists() else None
+        return p.resolve() if p.exists() else None
     # the episode folder's Journey: Clips and the camera file can sit a few levels down
     # (<Episode>/Raw/<take>/camera.mov, <Episode>/Clips/<take>/, <Episode>/Raw/<take>/Clips/)
     seen = set()
@@ -112,7 +112,7 @@ def find_pack(video: Path, clips: Path, plan: dict) -> Path | None:
         for d in [base, *list(Path(base).resolve().parents)[:3]]:
             j = d / "Journey" / "journey.json"
             if j not in seen and j.exists():
-                return j
+                return j.resolve()          # one spelling of the path (macOS: /var is /private/var)
             seen.add(j)
     # in the cloud: the project's copy, by episode id (episode.json "episode": "ep1")
     eid = plan.get("episode") or plan.get("episode_id")
@@ -283,12 +283,12 @@ def _header(img: Image.Image, label: str, date: str, t: float) -> None:
         d.text((x0 + pw, 46), "A", font=fl, fill=ORANGE)
 
 
-BADGE_PATH = Path(__file__).resolve().parent / "assets" / "pba-badge.png"
+from .brand import BADGE as BADGE_PATH, HOST_SHORT
 _BADGES: dict = {}
 
 
 def _badge(size: int):
-    """The official PBA badge (Alfa Slab One PBA on cream, pink ring; from podcast/brand/pba-mark), cached per size."""
+    """The studio's badge (studio.json "badge", or a drawn monogram), cached per size."""
     if size not in _BADGES:
         try:
             _BADGES[size] = Image.open(BADGE_PATH).convert("RGBA").resize((size, size), Image.LANCZOS)
@@ -395,7 +395,7 @@ class ChatScene:
             dy = int((1 - p) * 40)
             if kind == "q":
                 if prev != "q":
-                    d.text((W - 96 - d.textlength("JEREMY", font=self.fn) - 6, y + dy), "JEREMY", font=self.fn,
+                    d.text((W - 96 - d.textlength(HOST_SHORT.upper(), font=self.fn) - 6, y + dy), HOST_SHORT.upper(), font=self.fn,
                            fill=tuple(int(DARK[k] + (GREY[k] - DARK[k]) * p) for k in range(3)))
                     y += 44
                 else:
@@ -564,7 +564,7 @@ def sample(pack: dict, out: Path, only_highlights: bool = False) -> Path:
         render_step(st, min(4.5 * k, 9.0), p)
         parts.append(p)
     lst = work / "list.txt"
-    lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p) for p in parts))
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     str(out)], check=True)
     return out
