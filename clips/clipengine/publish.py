@@ -211,10 +211,9 @@ def auto_thumbnail(root: Path, parts: dict, plan: dict, log=print) -> Path | Non
         src = Path(rep.get("source") or "")
         if not src.exists():
             return None
-        words = plan.get("thumbnail")
-        words = [words] if isinstance(words, str) else words
         log("making the thumbnail")
-        return thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", words, plan.get("thumbnail_at"), log)
+        return thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", plan.get("thumbnail"),
+                              plan.get("thumbnail_at"), log, style=plan.get("thumbnail_style") or "story")
     except Exception as exc:   # never let the thumbnail stop the kit
         log(f"  (couldn't make a thumbnail: {exc})")
         return None
@@ -353,6 +352,11 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     check("Chapters", bool(chapters_txt.strip()), f"{len(chapters_from(chapters_txt))} chapters")
     check("Thumbnail", parts["thumbnail"] is not None,
           parts["thumbnail"].name if parts["thumbnail"] else f"make it in {APPROVE_APP} (episode > Publish)")
+    meta = Path(parts["thumbnail"]).with_suffix(".json") if parts["thumbnail"] else None
+    if meta and meta.exists():          # the story thumbnail measured itself (thumbnail.py check)
+        from . import thumbnail as _th
+        for c in _th.check(json.loads(meta.read_text())):
+            check(c["name"], c["ok"], c["detail"], c["must"])
     kit["subtitles"] = str(parts["srt"]) if parts["srt"] else None
     kit["thumbnail"] = str(parts["thumbnail"]) if parts["thumbnail"] else None
     kit["chapters"] = chapters_txt.strip().splitlines()
@@ -411,7 +415,9 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     check("Short clips", bool(clips), f"{len(clips)} vertical clips" if clips else "none yet (Make clips)")
     from .quality import banned_hits   # studio.json "banned_words": never said, shown or written anywhere
     said = Path(parts["srt"]).read_text(errors="ignore") if parts.get("srt") and Path(parts["srt"]).exists() else ""
-    words = [kit.get("episode", ""), said] + [x for p in kit.get("episode_posts", {}).values()
+    tw = plan.get("thumbnail")
+    tw = " ".join(tw.values()) if isinstance(tw, dict) else " ".join(tw) if isinstance(tw, list) else str(tw or "")
+    words = [kit.get("episode", ""), said, tw] + [x for p in kit.get("episode_posts", {}).values()
                                               for x in (p.get("title", ""), p.get("text", ""))]
     words += [x for c in clips for x in [c.get("title", "")] + [q.get("text", "") for q in c["posts"].values()]]
     hits = banned_hits(*words)
