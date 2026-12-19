@@ -1,0 +1,91 @@
+"""Finished videos to the team's drive: follows the drive by its name, copies only finished episodes and only
+what changed, never deletes, waits (no error) when the drive is unplugged, and --auto copies what waited."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+here = Path(__file__).resolve().parents[1]
+home = Path(tempfile.mkdtemp())
+ws, vols = home / "Take One Studio", home / "Volumes"
+(ws / "Settings").mkdir(parents=True)
+(ws / "Settings" / "studio.json").write_text(json.dumps({"show": "Test Show", "show_folder": str(ws / "Episodes")}))
+ep = ws / "Episodes" / "Episode 1 - Test"
+for d in ("Raw", "Clips", "Episode", "Publish"):
+    (ep / d).mkdir(parents=True)
+(ep / "Raw" / "CamA.mov").write_bytes(b"r" * 5000)
+(ep / "Episode" / "episode.mp4").write_bytes(b"e" * 3000)
+(ep / "Episode" / "thumbnail.png").write_bytes(b"t" * 100)
+(ep / "Clips" / "clip-01-a.mp4").write_bytes(b"c" * 800)
+(ep / "Clips" / "transcript.json").write_text("{}")
+(ep / "Publish" / "audio").mkdir()
+(ep / "Publish" / "audio" / "ep.mp3").write_bytes(b"m" * 400)
+(ep / "run-status.json").write_text(json.dumps({"state": "running"}))
+vols.mkdir()
+env = {**os.environ, "HOME": str(home), "TOS_WORKSPACE": str(ws), "PYTHONPATH": str(here),
+       "CLIPENGINE_TEST_VOLUMES": str(vols), "CLIPENGINE_NO_NOTIFY": "1",
+       "CLIPENGINE_STUDIO": str(ws / "Settings" / "studio.json")}
+run = lambda *a: subprocess.run([sys.executable, "-m", "clipengine.deliver", *a], env=env, cwd=here,  # noqa: E731
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+(vols / "Jeremy SSD").mkdir()
+r = run("--to", str(vols / "Jeremy SSD" / "Finished videos"))
+assert r.returncode == 0 and '"Jeremy SSD"' in r.stdout, r.stdout + r.stderr
+conf = json.loads((home / ".config" / "take-one-studio" / "deliver-to.json").read_text())
+assert conf == {"drive": "Jeremy SSD", "folder": "Finished videos"}, conf
+print("a place on a drive is remembered by the drive's name: ok")
+
+r = run("--auto")
+out = vols / "Jeremy SSD" / "Finished videos" / "Test Show" / ep.name
+assert r.returncode == 0 and not out.exists(), "copied an episode that isn't finished"
+print("an unfinished episode is never copied: ok")
+
+(ep / "run-status.json").write_text(json.dumps({"state": "ready"}))
+r = run("--auto")
+assert r.returncode == 0, r.stdout + r.stderr
+got = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
+assert got == ["Clips/clip-01-a.mp4", "Episode/episode.mp4", "Episode/thumbnail.png", "Publish/audio/ep.mp3"], got
+print("finished episode copied: the episode, shorts, thumbnail and podcast (no raw files, no transcript): ok")
+
+r = run("--auto")
+assert "Copied" not in r.stdout, r.stdout
+print("nothing changed, nothing copied again: ok")
+
+(out / "Episode" / "my-note.txt").write_text("keep me")
+(ep / "Clips" / "clip-01-a.mp4").unlink()
+time.sleep(1.1)
+(ep / "Episode" / "episode.mp4").write_bytes(b"E" * 3100)
+r = run("--auto")
+assert "Copied 1 " in r.stdout, r.stdout + r.stderr
+assert (out / "Episode" / "my-note.txt").exists() and (out / "Clips" / "clip-01-a.mp4").exists()
+assert (out / "Episode" / "episode.mp4").stat().st_size == 3100
+print("a re-made episode copies only what changed, and nothing on the drive is deleted: ok")
+
+(vols / "Jeremy SSD").rename(vols / "unplugged")
+time.sleep(1.1)
+(ep / "Episode" / "episode.mp4").write_bytes(b"F" * 3200)
+r = run(str(ep))
+assert r.returncode == 2 and "isn't plugged in" in r.stdout, r.stdout + r.stderr
+r = run("--status")
+assert "not plugged in" in r.stdout and ep.name in r.stdout, r.stdout
+print("drive unplugged: no error, the episode waits and --status says so: ok")
+
+(vols / "unplugged").rename(vols / "Jeremy SSD")
+r = run("--auto")
+assert "Copied 1 " in r.stdout and (out / "Episode" / "episode.mp4").stat().st_size == 3200, r.stdout
+print("drive plugged back in: the waiting episode is copied by the background helper: ok")
+
+other = home / "Another Show" / "Pilot"
+for d in ("Raw", "Episode"):
+    (other / d).mkdir(parents=True)
+(other / "Episode" / "episode.mp4").write_bytes(b"p" * 50)
+(other / "run-status.json").write_text(json.dumps({"state": "ready"}))
+(ws / "Settings" / "studio.json").write_text(json.dumps({"show": "Test Show", "show_folder": str(home / "Main Show")}))
+(home / "Main Show").mkdir()
+r = run("--auto")
+assert (vols / "Jeremy SSD" / "Finished videos" / "Another Show" / "Pilot" / "Episode" / "episode.mp4").exists(), r.stdout + r.stderr
+print("a second show kept beside the first goes to its own folder on the drive: ok")
+print("ALL OK")
