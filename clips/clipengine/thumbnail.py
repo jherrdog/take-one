@@ -1,12 +1,15 @@
-"""The episode thumbnail, made by itself: his best face frame on the right, big Anton words on
-cream on the left, the show badge and show name underneath. 1280x720 PNG.
+"""The episode thumbnail, made by itself as a STORY (the host, 2026-12-18: "show the problem, give the solution,
+tell the story"): his best real frame, full bleed, at most 3 huge outlined words, one in the accent colour;
+or a split when the plan gives {"problem": "DAY 1", "answer": "DAY 171"}: the problem side grey and serious,
+the answer side warm and smiling. It measures itself (thumbnail.json next to it) and the publish kit shows
+the checks. 1280x720 PNG. "thumbnail_style": "classic" in the plan gives the older cream-panel layout.
 
     python -m clipengine.thumbnail <camera video> --clips <Clips folder> [--words "One week." "Everything changed."]
                                     [--out <Episode>/Episode/thumbnail.png] [--at 163.2]
 
-Words come from --words, else publish-plan.json / episode.json "thumbnail" (a list of lines: the first
-is black, the rest orange), else the episode's title_lines. Keep it to 2-5 short words a line; the
-thumbnail should add to the title, not repeat it.
+Words come from --words, else publish-plan.json / episode.json "thumbnail" ("HERETIC?", or
+{"problem": "...", "answer": "..."}), else the episode's title_lines. At most 3 words in all; the thumbnail
+adds to the title, never repeats it.
 
 The frame: faces found by YuNet in candidate moments (his emphasis lines and good bits first, then
 the whole video), taken in the pauses between words (never mid-word), scored on face size, sharpness, being level and
@@ -93,15 +96,23 @@ def score_frame(img: Image.Image, detail: dict | None = None) -> tuple[float, tu
     return float(s), (float(x / w), float(y / h), float(fw / w), float(fh / h))
 
 
-def best_moment(video: Path, candidates: list[float], log=print) -> tuple[float, tuple]:
+def best_moment(video: Path, candidates: list[float], log=print, mood: str = "smile",
+                avoid: float | None = None) -> tuple[float, tuple]:
+    """The best frame. mood "smile" (the answer: warm, open) or "serious" (the problem: no smile, still
+    big, sharp and facing us, mouth closed)."""
     dur = probe(video).duration
     cands = [t for t in candidates if 3 < t < dur - 3] or list(np.linspace(5, dur - 5, 24))
     best = (-1.0, cands[0], None)
     for t in cands:
-        s, box = score_frame(_frame(video, t, 960))
+        d: dict = {}
+        s, box = score_frame(_frame(video, t, 960), d)
+        if box and mood == "serious":     # no smile at all, and not the answer's moment
+            s = (0.3 * d["size"] + 0.2 * d["sharp"] + 0.2 * d["facing"] + 0.3 * (1 - d["smile"])) * (1 - 0.7 * d["open"])
+            if d["smile"] > 0.35 or (avoid is not None and abs(t - avoid) < 8):
+                s *= 0.3
         if box and s > best[0]:
             best = (s, t, box)
-    log(f"  thumbnail frame: {best[1]:.1f}s (score {best[0]:.2f})")
+    log(f"  thumbnail frame ({mood}): {best[1]:.1f}s (score {best[0]:.2f})")
     return best[1], best[2]
 
 
@@ -180,6 +191,142 @@ def render(video: Path, t: float, box: tuple | None, lines: list[str], out: Path
     return out
 
 
+# ---------------------------------------------------------------- the story thumbnail (default)
+# The host, 2026-12-18: "tell a story: grab the main theme, show the problem, give the solution". The recipe
+# the best thumbnails share (MrBeast's team and the top podcast channels, see knowledge/): one idea a viewer
+# reads in a glance on a phone. At most 3 words, huge, white with a heavy outline, one word in the show's
+# accent colour; a big, sharp, real face; one clear contrast (problem -> answer, before -> after, or a
+# question the face answers). No show name bar, no paragraph, nothing small.
+MAX_WORDS = 3
+
+
+def spec_for(words) -> dict:
+    """A plan's "thumbnail" -> {"words": [...]} or {"problem": "...", "answer": "..."} (the split)."""
+    if isinstance(words, dict):
+        if words.get("problem") and words.get("answer"):
+            return {"problem": str(words["problem"]), "answer": str(words["answer"])}
+        words = words.get("words") or ""
+    if isinstance(words, (list, tuple)):
+        words = " ".join(str(w) for w in words)
+    return {"words": str(words or "").split()}
+
+
+def word_count(spec: dict) -> int:
+    if "problem" in spec:
+        return len(spec["problem"].split()) + len(spec["answer"].split())
+    return len(spec["words"])
+
+
+def _cover(img: Image.Image, box: tuple | None, w: int, h: int, face_h: float, cx_at: float, cy_at: float = 0.42):
+    """Crop/scale img to w x h with the face face_h of the height, its centre at (cx_at, cy_at)."""
+    iw, ih = img.size
+    scale = max(w / iw, h / ih)
+    if box:
+        scale = max(scale, face_h * h / (box[3] * ih))
+    img = img.resize((max(w, int(iw * scale)), max(h, int(ih * scale))), Image.LANCZOS)
+    iw, ih = img.size
+    fx = (box[0] + box[2] / 2) * iw if box else iw / 2
+    fy = (box[1] + box[3] / 2) * ih if box else ih * 0.4
+    left = int(min(max(0, fx - cx_at * w), iw - w))
+    top = int(min(max(0, fy - cy_at * h), ih - h))
+    return img.crop((left, top, left + w, top + h))
+
+
+def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int, y: int, accent=None) -> tuple:
+    """Draw up to 2 lines of huge outlined words; returns (bbox, cap height px)."""
+    from PIL import ImageColor
+    words = text.upper().split()
+    lines = [" ".join(words)] if len(words) < 2 else [" ".join(words[:-1]), words[-1]] if len(words) <= 3 else [text.upper()]
+    if len(words) == 1:
+        lines = [words[0]]
+    size = 260
+    while size > 60:
+        f = ImageFont.truetype(str(DISPLAY_FILE), size)
+        hs = [d.textbbox((0, 0), ln, font=f) for ln in lines]
+        if max(b[2] - b[0] for b in hs) <= max_w and sum(b[3] - b[1] for b in hs) + 18 * (len(lines) - 1) <= max_h:
+            break
+        size -= 8
+    stroke = max(6, size // 18)
+    cy, top_all, cap = y, None, 0
+    for i, ln in enumerate(lines):
+        b = d.textbbox((0, 0), ln, font=f)
+        fill = (accent or RED) if (accent_last and i == len(lines) - 1) else "#FFFFFF"
+        d.text((x - b[0] + 6, cy - b[1] + 8), ln, font=f, fill="#000000")              # drop shadow
+        d.text((x - b[0], cy - b[1]), ln, font=f, fill=fill, stroke_width=stroke, stroke_fill="#000000")
+        top_all = cy if top_all is None else top_all
+        cap = max(cap, b[3] - b[1])
+        cy += b[3] - b[1] + 18
+    return (x, top_all, x + max_w, cy), cap, ImageColor.getrgb(fill if isinstance(fill, str) else "#FFFFFF")
+
+
+def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
+    """frames: {"smile": (t, box), "serious": (t, box)}. Writes out (PNG) and returns its measurements."""
+    from PIL import ImageEnhance
+    meta = {"words": word_count(spec), "layout": "split" if "problem" in spec else "single"}
+    if "problem" in spec:
+        half = W // 2
+        a = _cover(_frame(video, frames["serious"][0]), frames["serious"][1], half + 40, H, 0.40, 0.5, 0.64)
+        a = ImageEnhance.Brightness(ImageEnhance.Color(a).enhance(0.25)).enhance(0.78)     # the problem: grey
+        b = _cover(_frame(video, frames["smile"][0]), frames["smile"][1], half + 40, H, 0.40, 0.5, 0.64)
+        b = ImageEnhance.Contrast(ImageEnhance.Color(b).enhance(1.25)).enhance(1.08)       # the answer: alive
+        canvas = Image.new("RGB", (W, H))
+        canvas.paste(a.crop((20, 0, half + 20, H)), (0, 0))
+        mask = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mask).polygon([(half + 40, 0), (W, 0), (W, H), (half - 40, H)], fill=255)
+        right = Image.new("RGB", (W, H))
+        right.paste(b.crop((20, 0, half + 20, H)), (half, 0))
+        canvas.paste(right, (0, 0), mask)
+        d = ImageDraw.Draw(canvas)
+        d.line([(half + 40, 0), (half - 40, H)], fill="#FFFFFF", width=10)
+        b1, c1, _ = _words_block(d, spec["problem"], False, half - 90, int(H * 0.26), 40, 30)
+        b2, c2, _ = _words_block(d, spec["answer"], True, half - 90, int(H * 0.26), half + 60, 30)
+        meta["text_px"] = min(c1, c2)
+        boxes = [frames["serious"][1], frames["smile"][1]]
+    else:
+        t, box = frames["smile"]
+        canvas = _cover(_frame(video, t), box, W, H, 0.52, 0.70)
+        canvas = ImageEnhance.Contrast(ImageEnhance.Color(canvas).enhance(1.15)).enhance(1.06)
+        shade = Image.new("L", (W, H))
+        sd = ImageDraw.Draw(shade)
+        for x in range(int(W * 0.6)):
+            sd.line([(x, 0), (x, H)], fill=int(150 * (1 - x / (W * 0.6)) ** 1.4))
+        canvas.paste(Image.new("RGB", (W, H), "#000000"), (0, 0), shade)                     # text side darker
+        d = ImageDraw.Draw(canvas)
+        _, cap, _ = _words_block(d, " ".join(spec["words"]), len(spec["words"]) > 1, int(W * 0.5), int(H * 0.62), 48, 44)
+        meta["text_px"] = cap
+        boxes = [box]
+    if BADGE.exists():
+        bd = Image.open(BADGE).convert("RGBA").resize((72, 72), Image.LANCZOS)
+        canvas.paste(bd, (40, H - 40 - 72), bd)
+    meta["faces"] = sum(1 for bx in boxes if bx)
+    small = canvas.resize((168, 94), Image.LANCZOS).convert("L")                             # a phone's list view
+    meta["glance_contrast"] = round(float(np.asarray(small, dtype=float).std()), 1)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out)
+    out.with_suffix(".json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+def check(meta: dict, words_text: str = "") -> list[dict]:
+    """The thumbnail's own quality checks (estimates of what makes one read in a glance)."""
+    out = []
+    def ck(name, ok, detail, must=True):
+        out.append({"name": name, "ok": bool(ok), "detail": detail, "must": must})
+    n = meta.get("words", 0)
+    ck("Thumbnail: 3 words or fewer", 0 < n <= MAX_WORDS, f"{n} word(s)" + ("" if n <= MAX_WORDS else
+       ": one idea in a glance; put the rest in the title"))
+    ck("Thumbnail: words big enough for a phone", meta.get("text_px", 0) >= 0.14 * H,
+       f"letters {meta.get('text_px', 0)} px tall of {H} (want 14%+)")
+    ck("Thumbnail: a real face, big", meta.get("faces", 0) >= 1, "face found" if meta.get("faces") else
+       "no face found in the chosen frame(s)")
+    ck("Thumbnail: reads at phone size", meta.get("glance_contrast", 0) >= 45,
+       f"contrast {meta.get('glance_contrast', 0)} at 168x94 (want 45+)", must=False)
+    if meta.get("layout") == "single" and n:
+        ck("Thumbnail: tells a story (problem -> answer)", True, "one idea + the face; a \"problem\"/\"answer\" "
+           "split tells the before/after in one look", must=False)
+    return out
+
+
 def words_for(clips: Path) -> list[str]:
     for name in ("publish-plan.json", "episode.json"):
         for p in (clips / name, clips.parent / "Publish" / name):
@@ -230,14 +377,27 @@ def candidates(clips: Path) -> list[float]:
     return out
 
 
-def make(video: Path, clips: Path, out: Path, words: list[str] | None = None, at: float | None = None,
-         log=print) -> Path:
+def make(video: Path, clips: Path, out: Path, words=None, at: float | None = None, log=print,
+         style: str = "story") -> Path:
+    """style "story" (default: the recipe above) or "classic" (the earlier cream panel with words)."""
     lines = words or words_for(clips)
+    cands = candidates(clips)
     if at is None:
-        at, box = best_moment(video, candidates(clips), log)
+        at, box = best_moment(video, cands, log)
     else:
         box = score_frame(_frame(video, at, 960))[1]
-    return render(video, at, box, lines, out)
+    if style == "classic":
+        return render(video, at, box, lines if isinstance(lines, list) else [str(lines)], out)
+    spec = spec_for(lines)
+    frames = {"smile": (at, box)}
+    if "problem" in spec:
+        frames["serious"] = best_moment(video, cands + list(np.linspace(5, probe(video).duration - 5, 30)), log,
+                                        mood="serious", avoid=at)
+    meta = render_story(video, frames, spec, out)
+    for c in check(meta):
+        if not c["ok"]:
+            log(f"  thumbnail {'FIX' if c['must'] else 'note'}: {c['name']} ({c['detail']})")
+    return out
 
 
 def main(argv=None) -> int:

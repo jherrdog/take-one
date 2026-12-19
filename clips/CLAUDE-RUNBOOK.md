@@ -75,7 +75,11 @@ After A or B (transcript.json and clips exist in the Clips folder):
    the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
    cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
    **Screen recordings of the build** are cut in automatically (see "Screen cut-ins" below).
-5. Thumbnail: a still of his face + Anton headline on cream, rendered with Playwright (1280x720).
+5. Thumbnail: made by the engine as a STORY (Jeremy, 2026-12-18: "show the problem, give the solution, tell the
+   story"; he rated the old cream-panel ones 0/10). In publish-plan.json write `"thumbnail": "HERETIC?"` (one idea,
+   3 words max) or `{"problem": "DAY 1", "answer": "DAY 171"}` (a split: grey and serious, then warm and smiling).
+   Words add to the title, never repeat it. The publish kit checks it (3 words max, letters 14%+ of the height, a
+   real face). It uses real frames only: a composite with props or graphics still has to be made by hand.
    Upload kit: title, description in his words, chapters, tags. Never invent his stories.
 
 ## Shorts: the house style (Jeremy's editing rule, 2026-12-10)
@@ -90,9 +94,12 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
   broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
   First words are on screen from frame 1.
-- **Hook headline** (`hook`, 3-7 words, frames the clip, doesn't repeat his first line): Anton on a cream box, two
-  balanced lines when long, on screen until his first sentence lands (2.4-4 s) so a muted viewer reads it. Put a
-  number, a name or a surprise in it (top creators announce the topic inside 1.5 s). No title card over his face.
+- **One thought, one layer of writing** (Jeremy, 2026-12-18: the first FYP shorts "drag on", read "like non
+  sequiturs", and had "writing on top of writing"): each short is ONE profound thought, a sentence or two (sometimes a
+  few). Start it where it gets profound, stop it where that thought ends; any length, never forced. One continuous
+  range in recording order: no `pieces` from different moments, no dropped ideas in the middle. About 5 per episode.
+  The captions are the only writing on screen: `hook` (3-7 words) is the post's title and the cover's words, never a
+  box over the video. `plancheck` refuses reordered or skipping pieces, `hook_box`, and mid-sentence endings.
 - **Full PBA badge** top right from the first frame (x 874, y 214, 150 px: below the apps' top icons).
 - **Sound**: rumble/hiss cleanup, gentle de-ess and compression, then -14 LUFS (one-pass loudnorm lands low; it's nudged).
   Voice presets (`voice`): "phone" (iPhone mic across a room) or "mv7" (the MV7+ close up; default when the sound
@@ -111,8 +118,8 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
 - **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
   or AI illustrations: they read as fake. A sharp website scroll = full-page Playwright screenshot + an eased crop.
-- `pieces` / `piece_sentences` join his lines from different moments (never change what he meant). Start a piece just
-  after a filler ("Like,", "And", "But"): the 0.07 s lead pulls a filler in otherwise.
+- `pieces` only to start a range just after a filler ("Like,", "And", "But") inside the same thought, in order; the
+  0.07 s lead pulls a filler in otherwise.
 - **Best line last** (Jefferson Fisher's rule), and the **first second must show him looking into the lens**: check the
   first frames; a look-away in the opening is a reason to start elsewhere or drop the short.
 - Only the best: cut any short that wouldn't stop a stranger's scroll. Score each round 1-10 honestly against "Jeremy's
@@ -126,7 +133,7 @@ file: hook on frame 1 / talking at once / no warm-up word / hook words said in t
 in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
 frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
 in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,
-no dead air; the full badge at start/middle/end; no flashing or black; 15-45 s; a beat after the last word.
+no dead air; the full badge at start/middle/end; no flashing or black; 15-50 s; a beat after the last word.
 Fails are fixed and re-rendered (up to 2 times: skip a warm-up word or a looking-away first line, frame wider,
 more headroom, shorter caption lines, re-level, drop flashing b-roll) or the short goes to
 `Held back by the quality check/` and out of clips.json (listed under "held_back"). Scores (1-10, Jeremy's
@@ -143,7 +150,7 @@ A plan can skip it with "quality": false. It can't judge whether a moment is mov
 - Faces: YuNet (assets/face_detection_yunet_2023mar.onnx) finds him under a cap; Haar missed 84% of frames.
 - Sharp shorts from 4K: the 9:16 crop of a 1440p master is only 810 px wide. Cut just the clips' ranges from the 4K original and lay them on a black full-length file (concat copy), then run the clips on that.
 - Getting files to the Mac: the project-files folder stamps every picture/video/audio file it receives (a ~5.9 KB provenance box). The files still play, but **split pieces of a big file get corrupted**. gzip each piece before it goes into project files, gunzip on the Mac, and compare md5 with the cloud copy.
-- The thumbnail is still made by hand (Playwright, 1280x720: his face from the 4K frame, Anton words on cream). publish.json paths are absolute; post.py now finds the files under the episode folder wherever the kit was made.
+- publish.json paths are absolute; post.py finds the files under the episode folder wherever the kit was made.
 
 ## Pitch an App (every episode)
 Every episode has a **Pitch an App** segment near the end: Jeremy reads one listener's app pitch, gives a gut call, and tries building it. **The rule (Jeremy, 2026-12-08): every pitch must be 3 sentences or less.** The engine puts it on screen by itself (`brand.PITCH_RULE`): "The rule: 3 sentences or less" under the segment card, "Pitch yours in 3 sentences or less" in the closing bar and the outro, and a PITCH AN APP / 3 SENTENCES OR LESS end card on every vertical clip whose words mention pitching (`captions.build_ass(pitch_reminder=True)` forces it). When you write `episode.json` for `python -m clipengine.episode`:
@@ -226,10 +233,22 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
 reads `drip` from approval.json. Nothing posts without Jeremy's "post it".
 
+## Before writing any plan: read the editing knowledge base
+
+`clips/knowledge/` is what the daily study of top studio podcasts and of YouTube/TikTok/Instagram research
+found (longform.md, shorts.md, log.md), each finding labelled A (documented), B (second-hand) or C (our
+guess), with its source. Write moments.json, coldopen.json and episode.json with it in mind, and never
+against Jeremy's own rule ("keep it me": human, real, not AI-looking). The rules as data and their checks
+are in `clipengine/playbook.py` (`python -m clipengine.playbook --rules`). After every episode render a
+"Playbook check" is printed and saved in `episode-made.json` ("playbook"): cold-open length, talk by 2:00,
+YouTube chapter rules (fixed automatically), shot-length variety, longest hold on one camera, and whether
+the cold open says the title's words.
+
 ## Check the shorts plan before rendering
 
 After writing `Clips/moments.json`, run `python -m clipengine.plancheck "<Episode folder>"` (seconds).
 It measures what the quality gate scores later: length after cuts, a warm-up first word ("But", "So"),
-headline words said in the first 2 s, and a natural pause after the last word. Fix what it lists
+headline words said in the first 2 s, a natural pause after the last word, and whether the batch
+all shares one template (same headline opener, same length). Fix what it lists
 (different start/end sentence, or `pieces` with times to start on a word) before the long render.
 `clipengine.run` also prints it into run.log before the shorts step.

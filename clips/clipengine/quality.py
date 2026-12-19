@@ -12,7 +12,7 @@ the house bar (2026-12-10/11): keep it him, human and real, at the standard of t
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
   badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
-  length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
+  length      15-50 s is the sweet spot for this show; under 10 or over 60 is held back
   ending      a held beat after his last word, ending on a finished sentence
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
@@ -30,6 +30,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+
 import numpy as np
 
 W, H = 1080, 1920
@@ -40,7 +41,16 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
-BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face"}
+BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
+
+
+
+def banned_hits(*texts: str) -> list[str]:
+    """The studio's banned words (studio.json "banned_words") found in any of these texts: case-insensitive,
+    inside longer words too. A hit holds a short back and puts a red check in the publish kit."""
+    from .studio import CURRENT
+    blob = " ".join(t for t in texts if t).lower()
+    return [b for b in CURRENT.banned_words if b in blob]
 
 
 # ---------------------------------------------------------------- measuring
@@ -214,19 +224,24 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     words = words or []
 
     # length
-    if dur < 10 or dur > 60:
-        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (hold back under 10 s or over 60 s)"))
-    elif dur < 15 or dur > 45:
-        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-45 s)"))
+    # one whole thought, any length (the host, 2026-12-18: "don't force the time"); only a fragment or a ramble
+    if dur < 6 or dur > 90:
+        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (held back under 6 s or over 90 s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
+
+    # words this studio never allows (studio.json "banned_words"): on screen, said, or in the post
+    on_screen = " ".join(" ".join(c["lines"]) for c in caps)
+    hits = banned_hits(on_screen, " ".join(w.get("w", "") for w in words or []), *[clip.get(k, "") for k in ("title", "caption", "hook")], *(clip.get("hashtags") or []))
+    checks.append(_ck("banned_words", "No banned words", "fail" if hits else "pass",
+                      f"says \"{', '.join(hits)}\" (this show's rule: never on anything it makes)" if hits else "clear"))
 
     # hook: claim on screen from frame 0, talking at once, no warm-up word, first words carry the hook
     hook_ev = [c for c in caps if c["style"] == "Hook"]
     first_w = words[0] if words else None
     issues, level = [], "pass"
-    if clip.get("hook") and not (hook_ev and hook_ev[0]["s"] <= 0.05):
-        issues.append("hook headline isn't on the first frame")
+    if len(hook_ev) and caps and any(c["style"] == "Cap" and c["s"] < hook_ev[0]["e"] for c in caps):
+        issues.append("a headline sits over the captions (two layers of writing)")
         level = "fail"
     if first_w and first_w["s"] > 0.6:
         issues.append(f"first word comes at {first_w['s']:.1f} s")
@@ -235,7 +250,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     if bare in WARMUP:
         issues.append(f"opens on a warm-up word (\"{first_w['w']}\")")
         level = "fail"
-    if clip.get("hook") and words:
+    if hook_ev and clip.get("hook") and words:
         stop = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
         hw = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in clip["hook"].split()} - stop - {""}
         said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}

@@ -53,6 +53,9 @@ DEFAULTS: dict = {
     "segments": {"pitch": None},       # optional recurring segment: {"url": "...", "rule": "..."}
     "launch": {"kicker": "NEW SHOW  ·  LAUNCHING SOON", "follow": None},
     # publish_to: youtube, spotify (episode); shorts, tiktok, instagram (+Facebook), x, linkedin, threads, bluesky (clips)
+    # words that must never appear on anything this studio makes (captions, titles, posts, what's said):
+    # matched case-insensitively and inside longer words too ("woke" also catches "WokeWarrior", "awoke")
+    "banned_words": [],
     "posting": {"service": "upload-post", "profile": None,
                 "publish_to": ["youtube", "spotify", "shorts", "tiktok", "instagram", "x"]},
 }
@@ -163,6 +166,7 @@ class Studio:
         self.launch_kicker = d["launch"]["kicker"]
         self.launch_follow = d["launch"]["follow"] or (f"FOLLOW {self.handle.upper()}" if self.handle else "")
         self.posting = d["posting"]
+        self.banned_words = [str(w).lower() for w in d.get("banned_words") or [] if str(w).strip()]
 
     def _path(self, p: str) -> Path:
         q = Path(p).expanduser()

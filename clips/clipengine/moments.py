@@ -17,7 +17,7 @@ from .media import fmt_tc, parse_tc
 
 from .studio import CURRENT as _STUDIO
 
-MIN_LEN, MAX_LEN = 20.0, 60.0
+MIN_LEN, MAX_LEN = 8.0, 60.0                       # a guide only: one whole thought, any length
 WEAK_START = {"and", "so", "but", "um", "uh", "because", "or", "which", "that", "then", "like", "yeah", "okay", "right"}
 STRONG = re.compile(
     r"\b(never|always|nobody|everyone|secret|truth|mistake|wrong|why|how|what if|imagine|here's|the thing|"
@@ -90,8 +90,11 @@ PROMPT = ("You are the clip producer for \"" + _STUDIO.show.replace("{", "(").re
 
 Below is the episode transcript, one sentence per line: id, [start-end], text.{markers}
 
-Pick the {n} best moments for vertical Shorts/Reels/TikTok:
-- each {min_len:.0f} to {max_len:.0f} seconds, made of whole sentences (start_sentence to end_sentence, inclusive)
+Pick the {n} best moments for vertical Shorts/Reels/TikTok. Each one is ONE profound thought: a sentence or two
+(sometimes a few) that would stop a stranger's scroll. Start it where it gets profound, stop it where that thought
+ends. Don't force a length: short or long, as the thought needs (most land between {min_len:.0f} and {max_len:.0f}
+seconds). One continuous range of whole sentences (start_sentence to end_sentence, inclusive), never lines joined
+from different moments.
 - makes sense to someone who never saw the episode: no "like I said", no dangling "this" or "he" without context
 - the first sentence must hook in under 3 seconds (a bold claim, a question, a surprising result, a story already moving)
 - ends on a payoff or a line that lands, not mid-thought
@@ -101,12 +104,12 @@ Quality bar (the house rule: keep it him and the show's ethos, human and real, a
 
 For each clip write:
 - title: 4 to 6 words, 20 to 40 characters, his words where possible, no clickbait (the post title)
-- hook: 3 to 7 words shown as a headline for the first 2.5 seconds; it frames the clip and must not just repeat his first line; never claim more than he says
+- hook: 3 to 7 words for the post and the cover picture (it is NOT drawn over the video: the captions are the only writing on screen); it frames the clip and must not just repeat his first line; never claim more than he says
 - caption: 1-2 sentences in the host's own voice, plain language
 - hashtags: 3-5
 - keywords: 3-7 words from the clip to colour in the captions (numbers, the surprising word, the payoff word)
 - emphasis: 0-2 sentence ids of the one or two lines that matter most (they get a held, slightly tighter frame)
-- drop_sentences: sentence ids inside the clip to leave out (false starts, "This," "Now," a place or name he shouldn't say)
+- drop_sentences: only false starts or a word he shouldn't say ("This," "Now," a place or name); never a whole idea, or the thought stops making sense
 
 Also pick {nb} soundbites for a cold open in the "Diary of a CEO" style: single sentences or two, 4 to 12 seconds each, the most quotable, tense or surprising lines in the episode. Order them so they build.
 

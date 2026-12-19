@@ -29,12 +29,12 @@ assert c["emph_zoom"] == 1.05 and c["headroom"] > shorts.HEADROOM and c["cap_cha
 print("fixes: ok")
 
 # 3. a short with no face, a warm-up word and quiet sound is caught and held back
-t = 8.0
+t = 16.0
 cam = tmp / "cam.mp4"
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={t + 2}",
                 "-f", "lavfi", "-i", f"sine=f=220:d={t + 2}", "-c:v", "libx264", "-preset", "ultrafast",
                 "-c:a", "aac", "-shortest", str(cam)], check=True)
-said = "So I built an app last night. And it really works for us.".split()
+said = "So I built an app last night. It really works for us and for our whole family every day now.".split()
 ws = [{"w": w, "s": 0.5 + i * 0.6, "e": 0.5 + i * 0.6 + 0.45} for i, w in enumerate(said)]
 v = probe(cam)
 clip = {"start": 0.3, "end": t, "title": "Gate test", "hook": "I built an app", "music": "none"}
@@ -50,7 +50,7 @@ lv = {c["id"]: c["level"] for c in q["checks"]}
 assert lv["opening"] == "fail", lv            # no face on a test pattern
 assert lv["badge"] == "pass", lv
 assert lv["audio"] == "pass", q["checks"]     # the render lands -14 LUFS
-assert any("warm-up" in f for f in q["fixed"]), q["fixed"]   # "So" was cut by a re-render
+assert q["fixed"] and not any("warm-up" in c["detail"] for c in q["checks"]), q   # "So" is gone after a re-render
 assert res["held_back"] and (tmp / "Held back by the quality check" / res["file"]).exists()
 print("gate: caught and held back:", [c["label"] for c in q["checks"] if c["level"] == "fail"])
 

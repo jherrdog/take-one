@@ -12,6 +12,11 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
   * Captions are calm: short phrases (2-4 words), clean sans, cream with a soft shadow,
     one key word in brand orange, a quick fade. No bounce, no per-word flashing.
   * No title card on top of his face: the first spoken line is the hook.
+  * ONE THOUGHT, ONE LAYER OF WRITING (the host, 2026-12-18, after the first FYP shorts "drag on", read "like
+    non sequiturs" and had "writing on top of writing"): a short is one continuous range of the recording that
+    starts where the thought gets profound and stops where it ends, any length; never pieces from different
+    moments. The only words on screen are the captions: the plan's "hook" is the post's title and the cover's
+    words, never a headline box over the captions.
   * The full show badge sits steady in the top-right corner from the first frame (inside the
     apps' safe area, below their top icons).
   * Sound: phone-mic cleanup (rumble, hiss, harsh "s"), gentle compression, -14 LUFS.
@@ -19,12 +24,12 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
 
 Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
 creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
-  * The hook headline stays until his first sentence lands (2.4-4 s), two balanced lines when long.
+  * (retired 2026-12-18: a hook headline box over the captions; see ONE THOUGHT above)
   * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
   * Two cameras: camera B comes in on a new thought only, never for the first, emphasis or last line.
 
-Plan fields used from a moments.json clip: start, end (or pieces), title, hook, drop_sentences, emphasis
+Plan fields used from a moments.json clip: start, end, title, hook (post title and cover words), drop_sentences, emphasis
 (sentence ids for the held tighter frame), keywords (words to colour), launch (end tag),
 broll ([{"at": sentence id or seconds, "video": path, "dur": s}]), look, voice, music, calm_wall.
 """
@@ -875,7 +880,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
-                               cw[-1]["e"] if cw else None, clip.get("hook"),
+                               cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
                                min_page=float(clip.get("cap_min_page") or 0.0)))
 
