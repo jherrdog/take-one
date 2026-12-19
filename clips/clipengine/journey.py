@@ -49,7 +49,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .brand import BLACK, CREAM, RED, FONTS_DIR, DISPLAY_FILE
 from .broll import tokens, _vec, _cos
-from .media import fmt_tc
+from .media import concat_line, fmt_tc
 from .render import _encode_args
 
 FPS = 30
@@ -564,7 +564,7 @@ def sample(pack: dict, out: Path, only_highlights: bool = False) -> Path:
         render_step(st, min(4.5 * k, 9.0), p)
         parts.append(p)
     lst = work / "list.txt"
-    lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p) for p in parts))
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy",
                     str(out)], check=True)
     return out

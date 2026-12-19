@@ -10,7 +10,7 @@ import numpy as np
 
 from . import captions
 from .brand import FONTS_DIR, CREAM, ffmpeg_color, BADGE, badge_overlay
-from .media import VideoInfo, run
+from .media import VideoInfo, concat_line, run
 from .reframe import shot_window, track
 
 FPS = 30
@@ -38,8 +38,9 @@ def slug(text: str, n: int = 40) -> str:
 
 
 def _ass_path(p: Path) -> str:
-    # ffmpeg filter arguments need ':' '\' and "'" escaped
-    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+    # For use inside '...' in a filter graph: ':' and '\' escaped; a "'" (an episode called "You Can't
+    # Make Jesus Up") closes the quote, adds the quote escaped for both of ffmpeg's parsing levels, reopens.
+    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", "'" + "\\" * 3 + "''")
 
 
 # ---------- shot planning ----------
@@ -98,7 +99,7 @@ def render_vertical_shot(src: VideoInfo, src_start: float, n_frames: int, win: d
 
 def concat(parts: list[Path], out: Path, copy: bool = True) -> None:
     lst = out.with_suffix(".txt")
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
          *(["-c", "copy"] if copy else _encode_args()), str(out)])
 

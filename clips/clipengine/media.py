@@ -20,6 +20,12 @@ for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/b
         break
 
 
+def concat_line(p) -> str:
+    """One line of an ffmpeg concat list. A ' in the path (an episode called "You Can't Make Jesus Up")
+    must be written '\\'' or ffmpeg cuts the path short there."""
+    return "file '" + str(p).replace("'", "'\\''") + "'\n"
+
+
 def need(tool: str) -> str:
     path = shutil.which(tool)
     if not path:

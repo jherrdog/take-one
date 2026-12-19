@@ -414,10 +414,11 @@ def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: floa
     on the cold open's first hit). So the file is measured after encoding and, if it's off, made again with
     the gain and the limiter corrected by what was measured (at most 3 tries; the best one is kept)."""
     gain, limit, best = 0.0, 0.79, None
+    norm = _final_loudness(mix)   # a measured two-pass loudnorm first, so the first try is usually already right
     for attempt in range(3):
         tmp = out.with_name(f".{out.stem}-master{attempt}{out.suffix}")
         run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-             "-af", f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
+             "-af", f"{norm}volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
                     "aresample=48000",
              "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
              str(tmp)])
@@ -588,6 +589,19 @@ def fmt_chapter(t: float) -> str:
     m, s = divmod(rem, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
+
+
+def _final_loudness(wav: Path, target: str = "I=-14:TP=-1.5:LRA=11") -> str:
+    """A measured (two-pass, linear) loudnorm for the finished mix, as a filter prefix; '' if it can't measure."""
+    import re
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(wav), "-af",
+                        f"loudnorm={target}:print_format=json", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
+    if not m:
+        return ""
+    j = json.loads(m.group(0))
+    return (f"loudnorm={target}:measured_I={j['input_i']}:measured_TP={j['input_tp']}:measured_LRA={j['input_lra']}"
+            f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true,aresample={SR},")
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.episode")

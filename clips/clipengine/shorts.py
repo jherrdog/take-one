@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 
 from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, run
+from .media import VideoInfo, concat_line, run
 from .reframe import track
 from .transcribe import FILLERS
 
@@ -656,7 +656,8 @@ Dialogue: 0,0:00:00.00,0:00:05.00,Cover,,0,0,0,,{{\\an5\\pos({W // 2},{HOOK_Y + 
 # ---------------------------------------------------------------- the clip
 
 def _ass_path(p: Path) -> str:
-    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+    from .render import _ass_path as same     # one escaper: render's handles a ' in the folder name
+    return same(p)
 
 
 def split_for_angles(shots: list[dict], words: list[dict], min_len: float = 2.6) -> list[dict]:
@@ -828,7 +829,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         pos += nf / FPS
     length = pos
     lst = cdir / "list.txt"
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     video = cdir / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(video)])
 
