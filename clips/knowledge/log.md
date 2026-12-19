@@ -29,3 +29,19 @@ Open questions for the next days (not acted on, evidence too weak):
   for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
 - Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
 - Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
+
+## Day 2 - 2026-12-19, 10 AM ET (long form)
+Tried to measure real cut rates and music levels from top episodes: YouTube (and lexfridman.com,
+podscripts.co) are blocked from the cloud machine's own network, so no video or audio could be measured.
+Measured what is published instead: chapter lists and timings of 6 Lex Fridman episodes, plus DOAC's own team
+describing its process (6-8 h recorded -> 2-2.5 h; 5-7k test viewers with eye tracking pick the trailer).
+
+Changed in the code:
+- New rule LF-CHAPTER-DENSITY (A, measured): episodes over 20 min get a warning if chapters are sparser than
+  one per ~12 min, or if a chapter name runs over 6 words.
+- LF-TALK-BY-2MIN now cites the measured range (0:33-3:33, median ~1:40).
+
+Still open:
+- Real shot lengths and music-bed levels need the video itself. Next try: Jeremy's Mac (it can reach YouTube)
+  when it is connected to a study run, measuring with ffmpeg scene detection; or the built-in browser.
+- Everything from Dec 18's open list.

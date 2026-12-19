@@ -28,6 +28,12 @@ assert all(res[r] == "warn" for r in ("LF-COLDOPEN-LEN", "LF-TALK-BY-2MIN", "LF-
 m = {"hook_length": 60, "offset": 63, "chapters": ["a", "b", "c"], "shot_lengths": [3, 9, 6, 11, 4, 8, 7, 10],
      "angle_holds": [20], "two_cameras": True}
 assert all(lvl == "ok" for lvl, _, _ in playbook.check_episode(m, "Humanity and AI", "what about our humanity"))
+# chapter density on a 40 min episode: 3 chapters is too sparse, a long title is flagged
+m = {"length": 2400, "chapters": ["0:00 Cold open", "1:10 Why a pastor builds apps with AI every single day", "20:00 End"]}
+res = [(lvl, rid) for lvl, rid, _ in playbook.check_episode(m)]
+assert res.count(("warn", "LF-CHAPTER-DENSITY")) == 2, res
+m = {"length": 2400, "chapters": [f"{i * 6}:00 Topic {i}" for i in range(7)]}
+assert ("ok", "LF-CHAPTER-DENSITY") in [(l, r) for l, r, _ in playbook.check_episode(m)]
 print("episode check: ok")
 
 # shots never sit on one framing for the rest of a long piece when one stretch has no pause

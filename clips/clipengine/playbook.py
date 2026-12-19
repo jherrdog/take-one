@@ -31,10 +31,17 @@ RULES: dict[str, dict] = {
                             source="https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/ ; "
                                    "https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
     "LF-TALK-BY-2MIN": dict(label="A", value=120,
-                            rule="The real conversation starts by 2:00 (DOAC 2:00, Lex 1:18); the first 30 s is a "
-                                 "named YouTube retention metric",
+                            rule="The real conversation starts by about 2:00 (DOAC 2:00; 6 Lex episodes measured "
+                                 "0:33-3:33, median ~1:40); the first 30 s is a named YouTube retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
                                    "https://lexfridman.com/andrew-callaghan-transcript/"),
+    "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 6, "from_min": 20},
+                               rule="Over 20 min, a chapter every ~6-12 min with short plain topic names (measured: 5 Lex "
+                                    "Fridman episodes, 20-24 chapters each, median one per 6.9 min, titles 1-6 words; "
+                                    "YouTube calls chapters non-negotiable over 20 min)",
+                               source="lexfridman.com transcripts (Jensen Huang, Demis Hassabis 2, Sundar Pichai, "
+                                      "Marc Andreessen 2, DeepSeek) read 2026-12-19; "
+                                      "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
     "LF-PROMISE": dict(label="A", value=None,
                        rule="The cold open says what the title promises (YouTube: title, thumbnail and first 30 s "
                             "must match)",
@@ -138,6 +145,26 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
         out.append(("warn", "LF-CHAPTERS", f"{len(ch)} chapter(s): YouTube shows none under 3"))
     else:
         out.append(("ok", "LF-CHAPTERS", f"{len(ch)} chapters"))
+    d = rule("LF-CHAPTER-DENSITY")
+    length = float(meta.get("length") or 0)
+    times, titles = [], []
+    for line in ch:
+        t, _, name = str(line).partition(" ")
+        try:
+            secs = sum(int(x) * 60 ** i for i, x in enumerate(reversed(t.split(":"))))
+        except ValueError:
+            continue
+        times.append(secs)
+        titles.append(name.strip())
+    if length >= d["from_min"] * 60 and times:
+        spacing = length / 60 / len(times)
+        out.append(("warn" if spacing > d["spacing_max_min"] else "ok", "LF-CHAPTER-DENSITY",
+                    f"a chapter every {spacing:.1f} min" + (f" (top shows: every ~6-{d['spacing_max_min']} min; "
+                                                            "add beats to episode.json)" if spacing > d["spacing_max_min"] else "")))
+    wordy = [n for n in titles if len(n.split()) > d["title_words_max"]]
+    if wordy:
+        out.append(("warn", "LF-CHAPTER-DENSITY", f"chapter names over {d['title_words_max']} words: "
+                    + "; ".join(wordy[:3]) + " (top shows use short plain topics, e.g. \"Scaling laws\")"))
 
     lens = [float(x) for x in meta.get("shot_lengths") or [] if x > 0]
     if len(lens) >= 8:
