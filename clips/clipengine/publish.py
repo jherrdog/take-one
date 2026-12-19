@@ -1,11 +1,11 @@
-"""Get a finished episode ready to post everywhere, and stop at Jeremy's approval.
+"""Get a finished episode ready to post everywhere, and stop at the host's approval.
 
     python -m clipengine.publish "<Episode folder>" [--plan publish-plan.json]
 
 <Episode folder> is the show folder for one episode (Raw/, Clips/, Episode/). This writes
 <Episode folder>/Publish/:
 
-    publish.json            everything the PBA app's Approve screen shows, and what gets posted
+    publish.json            everything the Approve screen shows, and what gets posted
     APPROVE AND POST.md     the same, readable
     audio/<title>.mp3       the audio-only podcast master: -16 LUFS, -1 dBTP, 44.1 kHz, tags,
                             cover art and chapters (for podcast apps; Spotify for Creators sends
@@ -13,7 +13,7 @@
     approval.json           written by the Approve screen, never by this script
 
 Nothing here posts or uploads anything. Posting happens only after approval.json says so, one
-platform at a time, and only the items Jeremy approved.
+platform at a time, and only the items the host approved.
 
 publish-plan.json (written by Claude in a thread from the transcript; every key optional):
     {"title", "episode": 1, "season": 1, "description" (YouTube), "show_notes" (Spotify/podcast),
@@ -33,12 +33,7 @@ from pathlib import Path
 
 from .media import probe
 
-ASSETS = Path(__file__).resolve().parent / "assets"
-COVER = ASSETS / "pba-podcast-cover-1400.jpg"
-SHOW = "Pastor Builds Apps"
-HOST = "Jeremy Herr"
-SITE = "https://pastorbuildsapps.com"
-YOUTUBE = "https://www.youtube.com/@PastorBuildsApps"
+from .brand import COVER, SHOW, HOST, SITE, YOUTUBE, HANDLE, APPROVE_APP, PITCH_URL
 
 # Where each thing goes, and the limits that matter for an upload to go through first time.
 PLATFORMS = {
@@ -49,8 +44,14 @@ PLATFORMS = {
     "instagram": {"name": "Instagram Reels (+ Facebook)", "kind": "clip", "max_s": 180, "text_max": 2200,
                   "hashtags_max": 30},
     "x":         {"name": "X", "kind": "clip", "max_s": 140, "text_max": 280},
+    # limits below are the platforms' published caps as of late 2026 (check before relying on an edge case)
+    "linkedin":  {"name": "LinkedIn", "kind": "clip", "max_s": 600, "text_max": 3000},
+    "threads":   {"name": "Threads", "kind": "clip", "max_s": 300, "text_max": 500},
+    "bluesky":   {"name": "Bluesky", "kind": "clip", "max_s": 180, "text_max": 300},
 }
-DEFAULT_PLATFORMS = list(PLATFORMS)
+from .studio import CURRENT as _STUDIO
+DEFAULT_PLATFORMS = [p for p in (_STUDIO.posting.get("publish_to") or
+                                 ["youtube", "spotify", "shorts", "tiktok", "instagram", "x"]) if p in PLATFORMS]
 
 
 def _sh(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -234,7 +235,7 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
     # before the show is out (publish-plan "prelaunch": true) a clip points at the show, not at an
     # episode nobody can watch yet
     soon = bool(over.get("prelaunch", plan.get("prelaunch")))
-    soon_line = "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps"
+    soon_line = f"New show: {SHOW}, launching soon." + (f" Follow {HANDLE}" if HANDLE else "")
     posts = {}
     for p in platforms:
         spec = PLATFORMS[p]
@@ -255,6 +256,14 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
         elif p == "instagram":
             more = soon_line if soon else "Full episode: link in bio"
             post = {"text": f"{cap}\n\n{more}\n\n{hashtags(tags, 30)}".strip()}
+        elif p in ("threads", "bluesky"):
+            tg = hashtags(tags, 2)
+            room = spec["text_max"] - len(tg) - 1
+            body = cap if len(cap) <= room else cap[:room - 1].rsplit(" ", 1)[0] + "…"
+            post = {"text": f"{body} {tg}".strip()}
+        elif p == "linkedin":
+            more = soon_line if soon else (f"Full episode: {yt_title}" if yt_title else "")
+            post = {"text": f"{cap}\n\n{more}\n\n{hashtags(tags, 5)}".strip()}
         else:  # tiktok
             more = f"\n\n{soon_line}\n" if soon else " "
             post = {"text": f"{cap}{more}{hashtags(tags)}".strip()}
@@ -271,7 +280,8 @@ def episode_posts(plan: dict, ep_plan: dict, chapters_txt: str, platforms: list[
     chapters = chapters_txt.strip()
     desc = (plan.get("description") or "").strip()
     notes = (plan.get("show_notes") or desc).strip()
-    links = f"More: {SITE}\nPitch an app for the show: {SITE}/pitch"
+    links = "\n".join(x for x in [f"More: {SITE}" if SITE else "",
+                                   f"Pitch an app for the show: {SITE}/pitch" if SITE and PITCH_URL else ""] if x)
     out = {}
     if "youtube" in platforms:
         text = "\n\n".join(x for x in [desc, "CHAPTERS\n" + chapters if chapters else "", links] if x)
@@ -342,7 +352,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     check("Subtitles (SRT)", parts["srt"] is not None, parts["srt"].name if parts["srt"] else "missing", must=False)
     check("Chapters", bool(chapters_txt.strip()), f"{len(chapters_from(chapters_txt))} chapters")
     check("Thumbnail", parts["thumbnail"] is not None,
-          parts["thumbnail"].name if parts["thumbnail"] else "make it in the PBA app (episode > Publish)")
+          parts["thumbnail"].name if parts["thumbnail"] else f"make it in {APPROVE_APP} (episode > Publish)")
     kit["subtitles"] = str(parts["srt"]) if parts["srt"] else None
     kit["thumbnail"] = str(parts["thumbnail"]) if parts["thumbnail"] else None
     kit["chapters"] = chapters_txt.strip().splitlines()
@@ -410,7 +420,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
 
 def readable(k: dict) -> str:
     L = [f"# Approve and post: {k['episode']}", "",
-         "Nothing has been posted. Approve in the PBA app (Approve & post), then Claude posts only what you approved.", "",
+         f"Nothing has been posted. Approve in {APPROVE_APP} (Approve & post), then Claude posts only what you approved.", "",
          "## Checks", ""]
     L += [f"- {'OK' if c['ok'] else ('FIX' if c['must'] else 'NOTE')}: {c['name']} ({c['detail']})" for c in k["checks"]]
     for p, post in k.get("episode_posts", {}).items():

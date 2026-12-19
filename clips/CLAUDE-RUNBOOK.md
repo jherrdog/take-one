@@ -225,3 +225,11 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 
 Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
 reads `drip` from approval.json. Nothing posts without Jeremy's "post it".
+
+## Check the shorts plan before rendering
+
+After writing `Clips/moments.json`, run `python -m clipengine.plancheck "<Episode folder>"` (seconds).
+It measures what the quality gate scores later: length after cuts, a warm-up first word ("But", "So"),
+headline words said in the first 2 s, and a natural pause after the last word. Fix what it lists
+(different start/end sentence, or `pieces` with times to start on a word) before the long render.
+`clipengine.run` also prints it into run.log before the shorts step.

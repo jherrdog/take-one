@@ -41,7 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from . import captions
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
+from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
@@ -56,6 +56,7 @@ def _find_soundfont() -> str | None:
     import os
     cands = [os.environ.get("CLIPENGINE_SOUNDFONT") or "", "/usr/share/sounds/sf2/FluidR3_GM.sf2",
              str(Path.home() / "Library/Application Support/Take One/FluidR3_GM.sf2"),
+             str(Path.home() / ".config/take-one-studio/FluidR3_GM.sf2"),
              *sorted(glob.glob("/opt/homebrew/share/soundfonts/*.sf[23]")),
              *sorted(glob.glob("/usr/local/share/soundfonts/*.sf[23]"))]
     return next((c for c in cands if c and Path(c).exists()), None)
@@ -65,6 +66,25 @@ SOUNDFONT = _find_soundfont() or "/usr/share/sounds/sf2/FluidR3_GM.sf2"
 
 
 # ---------- picking the exact words ----------
+
+LEAD_WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", "anyway", "alright"}
+
+
+def _trim_lead(ws: list[dict]) -> list[dict]:
+    """A cold open line starts on its first real word: no "And", "So", "Like," and no false start
+    ("I, someone just paid me": a lone word cut off by a comma and a pause). Never trims a line away."""
+    i = 0
+    while i < len(ws) - 2:
+        w, nxt = ws[i], ws[i + 1]
+        bare = re.sub(r"[^a-z']", "", w["w"].lower())
+        false_start = (w["w"].endswith((",", "-", "—")) and len(bare) <= 4
+                       and (nxt["s"] - w["e"] > 0.35 or w["e"] - w["s"] < 0.05))
+        if bare in LEAD_WARMUP or false_start:
+            i += 1
+            continue
+        break
+    return ws[i:]
+
 
 def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
     words, by_id = tr["words"], {s["id"]: s for s in tr["sentences"]}
@@ -79,6 +99,8 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
                 if got == target:
                     ws = ws[i:]
                     break
+        else:
+            ws = _trim_lead(ws)
         if b.get("to"):
             target = [re.sub(r"[^a-z']", "", x) for x in b["to"].lower().split()]
             for i in range(len(ws) - len(target), -1, -1):
@@ -394,6 +416,8 @@ def bed_score(length: float, swell_at: float | None = None) -> Score:
 
 def letterbox_ass(total: float, bites_tl: list[tuple[float, dict]], words: list[dict], card_at: float) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+    from .brand import LETTERBOX
+    bars = ass_color(LETTERBOX)
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -403,9 +427,9 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Anton,84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
-Style: KW,Anton,170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
-Style: Box,Arial,10,{black},{black},{black},{black},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Cap,{DISPLAY_FONT},84,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,5,2,2,160,160,{BAR + 46},1
+Style: KW,{DISPLAY_FONT},170,{cream},{cream},{black},&H64000000,0,0,0,0,100,100,2,0,1,7,3,2,120,120,{BAR + 70},1
+Style: Box,Arial,10,{bars},{bars},{bars},{bars},0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

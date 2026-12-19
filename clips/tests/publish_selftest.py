@@ -1,4 +1,5 @@
 """Publish kit on a tiny made-up episode: audio master loudness, chapters, clip copies, checks."""
+import os
 import json
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from clipengine import publish  # noqa: E402
 
-root = Path(tempfile.mkdtemp()) / "Episode 9"
+root = Path(os.environ.get("PUBLISH_TEST_DIR") or tempfile.mkdtemp()) / "Episode 9"
 (root / "Raw").mkdir(parents=True)
 (root / "Episode").mkdir()
 take = root / "Clips" / "take1"
@@ -24,7 +25,8 @@ ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=6", "-f", "lavfi", "-i", "s
    str(take / "clip-01-test.mp4"))
 (take / "clips.json").write_text(json.dumps({"clips": [{"title": "Test clip", "file": "clip-01-test.mp4",
     "length": 6, "start": 3, "caption": "A caption that is here.", "hashtags": ["#faith", "#ai"]}]}))
-plan = {"title": "Test Episode", "episode": 9, "description": "Words.", "show_notes": "Notes."}
+plan = {"title": "Test Episode", "episode": 9, "description": "Words.", "show_notes": "Notes.",
+        "platforms": list(publish.PLATFORMS)}
 kit = publish.build(root, plan, log=lambda *a: None)
 a = kit["audio"]
 assert abs(a["lufs"] + 16) <= 1.0 and a["true_peak"] <= -0.9, a
@@ -33,8 +35,13 @@ ch = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", 
 assert len(json.loads(ch)["chapters"]) == 2, ch
 c = kit["clips"][0]
 assert c["qa"]["channels"] == 2 and abs(c["qa"]["lufs"] + 14) <= 1.0, c["qa"]
-assert set(c["posts"]) == {"shorts", "tiktok", "instagram", "x"}
+assert set(c["posts"]) == {p for p in publish.PLATFORMS if publish.PLATFORMS[p]["kind"] == "clip"}
+assert all(len(post["text"]) <= publish.PLATFORMS[p]["text_max"] for p, post in c["posts"].items())
 assert len(c["posts"]["x"]["text"]) <= 280 and "#Shorts" in c["posts"]["shorts"]["text"]
+from clipengine import post as poster   # every platform has a posting form
+for p in c["posts"]:
+    plats, text, files = poster.form_for(f"clip1.{p}", {"platform": p, "file": c["file"], "text": "t"}, {}, False)
+    assert plats and files, p
 assert not kit["episode_posts"]["youtube"]["issues"], kit["episode_posts"]["youtube"]
 assert (root / "Publish" / "APPROVE AND POST.md").exists()
 print("publish selftest ok:", [(x["name"], x["ok"]) for x in kit["checks"] if not x["ok"]])

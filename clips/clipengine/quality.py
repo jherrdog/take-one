@@ -1,6 +1,6 @@
-"""The quality gate: every short is checked against Jeremy's bar before he ever sees it.
+"""The quality gate: every short is checked against the house bar before he ever sees it.
 
-Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
+the house bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
 (Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
 
   hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
@@ -10,13 +10,13 @@ Jeremy's bar (2026-12-10/11): keep it him, human and real, at the standard of th
   captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
               never covers his face; the hook headline never covers his face
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
-  badge       the full PBA badge is in the top-right corner at the start, middle and end
+  badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
   length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
   ending      a held beat after his last word, ending on a finished sentence
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
-mistake Jeremy has called out so far. They can't feel whether a line is moving or funny; that part of the
+mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
 score is an estimate, calibrated on his own ratings (first trailer shorts: he gave 0.7; the remade
 phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywhere it is written.
 
@@ -137,7 +137,7 @@ def flashes(p: Path) -> tuple[int, float]:
 
 
 def badge_match(p: Path, dur: float) -> list[float]:
-    """How closely the top-right corner matches the PBA badge at the start, middle and end
+    """How closely the top-right corner matches the show badge at the start, middle and end
     (mean absolute difference on the badge's solid pixels, 0 = identical, ~>40 = not there)."""
     from PIL import Image
     from .brand import BADGE
@@ -186,10 +186,10 @@ def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float
 
 # style -> (font file, size, letter spacing, box padding each side, line height)
 def _styles():
-    from .brand import FONTS_DIR
+    from .brand import FONTS_DIR, DISPLAY_FILE
     return {"Cap": (FONTS_DIR / "Inter-Bold.otf", 90, 0, 6, 100),
-            "Hook": (FONTS_DIR / "Anton-Regular.ttf", 118, 1, 22, 150),
-            "TagName": (FONTS_DIR / "Anton-Regular.ttf", 84, 1.5, 16, 110),
+            "Hook": (DISPLAY_FILE, 118, 1, 22, 150),
+            "TagName": (DISPLAY_FILE, 84, 1.5, 16, 110),
             "Tag": (FONTS_DIR / "Inter-Bold.otf", 40, 1.5, 16, 48)}
 
 
@@ -373,7 +373,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # badge
     bm = badge_match(video, dur)
     bad = [i for i, v in enumerate(bm) if v > 40]
-    checks.append(_ck("badge", "Full PBA badge in the corner", "fail" if bad else "pass",
+    checks.append(_ck("badge", "Full show badge in the corner", "fail" if bad else "pass",
                       f"missing or covered at the {', '.join(['start', 'middle', 'end'][i] for i in bad)}" if bad
                       else "there at the start, middle and end"))
 
@@ -630,7 +630,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
              " Nothing has been posted.", "",
              "Every short was checked against your bar before you saw it: your strongest line in the first 2 seconds, "
              "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
-             "your face, -14 LUFS even sound, the full PBA badge in the corner, no flashing, and a length that fits. "
+             "your face, -14 LUFS even sound, the full show badge in the corner, no flashing, and a length that fits. "
              "Anything that failed was fixed and re-rendered automatically, or held back.", "",
              "**About the scores:** they're honest estimates on your scale (10 = your mind is blown, it just works). "
              "The checks are measured on the finished file. Whether a moment moves you can't be measured, so the score "

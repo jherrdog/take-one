@@ -1,6 +1,6 @@
 """Find the two phone videos that go with a Take One take.
 
-When Jeremy films an episode, the cameras are two iPhones (A at eye level, B off to the side, Blackmagic
+When the host films an episode, the cameras are two iPhones (A at eye level, B off to the side, Blackmagic
 Camera app), and Take One on the Mac records the screen and the MV7+ mic. So a take folder in the
 episode's Raw folder has no camera file: the picture is on the phones.
 

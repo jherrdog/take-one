@@ -8,7 +8,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ENV="$HOME/Library/Application Support/Take One/clip-engine-env"
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export PATH="/opt/homebrew/opt/ffmpeg-full/bin:/usr/local/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 if [[ ! -x "$ENV/bin/python" ]] || ! command -v ffmpeg >/dev/null; then
   echo "The clip engine isn't set up on this Mac yet: press Make clips once in Take One first." >&2
   exit 4

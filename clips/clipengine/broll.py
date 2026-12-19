@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 from . import captions
-from .brand import ass_color, BLACK, CREAM, RED, FONTS_DIR
+from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR
 from .media import extract_audio, fmt_tc, gray_frames, parse_tc, probe, read_wav, run
 from .render import _ass_path, _encode_args
 
@@ -586,8 +586,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Tag,Anton,54,{cream},{cream},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
-Style: FF,Oswald,40,{cream},{cream},{black},{black},1,0,0,0,100,100,3,0,3,12,0,9,0,0,0,1
+Style: Tag,{DISPLAY_FONT},54,{cream},{cream},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
+Style: FF,{BODY_FONT},40,{cream},{cream},{black},{black},1,0,0,0,100,100,3,0,3,12,0,9,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

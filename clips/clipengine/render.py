@@ -10,7 +10,7 @@ import numpy as np
 
 from . import captions
 from .brand import FONTS_DIR, CREAM, ffmpeg_color, BADGE, badge_overlay
-from .media import VideoInfo, run
+from .media import VideoInfo, concat_line, run
 from .reframe import shot_window, track
 
 FPS = 30
@@ -38,8 +38,9 @@ def slug(text: str, n: int = 40) -> str:
 
 
 def _ass_path(p: Path) -> str:
-    # ffmpeg filter arguments need ':' '\' and "'" escaped
-    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+    # For use inside '...' in a filter graph: ':' and '\' escaped; a "'" (an episode called "You Can't
+    # Make Jesus Up") closes the quote, adds the quote escaped for both of ffmpeg's parsing levels, reopens.
+    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", "'" + "\\" * 3 + "''")
 
 
 # ---------- shot planning ----------
@@ -98,7 +99,7 @@ def render_vertical_shot(src: VideoInfo, src_start: float, n_frames: int, win: d
 
 def concat(parts: list[Path], out: Path, copy: bool = True) -> None:
     lst = out.with_suffix(".txt")
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
          *(["-c", "copy"] if copy else _encode_args()), str(out)])
 
@@ -143,7 +144,7 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
     clip["drop_sentences"] leaves out false starts. clip["launch"] adds the show-launch end tag."""
     style = clip.get("style") or "human"
     if style == "human":
-        # the house style (Jeremy, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
+        # the house style (the host, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
         # second phone it changes angle on a new thought (camera B file time = main time + angle2_offset).
         # Every short then goes through the quality gate (clipengine.quality): checked against his bar,
         # fixed and re-rendered when it can be, held back when it can't. "quality": false skips it.
@@ -219,7 +220,7 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
 
     title = clip.get("title") or ""
     ass = cdir / "captions.ass"
-    # brand bug = the PBA badge, overlaid below once the title card is gone
+    # brand bug = the show badge, overlaid below once the title card is gone
     ass.write_text(captions.build_ass(cw, 0.0, length, title, show_brand=False,
                                       pitch_reminder=clip.get("pitch_reminder"), launch=bool(clip.get("launch"))))
     badge_from = min(3.6, length) if title else 0.0

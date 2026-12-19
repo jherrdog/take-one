@@ -15,11 +15,14 @@ from pathlib import Path
 
 from .media import fmt_tc, parse_tc
 
+from .studio import CURRENT as _STUDIO
+
 MIN_LEN, MAX_LEN = 20.0, 60.0
 WEAK_START = {"and", "so", "but", "um", "uh", "because", "or", "which", "that", "then", "like", "yeah", "okay", "right"}
 STRONG = re.compile(
     r"\b(never|always|nobody|everyone|secret|truth|mistake|wrong|why|how|what if|imagine|here's|the thing|"
-    r"god|jesus|church|pastor|prayer|bible|scripture|ai|claude|app|built|build|code|scared|afraid|honest|"
+    + "".join(re.escape(w) + "|" for w in _STUDIO.topic_words) +
+    r"scared|afraid|honest|"
     r"love|hate|changed|best|worst|first|last|crazy|wild|free|\d+)\b", re.I)
 
 
@@ -82,7 +85,8 @@ def normalize(moments: dict, transcript: dict) -> dict:
 
 # ---------- 2. Claude via the API ----------
 
-PROMPT = """You are the clip producer for "Pastor Builds Apps", a podcast where a pastor builds real apps with AI and talks about what it means for faith and people. Tone: "let's talk about cool stuff", never preachy.
+PROMPT = ("You are the clip producer for \"" + _STUDIO.show.replace("{", "(").replace("}", ")") + "\", "
+          + _STUDIO.about.replace("{", "(").replace("}", ")") + ".\n" + """
 
 Below is the episode transcript, one sentence per line: id, [start-end], text.{markers}
 
@@ -91,8 +95,7 @@ Pick the {n} best moments for vertical Shorts/Reels/TikTok:
 - makes sense to someone who never saw the episode: no "like I said", no dangling "this" or "he" without context
 - the first sentence must hook in under 3 seconds (a bold claim, a question, a surprising result, a story already moving)
 - ends on a payoff or a line that lands, not mid-thought
-- mix the build half ("look at what AI can do") and the reflection half ("look at what AI can do to us")
-- no two clips overlap
+""" + "".join(f"- {h}\n".replace("{", "(").replace("}", ")") for h in _STUDIO.raw.get("pick_hints", [])) + """- no two clips overlap
 
 Quality bar (the house rule: keep it him and the show's ethos, human and real, at the standard of the best short-form creators): fewer, better. Leave out any clip that wouldn't stop a stranger's scroll. Skip moments where he looks away from the camera at the start.
 
@@ -108,7 +111,7 @@ For each clip write:
 Also pick {nb} soundbites for a cold open in the "Diary of a CEO" style: single sentences or two, 4 to 12 seconds each, the most quotable, tense or surprising lines in the episode. Order them so they build.
 
 TRANSCRIPT:
-{transcript}"""
+{transcript}""")
 
 
 def claude_pick(transcript: dict, n: int, markers: list[dict], log=print) -> dict | None:
@@ -250,7 +253,7 @@ def heuristic_pick(transcript: dict, n: int, markers: list[dict]) -> dict:
         opener = sents[i]["text"]
         title = short_title(sents[i:j + 1])
         clips.append({"start_sentence": i, "end_sentence": j, "title": title,
-                      "caption": opener, "hashtags": ["#faith", "#AI", "#pastor", "#buildinpublic"],
+                      "caption": opener, "hashtags": list(_STUDIO.hashtags),
                       "why": f"built-in score {score:.1f}"})
     # soundbites: short, strong single sentences
     bites = []

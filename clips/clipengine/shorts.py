@@ -1,6 +1,6 @@
-"""Vertical shorts in the show's "human" style (Jeremy, 2026-12-10).
+"""Vertical shorts in the show's "human" style (the host, 2026-12-10).
 
-The rule: keep it Jeremy and the show's ethos (human, real; less preacher, more cool stuff),
+The rule: keep it the host and the show's ethos (human, real; less preacher, more cool stuff),
 at the standard of the best short-form creators for this kind of show. What that means here,
 learned from tonight's research and his notes on the first trailer test ("too many close-ups
 and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
@@ -12,13 +12,13 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
   * Captions are calm: short phrases (2-4 words), clean sans, cream with a soft shadow,
     one key word in brand orange, a quick fade. No bounce, no per-word flashing.
   * No title card on top of his face: the first spoken line is the hook.
-  * The full PBA badge sits steady in the top-right corner from the first frame (inside the
+  * The full show badge sits steady in the top-right corner from the first frame (inside the
     apps' safe area, below their top icons).
   * Sound: phone-mic cleanup (rumble, hiss, harsh "s"), gentle compression, -14 LUFS.
   * A light, natural grade: a little contrast and warmth, nothing stylised.
 
 Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
-creators to Jeremy: Wes Huff, Riley Brown, Jefferson Fisher):
+creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
   * The hook headline stays until his first sentence lands (2.4-4 s), two balanced lines when long.
   * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
@@ -37,8 +37,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .brand import BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, run
+from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
+from .media import VideoInfo, concat_line, run
 from .reframe import track
 from .transcribe import FILLERS
 
@@ -50,6 +50,7 @@ MAX_GAP = 0.42          # pauses longer than this are cut
 LEAD, TAIL = 0.07, 0.16  # kept around words at a cut
 SENTENCE_TAIL = 0.34    # kept after a finished sentence (a breath after a strong line)
 MIN_PIECE = 0.35
+MIN_PAGE = 0.5         # a caption page stays at least this long (else it's joined to a neighbour)
 
 # framing (zoom 1.0 = the full height of a 16:9 source)
 BASE_ZOOM = 1.0
@@ -101,6 +102,11 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
             later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
         s0 = max(start - 0.05, r[0]["s"] - LEAD)
+        # never open on the tail of a word that was left out (a trimmed "But" would still be heard
+        # and captioned): start no earlier than the end of the word before
+        before = [w["e"] for w in words if w["s"] < r[0]["s"] and w["e"] <= r[0]["s"] + 0.01]
+        if before:
+            s0 = max(s0, min(max(before), r[0]["s"]))
         e0 = min(r[-1]["e"] + tail, nxt)
         if not end_hold:
             e0 = min(e0, max(end, r[-1]["e"] + 0.03))   # never past the piece: what follows may be cut on purpose
@@ -140,6 +146,10 @@ def shots_for(segs: list[tuple[float, float]], emph: list[tuple[float, float]]) 
 def _face_stats(samples, lo: float, hi: float):
     pts = [d for t, d in samples if lo - 0.3 <= t <= hi + 0.3 and d]
     allp = [d for _, d in samples if d]
+    if pts and len(pts[0]) > 3:        # several people: frame whoever talks most in this shot
+        pid = max({d[3] for d in pts}, key=lambda q: sum(1 for d in pts if d[3] == q))
+        pts = [d for d in pts if d[3] == pid]
+        allp = [d for d in allp if d[3] == pid]
     if len(allp) >= 5:
         mx = float(np.median([d[0] for d in allp]))
         pts = [d for d in pts if abs(d[0] - mx) < 0.15] or pts
@@ -150,12 +160,50 @@ def _face_stats(samples, lo: float, hi: float):
     return tuple(float(np.median([d[i] for d in pts])) for i in range(3))
 
 
-def _cached_track(path: Path, lo: float, hi: float, cdir: Path):
+def split_at_speakers(shots: list[dict], samples, min_len: float = 1.0) -> list[dict]:
+    """Cut a shot where the talker changes, so each piece frames the person speaking."""
+    changes, last = [], None
+    for t, d in samples:
+        if d and len(d) > 3:
+            if last is not None and d[3] != last:
+                changes.append(t)
+            last = d[3]
+    out = []
+    for sh in shots:
+        cuts = [c for c in changes if sh["s"] + min_len <= c <= sh["e"] - min_len]
+        a = sh["s"]
+        for c in cuts + [sh["e"]]:
+            if c - a >= 0.3:
+                out.append({**sh, "s": a, "e": c})
+                a = c
+        if a < sh["e"] and out and out[-1]["e"] < sh["e"]:
+            out[-1]["e"] = sh["e"]
+    return out or shots
+
+
+def _several_people(path: Path, lo: float, hi: float) -> bool:
+    """A quick look (6 frames): are two or more people in this camera's shot?"""
+    from .media import gray_frames
+    from .reframe import all_faces
+    n = []
+    for _, g in gray_frames(path, lo, max(0.5, hi - lo), 6 / max(0.5, hi - lo), width=640):
+        n.append(len(all_faces(g)))
+    return bool(n) and float(np.median(n)) >= 2
+
+
+def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
     key = cdir.parent / "faces" / f"{path.name}-{lo:.2f}-{hi:.2f}.json"
     if key.exists():
         return [(t, tuple(d) if d else None) for t, d in json.loads(key.read_text())]
-    tr = track(path, lo, hi)
+    tr = None
+    if _several_people(path, lo, hi):
+        from .reframe import speaker_samples, track_people
+        tp = track_people(path, lo, hi)
+        if tp["people"]:
+            tr = speaker_samples(tp, words)
+    if tr is None:
+        tr = track(path, lo, hi)
     key.parent.mkdir(parents=True, exist_ok=True)
     key.write_text(json.dumps([(t, list(d) if d else None) for t, d in tr]))
     return tr
@@ -280,7 +328,26 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0) -> list[list[dict]]:
+CAP_MAX_PX = 880       # widest one-line caption page (frame 1080, the gate allows 960 with padding)
+
+
+def _cap_px(text: str) -> float:
+    """Width of a caption line in pixels as libass draws it (the quality gate's own measure)."""
+    try:
+        from .quality import _styles, _text_width
+        font, size, sp, pad, _ = _styles()["Cap"]
+        return float(_text_width(text, font, size, sp) + 2 * pad)
+    except Exception:
+        return len(text) * 40.0
+
+
+def _balance(ws: list[str]) -> int:
+    """Where to break a page into two lines of about the same width."""
+    return min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))) if len(ws) > 1 else 1
+
+
+def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0,
+            two_lines_from: float = 0.0) -> list[list[dict]]:
     """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
     too long, split it where he breathes (the biggest gap), never after a weak word."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
@@ -328,16 +395,46 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 merged[-1] = both
                 continue
         merged.append(p)
-    if min_page:
-        # the quality gate's fix for pages that flash by when he talks fast: join a too-quick page to the next
-        steady = []
-        for p in merged:
-            if steady and steady[-1][-1]["e"] - steady[-1][0]["s"] < min_page and len(steady[-1]) + len(p) <= max_words + 2 \
-                    and sum(len(x["w"]) + 1 for x in steady[-1] + p) - 1 <= max_chars + 2:
-                steady[-1] = steady[-1] + p
+    # a page on screen for under min_page (fast talk, tight jump cuts) can't be read: join it to the
+    # next page, or the one before, when the result still fits on one line
+    min_page = max(min_page, MIN_PAGE)
+
+    def shown(i, pages):
+        end = pages[i + 1][0]["s"] if i + 1 < len(pages) else pages[i][-1]["e"] + 0.45
+        return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
+
+    def joinable(p, q):
+        # one line when it fits; else two balanced lines (only for pages too quick to read alone)
+        both = p + q
+        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
+            return False                     # never run two sentences into one page
+        if len(both) <= max_words + 2 and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2:
+            return True
+        if len(both) <= max_words + 3 and _cap_px(" ".join(x["w"] for x in both)) <= CAP_MAX_PX:
+            return True                      # still one line: measured, it fits the frame
+        if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
+            return False
+        k = _balance([x["w"] for x in both])
+        return len(both) <= 2 * max_words and max(len(" ".join(x["w"] for x in both[:k])),
+                                                  len(" ".join(x["w"] for x in both[k:]))) <= max_chars + 2
+
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(merged)):
+            n = len(merged[i])
+            d = shown(i, merged)
+            if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
+                continue
+            if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
+                    and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
+                merged[i:i + 2] = [merged[i] + merged[i + 1]]
+            elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
+                merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
             else:
-                steady.append(p)
-        merged = steady
+                continue
+            changed = True
+            break
     return merged
 
 
@@ -383,15 +480,17 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,Inter,90,&H00FFFFFF,&H00FFFFFF,&H00141414,&H80000000,-1,0,0,0,100,100,0,0,1,6,1.5,5,80,80,0,1
-Style: Hook,Anton,118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
+Style: Hook,{DISPLAY_FONT},118,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,22,0,5,70,70,0,1
 Style: Tag,Inter,40,{black},{black},{cream},{cream},-1,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
-Style: TagName,Anton,84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
+Style: TagName,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1.5,0,3,16,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [head]
-    pg = phrases(words, max_chars=max_chars, min_page=min_page)
+    first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
+    hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
+    pg = phrases(words, max_chars=max_chars, min_page=min_page, two_lines_from=hook_end + 0.1 if hook else 0.0)
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
@@ -406,22 +505,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
+        if len(page) > 1 and len(" ".join(w["w"] for w in page)) > max_chars + 2 \
+                and _cap_px(" ".join(w["w"] for w in page)) > CAP_MAX_PX:
+            k = _balance([w["w"] for w in page])
+            txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
         lines.append(f"Dialogue: 0,{_ts(s if s > 0.1 else 0)},{_ts(e)},Cap,,0,0,0,,{{\\pos({W // 2},{CAP_Y}){fade}}}" + " ".join(txt))
     if hook:
         # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here).
         # It stays until his first sentence lands (2.4-4 s), so a muted viewer can read it twice.
-        first_end = next((w["e"] for w in words if re.search(r"[.?!]$", w["w"])), hook_len)
-        hook_end = min(length, max(2.4, min(4.0, first_end + 0.2))) if hook_len == 2.6 else min(hook_len, length)
         hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
+        # never lower than the captions' top: the quality gate's "hook lower" fix pushed the box over
+        # his first words (seen on 3 of 5 test episodes, 2026-12-18). Half the box: ~74 px a line + border.
+        half = 30 + 74 * (hook_txt.count(r"\N") + 1)
+        hy = min(hook_y - (62 if chr(92) in hook_txt else 0), CAP_Y - 72 - half)
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{hook_y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
+                     f"{{\\an5\\pos({W // 2},{hy})\\fad(0,160)}}{hook_txt}")
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}PASTOR BUILDS APPS")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y - 20})\\fad(180,0)}}{SHOW_NAME}")
         lines.append(f"Dialogue: 2,{_ts(a + 0.12)},{_ts(length)},Tag,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}NEW SHOW  ·  LAUNCHING SOON")
+                     f"{{\\an5\\pos({W // 2},{CAP_Y + 78})\\fad(180,0)}}{LAUNCH_KICKER}")
     return "\n".join(lines) + "\n"
 
 
@@ -538,7 +643,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cover,Anton,128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
+Style: Cover,{DISPLAY_FONT},128,{black},{black},{cream},{cream},0,0,0,0,100,100,1,0,3,26,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -555,7 +660,8 @@ Dialogue: 0,0:00:00.00,0:00:05.00,Cover,,0,0,0,,{{\\an5\\pos({W // 2},{HOOK_Y + 
 # ---------------------------------------------------------------- the clip
 
 def _ass_path(p: Path) -> str:
-    return str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
+    from .render import _ass_path as same     # one escaper: render's handles a ' in the folder name
+    return same(p)
 
 
 def split_for_angles(shots: list[dict], words: list[dict], min_len: float = 2.6) -> list[dict]:
@@ -675,7 +781,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 continue
             lo = max(off, min(a for a, _ in mine) - 0.5)
             hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
-            tr = _cached_track(v.path, lo - off, hi - off, cdir)
+            tr = _cached_track(v.path, lo - off, hi - off, cdir,
+                               [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if lo <= w["s"] <= hi])
             smp += [(t + off, d) for t, d in tr]
             fnd += sum(1 for _, d in tr if d)
         smp.sort(key=lambda x: x[0])
@@ -687,6 +794,23 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         log(f"    camera {'AB'[k]}: face found in {fnd}/{len(smp)} sampled frames")
         cam_samples.append(smp)
         cam_cx.append(_face_stats(smp, start, end)[0])
+    if two_cam and len(cam_samples) > 1:
+        # camera B is only worth cutting to if it frames him like A does: a B shot that's much tighter
+        # reads as the odd close-up the quality gate holds back, and a crown near the top gets cut off
+        bh = [d[2] for _, d in cam_samples[1] if d]
+        by = [d[1] - d[2] / 2 for _, d in cam_samples[1] if d]
+        if bh:
+            fh_b, top_b = float(np.median(bh)), float(np.percentile(by, 10))
+            if fh_b > 0.36 or top_b - 0.4 * fh_b < 0.02:
+                log(f"    camera B is too tight for vertical shorts (face {fh_b * 100:.0f}% of the frame height): "
+                    "this short stays on camera A")
+                two_cam = False
+                angles = [0] * len(shots)
+    people_mode = any(d and len(d) > 3 for _, d in cam_samples[0])
+    if people_mode:
+        shots = split_at_speakers(shots, cam_samples[0])
+        angles = choose_angles(shots, two_cam)
+        log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
 
     parts, remap, pos = [], [], 0.0
     for i, sh in enumerate(shots):
@@ -709,7 +833,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         pos += nf / FPS
     length = pos
     lst = cdir / "list.txt"
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
+    lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     video = cdir / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(video)])
 
