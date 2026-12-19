@@ -515,8 +515,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # the hook, as a sturdy headline on his chest for the first seconds (sound-off viewers decide here).
         # It stays until his first sentence lands (2.4-4 s), so a muted viewer can read it twice.
         hook_txt = r"\N".join(_clean(x).upper() for x in _two_lines(hook).split(r"\N"))
+        # never lower than the captions' top: the quality gate's "hook lower" fix pushed the box over
+        # his first words (seen on 3 of 5 test episodes, 2026-12-18). Half the box: ~74 px a line + border.
+        half = 30 + 74 * (hook_txt.count(r"\N") + 1)
+        hy = min(hook_y - (62 if chr(92) in hook_txt else 0), CAP_Y - 72 - half)
         lines.append(f"Dialogue: 3,{_ts(0)},{_ts(hook_end)},Hook,,0,0,0,,"
-                     f"{{\\an5\\pos({W // 2},{hook_y - (62 if chr(92) in hook_txt else 0)})\\fad(0,160)}}{hook_txt}")
+                     f"{{\\an5\\pos({W // 2},{hy})\\fad(0,160)}}{hook_txt}")
     if launch and length > 6:
         a = min(length - 0.9, (last_word_end or length) + 0.05)
         lines.append(f"Dialogue: 2,{_ts(a)},{_ts(length)},TagName,,0,0,0,,"
