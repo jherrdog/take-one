@@ -105,6 +105,7 @@ Quality bar (the house rule: keep it him and the show's ethos, human and real, a
 For each clip write:
 - title: 4 to 6 words, 20 to 40 characters, his words where possible, no clickbait (the post title)
 - hook: 3 to 7 words for the post and the cover picture (it is NOT drawn over the video: the captions are the only writing on screen); it frames the clip and must not just repeat his first line; never claim more than he says
+- mood: the music under it, from what is said: "lift" (hopeful, rising; the default), "tension" (a problem or an open question), "tender" (personal, quiet)
 - caption: 1-2 sentences in the host's own voice, plain language
 - hashtags: 3-5
 - keywords: 3-7 words from the clip to colour in the captions (numbers, the surprising word, the payoff word)

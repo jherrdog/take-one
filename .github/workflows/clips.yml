@@ -52,6 +52,8 @@ jobs:
         run: python3 clips/tests/thumbnail_selftest.py
       - name: Banned words self-test (never shown, said or posted)
         run: python3 clips/tests/banned_selftest.py
+      - name: Music and endings self-test (builds with the story, under the words, last word lands)
+        run: python3 clips/tests/music_selftest.py
       - name: Backup self-test (copies only changes, never deletes, no keys)
         run: python3 clips/tests/backup_selftest.py
       - name: Neutral demo studio (no show-specific branding)

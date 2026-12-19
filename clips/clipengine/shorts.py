@@ -25,7 +25,12 @@ and weird angles", "no gizmos and gadgets", "keep it human, not AI looking"):
 Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the three closest short-form
 creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
   * (retired 2026-12-18: a hook headline box over the captions; see ONE THOUGHT above)
-  * The show's own quiet music bed under every short (a sound signature, like DOAC's sting), "music": "none" to drop.
+  * MUSIC THAT MOVES IT: the show's own composed music under every short (YouTube-safe), following the
+    story: sparse at first, building to the best line, landing with the last word. It ducks under his
+    words and breathes up in pauses, ~12 dB under his voice ("2/3 the video, 1/3 music"). Plan keys:
+    "mood": "lift" (hopeful, default) | "tension" (unresolved, pulsing) | "tender" (soft, no pulse);
+    "music_db" (+/- nudge); "music": "none" to drop it.
+  * THE LAST WORD LANDS: at least END_BEAT s after it (his next words, if any, are faded, not cut mid-word).
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
   * Two cameras: camera B comes in on a new thought only, never for the first, emphasis or last line.
 
@@ -592,9 +597,10 @@ def hum_notches(audio: Path, t0: float, t1: float, room_tone: tuple[float, float
     return ",".join(f"bandreject=f={hz:.1f}:width_type=q:w=30" for hz in out)
 
 
-def _integrated(path: Path) -> float | None:
+def _integrated(path: Path, upto: float | None = None) -> float | None:
     import subprocess
-    r = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-map", "0:a", "-af", "ebur128", "-f", "null", "-"],
+    r = subprocess.run(["ffmpeg", "-nostats", *(["-t", f"{upto:.3f}"] if upto else []), "-i", str(path),
+                        "-map", "0:a", "-af", "ebur128", "-f", "null", "-"],
                        capture_output=True, text=True)
     m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
     return float(m[-1]) if m else None
@@ -713,30 +719,63 @@ def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
     return out
 
 
-def music_bed(length: float, swell_at: float | None, cdir: Path, level_lufs: float = -31.0) -> Path | None:
-    """The show's own quiet piano-and-strings bed (composed here, so it's safe on YouTube): it makes every
-    short sound like the same show, the way a known podcast's sting does. It sits far under his voice
-    and lifts gently under the end tag."""
+MUSIC_GAP = 12.0   # dB the music sits under his voice while he talks ("2/3 the video, 1/3 music")
+END_BEAT = 0.8     # seconds kept after his last word, so it lands instead of being cut off
+
+
+def end_beat(segs: list[tuple[float, float]], words: list[dict], sources, beat: float = END_BEAT
+             ) -> tuple[list[tuple[float, float]], float | None]:
+    """Let the last word land: the last piece runs at least `beat` past his last word. If he goes straight
+    on into his next sentence, the picture keeps running on him but that sound is faded out (and never
+    captioned): the music carries the beat, the way editors end on a reaction. Returns (segs, mute_at)."""
+    if not segs or beat <= 0:
+        return segs, None
+    s0, e0 = segs[-1]
+    said = [w for w in words if s0 <= (w["s"] + w["e"]) / 2 <= e0]
+    if not said:
+        return segs, None
+    le = max(w["e"] for w in said)
+    cover = max((off + v.duration for v, off in sources if off - 0.01 <= s0), default=e0)
+    want = min(le + beat, cover - 0.02)
+    if e0 >= want:
+        return segs, None
+    nxt = [w["s"] for w in words if w["s"] >= le - 0.02 and not any(w is x for x in said)]
+    mute = max(le + 0.05, min(nxt) - 0.03) if nxt and min(nxt) < want else None
+    return segs[:-1] + [(s0, want)], mute
+
+
+def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
+              db: float = 0.0, launch: bool = False) -> dict | None:
+    """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
+    follows the story: sparse under the first lines, building to the best line, landing on the home chord
+    with the last word and lifting after it. It ducks under his words and breathes back up in his pauses,
+    so it moves with what he says, and it's set MUSIC_GAP dB under his voice (measured, not guessed):
+    there to be felt, never over the words. db: the plan's nudge (+ louder, - quieter)."""
     try:
         from . import coldopen as co
         import wave
-        x = co.render_score(co.bed_score(length + 0.5, swell_at=swell_at), cdir, "short_bed", length + 0.5)
-    except Exception as e:   # no synth: the short still gets made, just without the bed
-        print(f"    (music bed skipped: {e})")
+        x = co.render_score(co.story_score(length + 0.5, peak_at, end_at, mood), cdir, "short_music", length + 0.5)
+    except Exception as e:   # no synth: the short still gets made, just without music
+        print(f"    (music skipped: {e})")
         return None
-    raw = cdir / "bed-raw.wav"
+    raw = cdir / "music-raw.wav"
     pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
     with wave.open(str(raw), "wb") as w:
         w.setnchannels(pcm.shape[1] if pcm.ndim == 2 else 1)
         w.setsampwidth(2)
         w.setframerate(co.SR)
         w.writeframes(pcm.tobytes())
-    out = cdir / "bed.wav"
-    i = _integrated(raw)
-    gain = (level_lufs - i) if i is not None and i > -70 else -20.0
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-af", f"volume={gain:.2f}dB,aresample=48000",
-         "-ac", "2", str(out)])
-    return out
+    lift, up = end_at + 0.05, (1.6 if launch else 1.0)
+    out = cdir / "music.wav"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(voice_wav), "-filter_complex",
+         "[0:a]aresample=48000,aformat=channel_layouts=stereo[m];[1:a]aformat=channel_layouts=stereo[k];"
+         "[m][k]sidechaincompress=threshold=0.1:ratio=2:attack=40:release=600:makeup=1[d];"
+         f"[d]volume='if(gte(t,{lift:.2f}),1+{up}*min(1,(t-{lift:.2f})/0.6),1)':eval=frame,afade=t=in:d=0.4[o]",
+         "-map", "[o]", "-t", f"{length:.3f}", str(out)])
+    gap = MUSIC_GAP - db
+    v, m = _integrated(voice_wav, end_at), _integrated(out, end_at)
+    gain = (v - gap - m) if v is not None and m is not None and m > -70 else -12.0
+    return {"file": out, "gain_db": round(gain, 2), "gap_db": gap, "mood": mood}
 
 
 def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], audio: Path, audio_offset: float,
@@ -756,6 +795,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0
         segs += segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, end_hold=hold)
+    segs, mute_at = end_beat(segs, words, sources, float(clip.get("end_beat") or END_BEAT))
     start, end = pieces[0][0], pieces[-1][1]
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     shots = shots_for(segs, emph)
@@ -872,6 +912,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
 
     cw = []
     for w in words:
+        if mute_at is not None and w["s"] >= mute_at:
+            continue
         m = (w["s"] + w["e"]) / 2
         for a, b, p0 in remap:
             if a <= m < b:
@@ -884,11 +926,15 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
                                min_page=float(clip.get("cap_min_page") or 0.0)))
 
+    # his voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
     for i, (a, b, _) in enumerate(remap):
         dd = b - a
-        chain.append(f"[1:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:d=0.012,afade=t=out:st={max(0, dd - 0.018):.4f}:d=0.018[a{i}]")
+        fo, fd = dd - 0.018, 0.018
+        if mute_at is not None and b > mute_at:        # the end beat: his next words are never heard
+            fo, fd = max(0.0, min(dd - 0.04, mute_at - a - 0.04)), 0.04
+        chain.append(f"[0:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
+                     f"afade=t=in:d=0.012,afade=t=out:st={fo:.4f}:d={fd}[a{i}]")
         labels.append(f"[a{i}]")
     voice = voice or clip.get("voice") or ("mv7" if two_cam else "phone")
     notch = hum_notches(audio, start + audio_offset, end + audio_offset,
@@ -896,31 +942,31 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     if notch:
         log(f"    hum removed: {notch.count('bandreject')} narrow notch(es)")
     vchain = ",".join(x for x in (notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
-    last_word = None
-    for w in words:
-        m = (w["s"] + w["e"]) / 2
-        for a, b, p0 in remap:
-            if a <= m < b:
-                last_word = max(last_word or 0.0, p0 + min(b - a, w["e"] - a))
-    bed = None if (clip.get("music") or "bed") == "none" else \
-        music_bed(length, (last_word + 0.1) if clip.get("launch") and last_word else None, cdir)
-    if bed:
-        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000[voice]")
-        lift = f"{(last_word or length) + 0.05:.2f}"
-        chain.append(f"[3:a]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,"
-                     f"volume='if(gte(t,{lift}),1+1.8*min(1,(t-{lift})/0.6),1)':eval=frame,"
-                     f"afade=t=in:d=0.4[bed]")
-        chain.append("[voice][bed]amix=inputs=2:normalize=0:duration=first,"
-                     f"afade=t=out:st={max(0, length - 0.35):.2f}:d=0.35,aresample=48000[aout]")
-    else:
-        chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},"
-                     f"afade=t=out:st={max(0, length - 0.25):.2f}:d=0.25,aresample=48000[aout]")
+    chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000,"
+                 "aformat=channel_layouts=stereo[voice]")
+    vwav = cdir / "voice.wav"
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(audio), "-filter_complex", ";".join(chain), "-map", "[voice]",
+         "-t", f"{length:.3f}", str(vwav)])
+    last_word = max((w["e"] for w in cw), default=None)
+    music = None
+    if (clip.get("music") or "bed") != "none":
+        # the build peaks on the best line, which the picking rules put last: where the last sentence starts
+        ends = [j for j, w in enumerate(cw[:-1]) if _sentence_end(w["w"])]
+        peak = cw[ends[-1] + 1]["s"] if ends else 0.7 * (last_word or length)
+        music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
+                          float(clip.get("music_db") or 0.0), bool(clip.get("launch")))
+    out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade his last word
     fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
-          f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];" + ";".join(chain))
+          f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];")
+    if music:
+        fc += (f"[3:a]volume={music['gain_db']:.2f}dB[mu];[1:a][mu]amix=inputs=2:normalize=0:duration=first,"
+               f"afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]")
+    else:
+        fc += f"[1:a]afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]"
     final = out_dir / f"{name}.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(audio), "-loop", "1", "-i", str(BADGE),
-         *(["-i", str(bed)] if bed else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(vwav), "-loop", "1", "-i", str(BADGE),
+         *(["-i", str(music["file"])] if music else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
          "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart",
          "-t", f"{length:.3f}", str(final)])
@@ -932,7 +978,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
             "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
-            "music": "bed" if bed else "none",
+            "music": music["mood"] if music else "none",
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),
-                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)]}}
+                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)
+                                   and (mute_at is None or w["s"] < mute_at)],
+                    **({"voice_stem": str(vwav), "music_stem": str(music["file"]), "music_gain_db": music["gain_db"],
+                        "music_gap": music["gap_db"], "talk_end": last_word} if music else {})}}
