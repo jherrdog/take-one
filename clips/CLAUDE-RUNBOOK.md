@@ -105,9 +105,16 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   Voice presets (`voice`): "phone" (iPhone mic across a room) or "mv7" (the MV7+ close up; default when the sound
   comes from Take One's mic). Steady hum (the basement furnace) is found automatically in the room tone (or the
   quietest second) and notched out (`hum_notches`).
-- **Music**: the show's own quiet piano-and-strings bed (composed by coldopen.bed_score, so it's safe on YouTube), about
-  17 LU under his voice, lifting a little under the end tag. It's the show's sound signature, the way Diary of a CEO's
-  clips share one sting. `"music": "none"` turns it off for a clip.
+- **Music** (house rule, 2026-12-19: "2/3 the video, 1/3 music that moves it along"): every short gets the
+  show's own composed music (coldopen.story_score, FluidR3, so it's safe on YouTube). It follows the story: sparse
+  under the first lines, building (piano picks up, a low pulse comes in) toward the best line, landing on the home
+  chord with the last word and lifting after it. It dips a little under his words and breathes up in pauses, and it
+  is set about 12 dB under his voice while he talks (measured from the stems, not guessed). Set `"mood"` per clip
+  from what's said: `"lift"` (hopeful, the default), `"tension"` (a problem, a question left open), `"tender"`
+  (personal, quiet). `"music_db"`: +/- nudge. `"music": "none"` only when the team asks. The gate fails music
+  closer than 6 dB to his voice and turns it down.
+- **Ending**: the last word always lands: at least 0.8 s after it (`end_beat`). If he runs straight into his next
+  sentence, the picture holds on him while that sound fades (never captioned). The gate fails an ending under 0.6 s.
 - **Look** (`look`): "phone" = a touch of contrast and warmth, and a calmer wall (outside a soft head-and-shoulders
   matte from the face box, the background is desaturated to 50% and dimmed 14%; `"calm_wall": false` turns it off).
   "studio" (default with two phones) = tuned for the basement at 3300K: deep but not crushed blacks, orange left alone,

@@ -1,0 +1,72 @@
+"""Music that moves a short, and an ending that lands: the end beat after the last word (his next words
+faded, never cut mid-word or captioned), music that builds toward the best line and lands on the last
+word, and the quality gate's music check (felt under the words, never over them)."""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from clipengine import coldopen as co, quality, shorts  # noqa: E402
+
+
+class V:
+    duration = 60.0
+
+
+words = [{"w": "This", "s": 10.0, "e": 10.3}, {"w": "matters.", "s": 10.35, "e": 10.9},
+         {"w": "And", "s": 10.95, "e": 11.2}, {"w": "then", "s": 11.25, "e": 11.5}]
+# he runs straight on into "And": the old cut ended ~0.05 s after "matters."
+segs, mute = shorts.end_beat([(9.9, 11.0)], words, [(V(), 0.0)], 0.8)
+assert abs(segs[-1][1] - 11.7) < 0.01, segs
+assert mute is not None and 10.9 < mute <= 10.951, mute   # the fade starts 0.04 s before this
+print(f"end beat: the piece now runs to {segs[-1][1]:.2f} s, his next word faded at {mute:.2f} s: ok")
+segs, mute = shorts.end_beat([(9.9, 12.0)], words[:2], [(V(), 0.0)], 0.8)
+assert segs == [(9.9, 12.0)] and mute is None
+print("a piece that already has its beat is left alone: ok")
+
+sc = co.story_score(20.0, peak_at=12.0, end_at=18.0, mood="lift")
+piano = sorted(e[0] for e in sc.ev if e[1] == 1 and e[2] == co.PIANO)
+early = sum(1 for t in piano if t < sc.tick(4.0))
+late = sum(1 for t in piano if sc.tick(12.0) <= t < sc.tick(16.0))
+assert late > early, (early, late)
+assert any(e[1] == 1 and e[2] == co.BASS and e[0] >= sc.tick(17.9) for e in sc.ev), "no landing chord"
+assert not any(e[1] == 1 and e[2] == co.BASS and e[0] < sc.tick(5.0) for e in sc.ev), "pulse under the first lines"
+print(f"story score: piano moves faster as it builds ({early} -> {late} notes per 4 s), lands on the last word: ok")
+for mood in ("tension", "tender", "unknown"):
+    co.story_score(10.0, 6.0, 9.0, mood)
+print("every mood (and an unknown one) composes: ok")
+
+tmp = Path(tempfile.mkdtemp())
+
+
+def tone(path, freq, db):
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"sine=f={freq}:d=6", "-af",
+                    f"volume={db}dB", "-ac", "2", "-ar", "48000", str(path)], check=True)
+
+
+tone(tmp / "voice.wav", 220, -3)
+tone(tmp / "music.wav", 330, -15)
+
+
+def music_check(gain):
+    mu = {"voice_stem": str(tmp / "voice.wav"), "music_stem": str(tmp / "music.wav"), "music_gain_db": gain,
+          "music_gap": 12.0, "talk_end": 5.0}
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1080x1920:d=6", "-i",
+                    str(tmp / "voice.wav"), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp / "v.mp4")],
+                   check=True)
+    rep = quality.check(tmp / "v.mp4", None, None, {"_music": mu}, {})
+    return next(c for c in rep["checks"] if c["id"] == "music")
+
+
+c = music_check(0)
+assert c["level"] == "pass", c
+c = music_check(9)
+assert c["level"] == "fail" and c.get("fix") == "music_down", c
+c = music_check(-12)
+assert c["level"] == "warn", c
+print("music check: 12 dB under passes, 3 dB under fails (turned down), 24 dB under is too quiet to feel: ok")
+fixed, done = quality.apply_fixes({"start": 0, "end": 5, "music_db": 0}, ["music_down", "longer_end"], [], None)
+assert fixed["music_db"] == -3 and fixed["end_beat"] == 1.2, fixed
+print("fixes: music down 3 dB, longer end beat: ok")
+print("ALL OK")

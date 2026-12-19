@@ -12,8 +12,11 @@ the house bar (2026-12-10/11): keep it him, human and real, at the standard of t
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
   badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
-  length      15-50 s is the sweet spot for this show; under 10 or over 60 is held back
-  ending      a held beat after his last word, ending on a finished sentence
+  length      one whole thought: any length from 6 to 90 s
+  ending      at least 0.6 s after his last word (cut off sooner = a fail, fixed by holding longer),
+              ending on a finished sentence
+  music       the show's own music sits about 12 dB under his voice while he talks (felt, never over
+              the words); closer than 6 dB, or 4 dB louder than planned, is a fail (turned down and re-made)
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
 mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
@@ -119,6 +122,13 @@ def loudness(p: Path) -> dict:
     sh = [float(x) for x in re.findall(r"\bS:\s*(-?[\d.]+)", body)]   # short-term (3 s)
     return {"I": num(r"I:\s+(-?[\d.]+) LUFS"), "LRA": num(r"LRA:\s+(-?[\d.]+) LU"),
             "TP": num(r"Peak:\s+(-?[\d.]+) dBFS"), "M": mo, "S": sh}
+
+
+def _lufs(p: Path, upto: float | None = None) -> float | None:
+    r = subprocess.run(["ffmpeg", "-nostats", *(["-t", f"{upto:.3f}"] if upto else []), "-i", str(p),
+                        "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True)
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(m[-1]) if m else None
 
 
 def black_frames(p: Path) -> float:
@@ -410,14 +420,31 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         last = words[-1]
         hold = dur - last["e"]
         issues, lvl = [], "pass"
-        if hold < 0.45:
-            issues.append(f"only {hold:.2f} s after his last word")
-            lvl = "warn"
+        fix = None
+        if hold < 0.6:      # the team's note: endings that cut off right on the last word feel clipped
+            issues.append(f"only {hold:.2f} s after his last word: it's cut off")
+            lvl, fix = "fail", "longer_end"
         if clip.get("_full_words") is not None and not re.search(r"[.?!]$", clip["_full_words"][-1]["w"]):
             issues.append(f"ends mid-sentence (\"{clip['_full_words'][-1]['w']}\")")
             lvl = "warn"
         checks.append(_ck("ending", "Ends on a finished line, with a beat", lvl,
-                          "; ".join(issues) or f"{hold:.1f} s beat after his last word"))
+                          "; ".join(issues) or f"{hold:.1f} s beat after his last word", fix))
+
+    # music: there to be felt and moving the story along, never over his words
+    mu = clip.get("_music") or {}
+    if mu.get("music_stem") and mu.get("voice_stem"):
+        upto = mu.get("talk_end")
+        v, m = _lufs(Path(mu["voice_stem"]), upto), _lufs(Path(mu["music_stem"]), upto)
+        if v is None or m is None:
+            checks.append(_ck("music", "Music under the words, never over them", "warn", "couldn't measure the music"))
+        else:
+            gap, want = v - (m + float(mu.get("music_gain_db") or 0)), float(mu.get("music_gap") or 12)
+            lvl, fix, why = "pass", None, f"{gap:.0f} dB under his voice while he talks (aim {want:.0f})"
+            if gap < want - 4 or gap < 6:
+                lvl, fix, why = "fail", "music_down", f"music only {gap:.0f} dB under his voice: it competes with the words"
+            elif gap > want + 5:
+                lvl, why = "warn", f"music {gap:.0f} dB under his voice: too quiet to feel"
+            checks.append(_ck("music", "Music under the words, never over them", lvl, why, fix))
 
     return {"file": video.name, "length": round(dur, 2), "checks": checks, **score(checks, footage or {})}
 
@@ -501,6 +528,14 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         elif fx == "narrow_captions":
             c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
             done.append("shorter caption lines")
+        elif fx == "longer_end":
+            if float(c.get("end_beat") or 0.8) >= 1.2:
+                continue
+            c["end_beat"] = 1.2
+            done.append("held longer after the last word, so it lands")
+        elif fx == "music_down":
+            c["music_db"] = float(c.get("music_db") or 0) - 3
+            done.append("turned the music down 3 dB, under his words")
         elif fx == "no_broll" and c.get("broll"):
             c["broll"] = []
             done.append("took out the cutaways that flashed")
@@ -560,12 +595,12 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
         video = out_dir / res["file"]
         keep = Path(qa.get("cdir") or out_dir)
         rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
-                    {**plan, "_full_words": qa.get("plan_words")}, res)
+                    {**plan, "_full_words": qa.get("plan_words"), "_music": qa}, res)
         if any(c["id"] == "audio" and c.get("fix") == "loudness" for c in rep["checks"]):
             fix_loudness(video, Path(qa.get("cdir") or out_dir))
             history.append("re-levelled the sound to -14 LUFS")
             rep = check(video, Path(qa["ass"]).read_text() if qa.get("ass") else None, qa.get("words"),
-                        {**plan, "_full_words": qa.get("plan_words")}, res)
+                        {**plan, "_full_words": qa.get("plan_words"), "_music": qa}, res)
         # keep every attempt: a fix can make something else worse, and the best one wins
         saved = [keep / f"attempt{attempt}{Path(f).suffix}" for f in (res["file"], res.get("thumbnail") or "")]
         shutil.copy2(video, saved[0])
