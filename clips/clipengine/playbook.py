@@ -67,6 +67,8 @@ RULES: dict[str, dict] = {
                               "41 s, vendor data); YouTube says no length gets a boost (A)",
                          source="https://nathanbarry.com/how-jefferson-fisher-built-6m-followers-in-40-minutes-a-day-083/ ; "
                                 "https://www.opus.pro/blog/anatomy-of-a-viral-tiktok-2026"),
+    # The host's own rule (2026-12-18) outranks this study: one whole thought, any length; the engine only
+    # reports length and holds back under 6 s or over 90 s. The 20-50 s figure is a guide for the planner.
     "SH-FIRST-SECONDS": dict(label="A", value=3.0,
                              rule="Talking, face visible and the claim stated in the first 3 s (engaged views and "
                                   "'stayed to watch' are decided in the first seconds)",

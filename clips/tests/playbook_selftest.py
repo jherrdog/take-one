@@ -49,3 +49,21 @@ assert not plancheck.check_batch([{"hook": "Why", "start": 0, "end": 20}, {"hook
                                   {"hook": "A", "start": 0, "end": 33}])
 print("batch: ok")
 print("playbook selftest ok")
+
+# one thought (the host, 2026-12-18): out-of-order or skipping pieces, a headline box, a mid-sentence end
+ws = []
+t = 0.0
+for i, w in enumerate("This is the first thought. Here is a second one that lands. And a third line here.".split()):
+    ws.append({"w": w, "s": round(t, 2), "e": round(t + 0.4, 2)})
+    t += 0.5 + (0.8 if w.endswith(".") else 0)
+ends = [w["e"] for w in ws if w["w"].endswith(".")]
+starts = [ws[0]["s"]] + [ws[i + 1]["s"] for i, w in enumerate(ws[:-1]) if w["w"].endswith(".")]
+sents = [{"id": i, "s": a, "e": b} for i, (a, b) in enumerate(zip(starts, ends))]
+E1, S2, E2, S3, E3 = ends[0], starts[1], ends[1], starts[2], ends[2]
+msgs = lambda c: " ".join(m for lvl, m in plancheck.check_clip(c, ws, sents) if lvl == "fix")  # noqa: E731
+assert "out of recording order" in msgs({"start": S2, "end": E3, "pieces": [[S3, E3], [0.0, E1]]})
+assert "skips a stretch" in msgs({"start": 0.0, "end": E3, "pieces": [[0.0, E1], [S3, E3]]})
+assert "hook_box" in msgs({"start": 0.0, "end": E2, "hook_box": True})
+assert "mid-sentence" in msgs({"start": 0.0, "end": S2 + 1.2})
+assert not msgs({"start": 0.0, "end": E2}), msgs({"start": 0.0, "end": E2})
+print("one thought: ok")

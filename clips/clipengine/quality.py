@@ -30,7 +30,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .playbook import rule
 
 import numpy as np
 
@@ -225,10 +224,9 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     words = words or []
 
     # length
-    if dur < 10 or dur > 60:
-        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (hold back under 10 s or over 60 s)"))
-    elif dur < 15 or dur > rule("SH-SWEET-LEN")[1]:     # upper end from the study, see playbook.py
-        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-{rule('SH-SWEET-LEN')[1]} s)"))
+    # one whole thought, any length (the host, 2026-12-18: "don't force the time"); only a fragment or a ramble
+    if dur < 6 or dur > 90:
+        checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (held back under 6 s or over 90 s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
 
@@ -242,8 +240,8 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     hook_ev = [c for c in caps if c["style"] == "Hook"]
     first_w = words[0] if words else None
     issues, level = [], "pass"
-    if clip.get("hook") and not (hook_ev and hook_ev[0]["s"] <= 0.05):
-        issues.append("hook headline isn't on the first frame")
+    if len(hook_ev) and caps and any(c["style"] == "Cap" and c["s"] < hook_ev[0]["e"] for c in caps):
+        issues.append("a headline sits over the captions (two layers of writing)")
         level = "fail"
     if first_w and first_w["s"] > 0.6:
         issues.append(f"first word comes at {first_w['s']:.1f} s")
@@ -252,7 +250,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     if bare in WARMUP:
         issues.append(f"opens on a warm-up word (\"{first_w['w']}\")")
         level = "fail"
-    if clip.get("hook") and words:
+    if hook_ev and clip.get("hook") and words:
         stop = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
         hw = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in clip["hook"].split()} - stop - {""}
         said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}

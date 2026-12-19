@@ -4,7 +4,10 @@
 
 For each clip in Clips/moments.json it measures, from the transcript, what the quality gate will
 measure later on the finished short:
-  * length after the tight jump cuts (sweet spot 20-50 s, rule SH-SWEET-LEN; the gate warns under 15 s)
+  * one thought: one continuous range in recording order (no pieces from different moments, no skipped
+    stretch), starting on a whole sentence and ending where the thought ends; any length it needs
+  * one layer of writing: no headline box over the captions
+  * length after the tight jump cuts (reported; only under 6 s or over 90 s is a problem)
   * the first word (a warm-up word like "But", "So", "And" costs points; the gate trims it)
   * the hook headline: are its key words said in the first 2 s, or does the headline carry it alone?
   * the ending: is there a natural pause (0.5 s+) after the last word for the end beat, or does he
@@ -20,7 +23,6 @@ import sys
 from pathlib import Path
 
 from .moments import normalize
-from .playbook import rule
 from .quality import WARMUP
 from .shorts import segments
 
@@ -40,15 +42,22 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         segs += segments(words, a, b, set(c.get("drop_sentences") or []), sentences,
                          end_hold=1.0 if k == len(pieces) - 1 else 0.0)
     length = sum(b - a for a, b in segs)
-    lo, hi = rule("SH-SWEET-LEN")
-    if length < 15:
-        out.append(("fix", f"about {length:.0f} s after cuts: too short (aim for {lo}-{hi} s; add the line before or after)"))
-    elif length < lo:
-        out.append(("warn", f"about {length:.0f} s after cuts: on the short side ({lo}-{hi} s is the sweet spot)"))
-    elif length > hi:
-        out.append(("warn", f"about {length:.0f} s after cuts: long (keep it under {hi} s)"))
+    # one thought (the host, 2026-12-18): start where it gets profound, stop where the thought ends, any length
+    if any(b2[0] < a2[1] for a2, b2 in zip(pieces, pieces[1:])):
+        out.append(("fix", "its pieces are out of recording order: a short is one thought, in the order it was said"))
+    elif any(b2[0] - a2[1] > 3.0 for a2, b2 in zip(pieces, pieces[1:])):
+        out.append(("fix", "it skips a stretch of the recording between pieces (reads like a non sequitur): use one "
+                           "continuous range, start to end of the thought"))
+    if c.get("hook_box"):
+        out.append(("fix", "\"hook_box\" draws a headline over the captions (writing on top of writing): remove it; "
+                           "the hook is the post's title and the cover's words"))
+    if length < 6:
+        out.append(("fix", f"about {length:.0f} s after cuts: too short to land a thought (add the sentence it needs)"))
+    elif length > 90:
+        out.append(("fix", f"about {length:.0f} s after cuts: that's more than one thought (start later or stop "
+                           "where the thought ends)"))
     else:
-        out.append(("ok", f"about {length:.0f} s after cuts"))
+        out.append(("ok", f"about {length:.0f} s after cuts (any length is fine when it's one whole thought)"))
 
     kept = [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)]
     if not kept:
@@ -87,7 +96,7 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         out.append(("warn", f"ends on \"{last['w']}\" and he goes straight on ({beat:.2f} s): the short ends "
                             "abruptly. End one sentence earlier or later, where he pauses"))
     if not re.search(r"[.?!]$", last["w"]):
-        out.append(("warn", f"ends mid-sentence (\"{last['w']}\")"))
+        out.append(("fix", f"ends mid-sentence (\"{last['w']}\"): stop where the thought ends"))
     return out
 
 
