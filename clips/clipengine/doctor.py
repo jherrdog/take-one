@@ -287,7 +287,7 @@ def check_episode(ep: Path) -> list[dict]:
             ", ".join(f"{p.name} {int(d // 60)}:{int(d % 60):02d}" for p, d in durs.items()),
             "one started late or stopped early: the engine lines them up by sound, but only the overlap has every angle",
             must=False)
-    need_gb = sum(sizes[p] for p in files) / 1e9 * 3 + 10
+    need_gb = sum(sizes[p] for p in files) / 1e9 * 3 + 3      # working copies ~3x the raw files, plus renders
     free = shutil.disk_usage(ep).free / 1e9
     add("Room to make this episode", free >= need_gb, f"{free:.0f} GB free, about {need_gb:.0f} GB needed (estimate)",
         "free up space on this disk before starting")
