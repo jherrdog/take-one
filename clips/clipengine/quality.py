@@ -12,7 +12,7 @@ the house bar (2026-12-10/11): keep it him, human and real, at the standard of t
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
   badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
-  length      15-45 s is the sweet spot for this show; under 10 or over 60 is held back
+  length      15-50 s is the sweet spot for this show; under 10 or over 60 is held back
   ending      a held beat after his last word, ending on a finished sentence
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
@@ -29,6 +29,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+from .playbook import rule
 
 import numpy as np
 
@@ -225,8 +227,8 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # length
     if dur < 10 or dur > 60:
         checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (hold back under 10 s or over 60 s)"))
-    elif dur < 15 or dur > 45:
-        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-45 s)"))
+    elif dur < 15 or dur > rule("SH-SWEET-LEN")[1]:     # upper end from the study, see playbook.py
+        checks.append(_ck("length", "Length", "warn", f"{dur:.1f} s (sweet spot for this show is 15-{rule('SH-SWEET-LEN')[1]} s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
 
