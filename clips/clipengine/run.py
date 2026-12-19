@@ -423,6 +423,12 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     if not already:
         notify("Ready to approve: " + root.name,
                (f"{len(bad)} thing(s) to fix first. " if bad else "") + f"Open {APPROVE_APP} > Approve & post.")
+    # 9. finished videos to the team's drive (or a window asking where); on its own, so the run ends now
+    from . import deliver
+    if deliver.waiting(root) and not os.environ.get("CLIPENGINE_NO_DELIVER"):
+        with open(r.logf, "a") as lg:
+            subprocess.Popen([sys.executable, "-m", "clipengine.deliver", str(root), "--ask"], cwd=ENGINE,
+                             stdout=lg, stderr=subprocess.STDOUT, start_new_session=True)
     return 0
 
 
