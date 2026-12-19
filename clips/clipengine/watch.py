@@ -146,6 +146,8 @@ def one_pass(log=print) -> int:
             log(f"running {root.name}")
             status = max(status, runner.run(root, os.environ.get("CLIPENGINE_MODEL", "large-v3-turbo"),
                                             sys.executable, look_elsewhere=False))
+    from . import deliver
+    deliver.auto(deliver.all_episodes(), log)      # finished videos that waited for the drive (SSD)
     return status
 
 

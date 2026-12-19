@@ -334,11 +334,18 @@ def words_for(clips: Path) -> list[str]:
                 v = json.loads(p.read_text()).get("thumbnail")
                 if v:
                     return [v] if isinstance(v, str) else list(v)
+    # no planned thumbnail words: the title, cut to the story recipe's 3 words (a line of title_lines that
+    # already fits, else the title's first 3 words), so an unplanned thumbnail still reads on a phone
     ep = clips / "episode.json"
     if ep.exists():
         e = json.loads(ep.read_text())
-        return e.get("title_lines") or [e.get("title", "")]
-    return [SHOW]
+        fits = [ln for ln in e.get("title_lines") or [] if 0 < len(str(ln).split()) <= MAX_WORDS]
+        if fits:
+            return [fits[-1]]
+        title = str(e.get("title") or "").split()
+        if title:
+            return [" ".join(title[:MAX_WORDS])]
+    return [" ".join(SHOW.split()[:MAX_WORDS])]
 
 
 def _pauses(words: list[dict], a: float, b: float) -> list[float]:
