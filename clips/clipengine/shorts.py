@@ -338,7 +338,10 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-CAP_MAX_PX = 880       # widest one-line caption page (frame 1080, the gate allows 960 with padding)
+# widest one-line caption page: centred, it must stay clear of the apps' like/comment/share column on the
+# right (SH-SAFE-ZONES, 162 px), so 1080 - 2 x 162 = 756. Wider pages go on two lines. (Was 880, which ran
+# under the buttons on YouTube Shorts and TikTok.)
+CAP_MAX_PX = 1080 - 2 * 162
 
 
 def _cap_px(text: str) -> float:
@@ -515,8 +518,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
-        if len(page) > 1 and len(" ".join(w["w"] for w in page)) > max_chars + 2 \
-                and _cap_px(" ".join(w["w"] for w in page)) > CAP_MAX_PX:
+        text = " ".join(w["w"] for w in page)
+        if len(page) > 1 and (_cap_px(text) > CAP_MAX_PX
+                              or (len(text) > max_chars + 2 and _cap_px(text) > CAP_MAX_PX - 60)):
             k = _balance([w["w"] for w in page])
             txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame

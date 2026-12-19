@@ -45,3 +45,19 @@ Still open:
 - Real shot lengths and music-bed levels need the video itself. Next try: Jeremy's Mac (it can reach YouTube)
   when it is connected to a study run, measuring with ffmpeg scene detection; or the built-in browser.
 - Everything from Dec 18's open list.
+## Day 2 - 2026-12-19, 11 AM ET (shorts)
+Question: where do the apps' own buttons and text cover a short? (open since day 1). Found: no app publishes
+an organic safe zone; TikTok and Meta publish ad zones; YouTube's are third-party measurements. Details in
+shorts.md.
+
+Changed in the code:
+- New rule SH-SAFE-ZONES (B). Caption pages max 756 px wide (was 880), so centred lines stay clear of the
+  like/comment/share column; wider pages go on two lines. The quality gate warns on any line under it and its
+  fix is the existing "shorter caption lines".
+- Note: the one-thought shorts rewrite (Dec 18, product thread) replaced the day-1 length/batch checks in
+  quality.py and plancheck.py with its own rules; the playbook keeps SH-SWEET-LEN and SH-VARIETY as knowledge.
+
+Still open:
+- Verify caption height and badge position on real phone screenshots of a posted short (YouTube, TikTok,
+  Instagram). Needs Jeremy's phone or a posted test short; nothing moved without that.
+- Measured caption sizes and cut rates of top podcast-clip channels (needs video; YouTube blocked in cloud).

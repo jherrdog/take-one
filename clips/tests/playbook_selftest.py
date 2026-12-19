@@ -73,3 +73,11 @@ assert "hook_box" in msgs({"start": 0.0, "end": E2, "hook_box": True})
 assert "mid-sentence" in msgs({"start": 0.0, "end": S2 + 1.2})
 assert not msgs({"start": 0.0, "end": E2}), msgs({"start": 0.0, "end": E2})
 print("one thought: ok")
+
+# shorts captions stay clear of the apps' like/comment column (SH-SAFE-ZONES)
+from clipengine import shorts  # noqa: E402
+assert 1080 / 2 + shorts.CAP_MAX_PX / 2 <= 1080 - playbook.rule("SH-SAFE-ZONES")["right"]
+ass = shorts.caption_ass([{"w": w, "s": i * 0.3, "e": i * 0.3 + 0.25} for i, w in
+                          enumerate("someone just paid me".split())], 3.0)
+assert "\\N" in ass, "a page wider than the safe width goes on two lines"
+print("safe zones: ok")

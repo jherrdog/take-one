@@ -63,6 +63,27 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - Clip-channel advice: lead with the strongest line, keep some fumbles (over-editing reads fake), simple
   captions with a brand-colour keyword. (B, B2B Growth podcast 2024-09-24)
 
+## Safe zones: where the apps' buttons cover the video [Dec 19]
+- **No app publishes an organic (non-ad) safe zone.** TikTok publishes safe-zone files for ads only; YouTube
+  publishes only the 1080x1920 size; Meta's numbers sit in its ads guide. (A, as a fact about what exists)
+- Meta (ads guide, Reels): leave ~14% top, 35% bottom, 6% each side free of text and logos. (A, ads)
+  https://www.facebook.com/business/ads-guide/update/image/instagram-reels
+- TikTok's own ad safe-zone file, scaled to 1080x1920: 240 px top, 660 px bottom, 120 px sides, and 300 px on
+  the right from y=840 down (the like/comment/share column). (A file, B scaling)
+  https://clear-cortex.com/insights/tiktok-safe-zones
+- YouTube Shorts (third-party measurements, they disagree): top 120-288 px, bottom 300-480 px, right 96-162 px.
+  (B) https://contentbanks.com/youtube-shorts-safe-zone/
+- Our layout (1080x1920): caption centre y=1335, the badge at x 874-1024, y 214-364.
+  - Captions were up to 880 px wide, so a centred line reached x=980, under the right-hand buttons on Shorts and
+    TikTok. **Fixed:** max width 756 px (clear of a 162 px column); wider pages go on two lines; the quality
+    gate flags any line that still runs under the buttons.
+  - Caption bottom stays above y=1440 (YouTube's cautious figure). It is inside Meta's and TikTok's AD bottom
+    zones, which are larger than the organic overlays. Left as is: moving captions up would put them over the
+    chest/face in the house frame. To verify on real phones (open question).
+  - The badge top (y=214) is inside YouTube's cautious top band (288) and Meta's 14% (269), near the camera/
+    search icons. Not moved: the evidence is ad zones and disagreeing measurements. To verify with real
+    phone screenshots of a posted short.
+
 ## What looks AI-made or cheap (C unless noted) [Dec 18]
 - Word-by-word pop captions, bounce, emoji, rainbow keywords (the auto-clipper look).
 - Jittery face tracking, punch-ins every 2-3 s, wrong speaker in frame, cutting to a listener's "mm-hmm".

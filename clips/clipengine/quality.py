@@ -33,6 +33,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .playbook import rule
+
 
 import numpy as np
 
@@ -325,12 +327,16 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # captions
     if caps:
         st = _styles()
-        wide, unsafe, fast, on_face, hook_face = [], [], [], [], []
+        wide, unsafe, fast, on_face, hook_face, buttons = [], [], [], [], [], []
+        right_clear = rule("SH-SAFE-ZONES")["right"]
         for c in caps:
             font, size, sp, pad, lh = st.get(c["style"], st["Cap"])
             for ln in c["lines"]:
-                if _text_width(ln, font, size, sp) + 2 * pad > W - 2 * 60:
+                tw = _text_width(ln, font, size, sp) + 2 * pad
+                if tw > W - 2 * 60:
                     wide.append(ln)
+                elif c["style"] == "Cap" and W / 2 + tw / 2 > W - right_clear:
+                    buttons.append(ln)          # centred line running under the like/comment/share column
             top = c["y"] - lh * len(c["lines"]) / 2
             bot = c["y"] + lh * len(c["lines"]) / 2
             if top < SAFE_TOP or bot > SAFE_BOTTOM:
@@ -359,6 +365,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                           + (" (the hook headline)" if hook_face else ""))
             lvl = "fail"
             fix = fix or ("hook_lower" if hook_face else None)
+        if buttons:
+            issues.append(f"{len(buttons)} line(s) run under the apps' like/comment buttons (\"{buttons[0]}\")")
+            lvl = max(lvl, "warn", key=PENALTY.get)
+            fix = fix or "narrow_captions"
         if fast:
             issues.append(f"{len(fast)} page(s) flash by too fast to read (\"{fast[0]}\")")
             lvl = max(lvl, "warn", key=PENALTY.get)

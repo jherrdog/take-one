@@ -86,6 +86,15 @@ RULES: dict[str, dict] = {
     "SH-OWN-MARK-ONLY": dict(label="A", value=None,
                              rule="Own logo is fine; another app's watermark gets a Reel suppressed",
                              source="https://creators.instagram.com/blog/recommendations-and-originality"),
+    "SH-SAFE-ZONES": dict(label="B", value={"right": 162, "bottom": 1440, "top": 288},
+                          rule="Keep captions out of the apps' buttons on 1080x1920: right 162 px (like/comment/share "
+                               "column), below y=1440 (title, channel, sound line). No app publishes an ORGANIC safe "
+                               "zone; YouTube's are third-party measurements (B). The ad zones are stricter: TikTok's own "
+                               "file 120 px sides, 300 px right below y=840, bottom 660 px; Meta 14% top, 35% bottom, "
+                               "6% sides (A, ads only)",
+                          source="https://contentbanks.com/youtube-shorts-safe-zone/ ; "
+                                 "https://clear-cortex.com/insights/tiktok-safe-zones ; "
+                                 "https://www.facebook.com/business/ads-guide/update/image/instagram-reels"),
     "SH-NO-LOOP-CHASE": dict(label="A", value=None,
                              rule="Loops don't count as engaged views: end on the payoff, don't engineer loops",
                              source="https://support.google.com/youtube/answer/12220281"),
