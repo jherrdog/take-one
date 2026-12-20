@@ -75,6 +75,18 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
   touches; iZotope RX for sound. (B, the editor's own marketing page)
   https://www.wearelongwave.com/case-studies-post/case-study-the-diary-diary-of-a-ceo
 
+## Switching between people and angles [Dec 20]
+- No top show publishes its switching rules. The best numbers are auto-switch tools' presets (B, vendor):
+  podswitch "Balanced" = shortest shot 1.6 s, longest before a reaction/other angle 22 s; "Calm" 3 s / 35 s;
+  "Energetic" 1 s / 12 s. A switch lands a fraction of a second BEFORE the new speaker starts; after a pause the
+  shot goes to a listener (usually the last speaker); a reaction shot is placed where that listener isn't
+  talking; the wide shot is used when nobody leads. https://www.usepodswitch.com/how-it-works
+- "Two seconds is a common floor" for a shot (B, weak, a competitor's blog).
+  https://editbuddy.app/blog/autopod-multicam-alternative-premiere-pro
+- For Pastor Builds Apps (C): a calm, human show sits between Calm and Balanced: our LF-MAX-HOLD 30 s stays.
+  For guest episodes (Ep5 with Matt): follow the talker with a short hold before switching, cut to the
+  listener on real reactions and after pauses, never to someone saying "yeah". Not built yet in the long form.
+
 ## What YouTube itself says (A) [Dec 18]
 1. "First 30 seconds" is a named retention metric; fix the first 30 s and make it match title + thumbnail;
    move strong material earlier. https://support.google.com/youtube/answer/9314415

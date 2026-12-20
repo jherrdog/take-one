@@ -1,7 +1,8 @@
 """The editing playbook: what the study of top podcasts and of YouTube research found, as data + checks.
 
     python -m clipengine.playbook --rules              every rule, how sure we are, and its source
-    python -m clipengine.playbook "<Clips folder>"     check a finished episode (reads episode-made.json)
+    python -m clipengine.playbook "<Clips folder>"     check a finished episode (reads episode-made.json),
+                                                       or, before rendering, the cold-open plan (coldopen.json)
 
 Each rule has an id (LF-* long form, SH-* shorts), a label A/B/C and a source:
   A = documented (the platform, the show's own team, peer-reviewed research)
@@ -50,10 +51,18 @@ RULES: dict[str, dict] = {
                          rule="Shot lengths vary like real edits (film ASL became varied, 1/f), never a fixed timer; "
                               "the A part is the film research, applying it to podcasts is ours",
                          source="https://news.cornell.edu/node/271563"),
-    "LF-MAX-HOLD": dict(label="C", value=30.0,
-                        rule="With two cameras, no single angle held over ~30 s (no podcast shot-length data exists)",
-                        source="inference; YouTube podcast guide rates multi-angle as best: "
+    "LF-MAX-HOLD": dict(label="B", value=30.0,
+                        rule="With two cameras, no single angle held over ~30 s. No show publishes this; auto-switching "
+                             "tools default to 22 s (balanced) or 35 s (calm) before a reaction/other angle, with a "
+                             "1.6-3 s shortest shot; 30 s sits between, fitting a calm, human show",
+                        source="https://www.usepodswitch.com/how-it-works (vendor presets, read 2026-12-20); "
                                "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
+    "LF-COLDOPEN-SHAPE": dict(label="B", value={"bites": (4, 9), "first_max": 10.0},
+                              rule="Cold open built from 4-9 bites, the first one short (<= 10 s, open mid-thought on "
+                                   "the surprising line), ending on an open question, never the answer (DOAC: hook -> "
+                                   "lesson -> emotional turn -> cliffhanger; a mysterious teaser beat a value hook)",
+                              source="https://callummcdonnell.substack.com/p/meet-the-viral-editor-behind-steven ; "
+                                     "https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/"),
     "LF-ONE-ASK": dict(label="A", value=10,
                        rule="One short subscribe ask (<= 10 s) after the cold open, in his own words, never repeated "
                             "(DOAC 'the only favour I will ever ask')",
@@ -203,6 +212,45 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     return out
 
 
+# ---------- cold-open plan check (before rendering) ----------
+
+def check_coldopen(plan: dict, transcript: dict) -> list[tuple[str, str, str]]:
+    """[(level, rule_id, message)] for Clips/coldopen.json, from the transcript alone (seconds, no render).
+    Length is an estimate: the bites as cut, plus a small gap between them; the score's tail and the title
+    card come on top."""
+    from .coldopen import resolve_bites
+    out = []
+    spec = plan.get("bites") or []
+    if not spec:
+        return [("warn", "LF-COLDOPEN-SHAPE", "no bites in coldopen.json")]
+    try:
+        bites = resolve_bites(spec, transcript)
+    except (KeyError, IndexError) as e:
+        return [("warn", "LF-COLDOPEN-SHAPE", f"a bite points at a sentence that isn't in the transcript ({e})")]
+    lens = [b["end"] - b["start"] for b in bites]
+    est = sum(lens) + 0.25 * max(0, len(bites) - 1) + sum(b.get("black", 0.0) for b in spec)
+    lo, hi = rule("LF-COLDOPEN-LEN")["ok"]
+    mx = rule("LF-COLDOPEN-LEN")["max"]
+    lvl = "warn" if est > mx or est < lo - 10 or est > hi + 10 else "ok"
+    out.append((lvl, "LF-COLDOPEN-LEN", f"cold open about {est:.0f} s before music tail and title"
+                + ("" if lvl == "ok" else f" (top shows {lo}-{hi} s)")))
+    n_lo, n_hi = rule("LF-COLDOPEN-SHAPE")["bites"]
+    n = len(spec)
+    out.append(("ok" if n_lo <= n <= n_hi else "warn", "LF-COLDOPEN-SHAPE",
+                f"{n} bites" + ("" if n_lo <= n <= n_hi else f" (aim for {n_lo}-{n_hi}: hook, the person, the turn, "
+                                                          "the question)")))
+    first_len = sum(l for b, l in zip(bites, lens) if b.get("s") == spec[0].get("s"))
+    fm = rule("LF-COLDOPEN-SHAPE")["first_max"]
+    if first_len > fm:
+        out.append(("warn", "LF-COLDOPEN-SHAPE", f"first bite runs {first_len:.0f} s: open on the one surprising "
+                                                 f"line (under {fm:.0f} s), use \"from\"/\"to\" to trim it"))
+    last = bites[-1]["text"].strip()
+    if last.endswith(".") and not any(b.get("section") == "D" for b in spec[-2:]):
+        out.append(("warn", "LF-COLDOPEN-SHAPE", f"ends on a finished statement (\"...{last[-40:]}\"): end on the "
+                                                 "open question or cut the answer off before it lands"))
+    return out
+
+
 def report(results: list[tuple[str, str, str]]) -> str:
     lines = ["Playbook check (what top podcast editors would flag):"]
     for lvl, rid, msg in results:
@@ -234,6 +282,11 @@ def main(argv=None) -> int:
     if a.rules or not a.clips:
         for rid, r in RULES.items():
             print(f"{rid} [{r['label']}] {r['rule']}\n    {r['source']}")
+        return 0
+    if not (a.clips / "episode-made.json").exists() and (a.clips / "coldopen.json").exists():
+        res = check_coldopen(json.loads((a.clips / "coldopen.json").read_text()),
+                             json.loads((a.clips / "transcript.json").read_text()))
+        print(report(res))
         return 0
     meta = json.loads((a.clips / "episode-made.json").read_text())
     res = check_episode(meta, meta.get("title"), _cold_open_text(a.clips))

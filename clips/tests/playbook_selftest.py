@@ -81,3 +81,22 @@ ass = shorts.caption_ass([{"w": w, "s": i * 0.3, "e": i * 0.3 + 0.25} for i, w i
                           enumerate("someone just paid me".split())], 3.0)
 assert "\\N" in ass, "a page wider than the safe width goes on two lines"
 print("safe zones: ok")
+
+# cold-open plan check (before rendering)
+words, sents, t = [], [], 0.0
+for k in range(12):
+    w0 = len(words)
+    for j in range(10):
+        end = "?" if (k == 11 and j == 9) else ("." if j == 9 else "")
+        words.append({"w": f"word{j}{end}", "s": t, "e": t + 0.3})
+        t += 0.35
+    sents.append({"id": k, "s": words[w0]["s"], "e": words[-1]["e"], "w0": w0, "w1": len(words) - 1})
+    t += 1.0
+tr = {"words": words, "sentences": sents}
+good = {"bites": [{"s": k} for k in (2, 5, 7, 9, 11)]}
+res = {(lvl, rid) for lvl, rid, _ in playbook.check_coldopen(good, tr)}
+assert ("ok", "LF-COLDOPEN-SHAPE") in res and ("warn", "LF-COLDOPEN-SHAPE") not in res, res
+bad = {"bites": [{"s": 0, "e": 3}, {"s": 4}]}            # long first bite, 2 bites, ends on a full stop, short
+msgs = [m for lvl, rid, m in playbook.check_coldopen(bad, tr) if lvl == "warn"]
+assert len(msgs) == 4, msgs
+print("cold open plan: ok")

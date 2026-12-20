@@ -61,3 +61,15 @@ Still open:
 - Verify caption height and badge position on real phone screenshots of a posted short (YouTube, TikTok,
   Instagram). Needs Jeremy's phone or a posted test short; nothing moved without that.
 - Measured caption sizes and cut rates of top podcast-clip channels (needs video; YouTube blocked in cloud).
+
+## Day 3 - 2026-12-20, 10 AM ET (long form)
+Researched speaker/reaction switching (no show publishes rules; tool presets are the best numbers, B).
+Changed in the code:
+- New rule LF-COLDOPEN-SHAPE + playbook.check_coldopen(): checks coldopen.json from the transcript BEFORE the
+  render (seconds): estimated length vs 45-90 s, 4-9 bites, a short first bite (<= 10 s), ending on an open
+  question rather than a finished statement. Runs automatically in clipengine.run before the cold-open step,
+  and by hand with `python -m clipengine.playbook "<Clips folder>"` when no episode is made yet.
+- LF-MAX-HOLD re-labelled B with the tool presets as evidence (value stays 30 s).
+Still open:
+- Long-form two-person switching (follow the talker, reactions) for guest episodes: design before Ep5.
+- Measuring real shot lengths and music levels (needs Jeremy's Mac; YouTube blocked in the cloud).
