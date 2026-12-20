@@ -11,7 +11,9 @@
 What goes: the finished episode, cold open, shorts and their covers, subtitles, chapters, thumbnail,
 podcast MP3 and the publish kit, into "<place>/<show>/<episode>/". Only new or changed files are copied;
 nothing there is ever deleted. The episode folders on this computer stay where they are, so the apps
-and the approval page keep working when the drive is unplugged.
+and the approval page keep working when the drive is unplugged. Once a finished episode is safely on the
+drive, its in-between renders (Clips/.work, often 4-6 GB) are removed from this computer: every finished
+file is kept, a re-run makes them again, and the camera copy the edit is made from stays.
 
 When an episode is finished: if the drive is plugged in, it's copied at once. If it isn't, a window asks
 "Choose a folder" (copy there this time) or "Wait for the drive" (the background helper copies it the
@@ -154,7 +156,36 @@ def deliver(ep: Path, place: Path, log=print) -> Path:
         size += st.st_size
     (ep / MARK).write_text(json.dumps({"to": str(dest), "at": time.time(), "files": len(files)}, indent=1))
     log(f"Copied {n} new or changed file(s) ({size / 1e9:.1f} GB) to {dest}. Nothing there was deleted.")
+    freed = clear_scratch(ep)
+    if freed:
+        log(f"Cleared {freed / 1e9:.1f} GB of in-between renders from this computer (Clips/.work).")
     return dest
+
+
+def clear_scratch(ep: Path) -> int:
+    """Remove a finished, delivered episode's in-between renders. Never while a run is going (its lock is
+    there) or before the episode is finished. The camera copies the episode is edited from stay (an HDR
+    camera's tone-mapped copy lives here: later edits, the thumbnail and the Final Cut timeline use it).
+    Returns the bytes freed."""
+    work = ep / "Clips" / ".work"
+    if not work.is_dir() or not is_finished(ep) or (ep / ".run.lock").exists():
+        return 0
+    keep = set()
+    try:
+        rep = json.loads((ep / "Clips" / "clips.json").read_text())
+        keep = {Path(rep[k]).resolve() for k in ("source", "second_angle", "audio") if rep.get(k)}
+    except (OSError, ValueError):
+        pass
+    size = 0
+    for f in sorted(work.rglob("*"), reverse=True):        # files first, then the folders they leave empty
+        if f.is_file() and f.resolve() not in keep:
+            size += f.stat().st_size
+            f.unlink(missing_ok=True)
+        elif f.is_dir() and not any(f.iterdir()):
+            f.rmdir()
+    if not any(work.iterdir()):
+        work.rmdir()
+    return size
 
 
 # ---------------------------------------------------------------- asking (Mac)

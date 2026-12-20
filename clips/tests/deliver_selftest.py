@@ -21,6 +21,10 @@ for d in ("Raw", "Clips", "Episode", "Publish"):
 (ep / "Episode" / "thumbnail.png").write_bytes(b"t" * 100)
 (ep / "Clips" / "clip-01-a.mp4").write_bytes(b"c" * 800)
 (ep / "Clips" / "transcript.json").write_text("{}")
+(ep / "Clips" / ".work" / "episode").mkdir(parents=True)
+(ep / "Clips" / ".work" / "episode" / "seg.mov").write_bytes(b"w" * 2000)
+(ep / "Clips" / ".work" / "CamA-sdr.mov").write_bytes(b"s" * 900)       # HDR camera's tone-mapped copy
+(ep / "Clips" / "clips.json").write_text(json.dumps({"source": str(ep / "Clips" / ".work" / "CamA-sdr.mov")}))
 (ep / "Publish" / "audio").mkdir()
 (ep / "Publish" / "audio" / "ep.mp3").write_bytes(b"m" * 400)
 (ep / "run-status.json").write_text(json.dumps({"state": "running"}))
@@ -41,7 +45,8 @@ print("a place on a drive is remembered by the drive's name: ok")
 r = run("--auto")
 out = vols / "Jeremy SSD" / "Finished videos" / "Test Show" / ep.name
 assert r.returncode == 0 and not out.exists(), "copied an episode that isn't finished"
-print("an unfinished episode is never copied: ok")
+assert (ep / "Clips" / ".work" / "episode" / "seg.mov").exists(), "scratch cleared before the episode was finished"
+print("an unfinished episode is never copied, and its scratch stays: ok")
 
 (ep / "run-status.json").write_text(json.dumps({"state": "ready"}))
 r = run("--auto")
@@ -49,6 +54,10 @@ assert r.returncode == 0, r.stdout + r.stderr
 got = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
 assert got == ["Clips/clip-01-a.mp4", "Episode/episode.mp4", "Episode/thumbnail.png", "Publish/audio/ep.mp3"], got
 print("finished episode copied: the episode, shorts, thumbnail and podcast (no raw files, no transcript): ok")
+assert not (ep / "Clips" / ".work" / "episode").exists() and (ep / "Raw" / "CamA.mov").exists(), "scratch not cleared after delivery"
+assert (ep / "Clips" / ".work" / "CamA-sdr.mov").exists(), "removed the camera copy the edit is made from"
+assert (ep / "Clips" / "transcript.json").exists()
+print("once on the drive, the in-between renders are cleared (raw, finished files and the edit's camera copy kept): ok")
 
 r = run("--auto")
 assert "Copied" not in r.stdout, r.stdout
