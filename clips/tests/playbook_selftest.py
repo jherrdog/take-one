@@ -100,3 +100,10 @@ bad = {"bites": [{"s": 0, "e": 3}, {"s": 4}]}            # long first bite, 2 bi
 msgs = [m for lvl, rid, m in playbook.check_coldopen(bad, tr) if lvl == "warn"]
 assert len(msgs) == 4, msgs
 print("cold open plan: ok")
+
+# shorts opener (SH-OPENER)
+assert playbook.opener_note("Let me tell you about the time I".split())[0] == "warn"
+assert playbook.opener_note("So I get this question all the time".split())[0] == "warn"
+assert playbook.opener_note("Someone just paid me $7,500 to build".split())[0] == "ok"
+assert playbook.opener_note("AI is changing how we pray".split()) is None
+print("opener: ok")

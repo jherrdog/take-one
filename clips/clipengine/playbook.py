@@ -104,6 +104,14 @@ RULES: dict[str, dict] = {
                           source="https://contentbanks.com/youtube-shorts-safe-zone/ ; "
                                  "https://clear-cortex.com/insights/tiktok-safe-zones ; "
                                  "https://www.facebook.com/business/ads-guide/update/image/instagram-reels"),
+    "SH-OPENER": dict(label="B", value={"window": 3.0},
+                      rule="Open on the claim, result or number, not on a story set-up or throat-clearing ('Let me "
+                           "tell you about the time...', 'I get this question all the time'). OpusClip (n=34,635 "
+                           "clips, vendor, Jan-Mar 2026): story-setup openers rank lowest, outcome/showcase openers "
+                           "~2x the lowest; Jefferson Fisher cuts this fluff; TikTok: state the proposition in 3 s (A)",
+                      source="https://www.opus.pro/blog/anatomy-of-a-viral-tiktok-2026 ; "
+                             "https://nathanbarry.com/how-jefferson-fisher-built-6m-followers-in-40-minutes-a-day-083/ ; "
+                             "https://ads.tiktok.com/help/article/creative-best-practices"),
     "SH-NO-LOOP-CHASE": dict(label="A", value=None,
                              rule="Loops don't count as engaged views: end on the payoff, don't engineer loops",
                              source="https://support.google.com/youtube/answer/12220281"),
@@ -210,6 +218,29 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
                     f"cold open never says the title's key words ({', '.join(sorted(tw))}): viewers can't tell "
                     "the promise will be met"))
     return out
+
+
+# ---------- shorts opener (SH-OPENER) ----------
+
+SETUP_OPENERS = (   # story set-ups and throat-clearing: the line before the point
+    "let me tell you", "so the other day", "the other day", "i want to talk about", "today i want",
+    "in today's", "i get asked", "i get this question", "people ask me", "a lot of people ask",
+    "i was thinking", "so basically", "so yeah", "you know what", "one time", "a few years ago",
+    "a couple years ago", "back when", "i remember when", "so i was", "before we start", "real quick",
+)
+
+
+def opener_note(first_words: list[str]) -> tuple[str, str] | None:
+    """(level, message) about how a short opens, from its first words (about 3 s), or None if unremarkable."""
+    text = " ".join(first_words).lower()
+    bare = " ".join(w.strip(".,!?\"'") for w in text.split())
+    for p in SETUP_OPENERS:
+        if bare.startswith(p) or bare.startswith("so " + p) or bare.startswith("and " + p):
+            return ("warn", f"opens on a set-up (\"{' '.join(first_words[:6])}...\"): start on the point itself, "
+                            "the claim, result or number [SH-OPENER]")
+    if any(ch.isdigit() for ch in text) or "$" in text:
+        return ("ok", "opens on a number or result (the strongest kind of opener in the clip data) [SH-OPENER]")
+    return None
 
 
 # ---------- cold-open plan check (before rendering) ----------

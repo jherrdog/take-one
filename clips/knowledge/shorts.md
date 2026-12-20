@@ -84,6 +84,19 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
     search icons. Not moved: the evidence is ad zones and disagreeing measurements. To verify with real
     phone screenshots of a posted short.
 
+## Openers: the first sentence [Dec 20]
+- OpusClip hook data (n=34,635 clips, 7-day views on TikTok + Shorts, Jan-Mar 2026, vendor): "project &
+  product showcase" openers average 6,037 views, ~2x the lowest type; **story-setup openers ("Let me tell you
+  about the time I...") rank lowest**. Only the top figure is published. (B, vendor)
+  https://www.opus.pro/blog/anatomy-of-a-viral-tiktok-2026
+- Same source, length: 1,449 public TikToks, viral-tier median 41 s vs 50 s overall; viral p90 179 s. (B)
+- Matches Jefferson Fisher (cuts "I get this question all the time", states the point first, B) and TikTok's
+  "introduce your proposition in the first 3 seconds" (A).
+- For Jeremy (C): his strongest openers are build results in his own words ("Someone just paid me $7,500",
+  "I built this in a week"). A story is fine, but start the short at the point the story makes, not its set-up.
+- In the engine: plancheck flags set-up/throat-clearing phrases in the first 3 s and notes when a short opens
+  on a number or result (rule SH-OPENER). A warning, never a block: the moment can still be right.
+
 ## What looks AI-made or cheap (C unless noted) [Dec 18]
 - Word-by-word pop captions, bounce, emoji, rainbow keywords (the auto-clipper look).
 - Jittery face tracking, punch-ins every 2-3 s, wrong speaker in frame, cutting to a listener's "mm-hmm".

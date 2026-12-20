@@ -73,3 +73,13 @@ Changed in the code:
 Still open:
 - Long-form two-person switching (follow the talker, reactions) for guest episodes: design before Ep5.
 - Measuring real shot lengths and music levels (needs Jeremy's Mac; YouTube blocked in the cloud).
+
+## Day 3 - 2026-12-20, 11 AM ET (shorts)
+Researched openers: what the first sentence of a short should be. Evidence is vendor data (B) + platform
+guidance (A); details in shorts.md.
+Changed in the code:
+- New rule SH-OPENER + playbook.opener_note(); plancheck flags story set-ups and throat-clearing in the first
+  3 s ("let me tell you", "I get this question", "the other day"...) and notes number/result openers.
+Still open:
+- Caption height and badge position on real phone screenshots of a posted short.
+- Measured caption sizes and cut rates of top podcast-clip channels (needs video).
