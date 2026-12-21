@@ -120,3 +120,11 @@ stm = playbook.speech_to_music_db(voice, music, movavg(env, int(0.2 * sr)))
 assert 10 < stm < 14, stm
 assert ("warn", "LF-MUSIC-UNDER-TALK") in [(l, r) for l, r, _ in playbook.check_episode({"speech_to_music_db": 6})]
 print("music under talk: ok")
+
+# caption line breaks (SH-LINE-BREAKS): never "the | app", break before a preposition
+ws = "I built the app in a week".split()
+k = shorts._balance(ws)
+assert ws[k - 1].lower() not in ("the", "a", "my"), (ws[:k], ws[k:])
+ws = "talk to the people".split()
+assert shorts._balance(ws) == 1, shorts._balance(ws)
+print("line breaks: ok")

@@ -97,6 +97,19 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - In the engine: plancheck flags set-up/throat-clearing phrases in the first 3 s and notes when a short opens
   on a number or result (rule SH-OPENER). A warning, never a block: the moment can still be right.
 
+## Caption timing and line breaks [Dec 21]
+- Netflix English (USA) timed-text guide (A, professional subtitle standard): 42 characters a line, 2 lines
+  max, one line unless it doesn't fit; adults up to 20 characters/second (children 17); each subtitle 5/6 s to
+  7 s. Break after punctuation, before conjunctions and prepositions; never split an article from its noun,
+  a first name from a last name, or a verb from its pronoun/auxiliary/negation.
+  https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide
+- Short-form captions are a different job (C): they follow his voice word by word, 2-4 words a page, and most
+  viewers also hear him. So we keep our faster pages (min 0.5 s), but take the line-break rules as they are.
+- **Changed:** two-line caption pages and headlines now break at the natural place: before "in", "to", "and",
+  after a comma; never "the | app" or "my | wife". Rule SH-LINE-BREAKS.
+- Not changed: page speed. Our quality gate already flags pages that flash by (<0.45 s or >6.5 words/s).
+  Netflix's 20 cps / 5/6 s would make word-synced captions lag his voice. Revisit with real viewer data.
+
 ## What looks AI-made or cheap (C unless noted) [Dec 18]
 - Word-by-word pop captions, bounce, emoji, rainbow keywords (the auto-clipper look).
 - Jittery face tracking, punch-ins every 2-3 s, wrong speaker in frame, cutting to a listener's "mm-hmm".

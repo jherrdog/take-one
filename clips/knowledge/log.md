@@ -92,3 +92,9 @@ Changed in the code:
 - New rule LF-MUSIC-UNDER-TALK (C, threshold 10 dB) in the Playbook check.
 Still open: measure real episodes' audio and shot lengths (Jeremy's Mac can reach YouTube); two-person
 switching for guest episodes.
+
+## Day 4 - 2026-12-21, 11 AM ET (shorts)
+Researched caption reading speed and line breaks (Netflix timed-text guide, A; reading-speed study, B).
+Changed in the code: caption pages/headlines split on two lines at natural phrase breaks (rule SH-LINE-BREAKS,
+shorts._break_cost). Page speed unchanged (reason in shorts.md).
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.

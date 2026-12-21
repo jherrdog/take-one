@@ -121,6 +121,14 @@ RULES: dict[str, dict] = {
                       source="https://www.opus.pro/blog/anatomy-of-a-viral-tiktok-2026 ; "
                              "https://nathanbarry.com/how-jefferson-fisher-built-6m-followers-in-40-minutes-a-day-083/ ; "
                              "https://ads.tiktok.com/help/article/creative-best-practices"),
+    "SH-LINE-BREAKS": dict(label="A", value={"cps": 20, "min_page": 5 / 6, "lines": 2, "chars": 42},
+                           rule="Two-line caption pages break after punctuation or before a conjunction/preposition, "
+                                "never after an article, possessive or pronoun; max 2 lines. Netflix's English guide "
+                                "also sets 20 characters/second (adults), 5/6 s minimum and 7 s maximum per subtitle. "
+                                "Word-synced short captions run faster than film subtitles; Szarkowska 2018 found "
+                                "12-20 cps equally understood",
+                           source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
+                                  "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
     "SH-NO-LOOP-CHASE": dict(label="A", value=None,
                              rule="Loops don't count as engaged views: end on the payoff, don't engineer loops",
                              source="https://support.google.com/youtube/answer/12220281"),
