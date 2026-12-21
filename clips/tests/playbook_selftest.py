@@ -107,3 +107,16 @@ assert playbook.opener_note("So I get this question all the time".split())[0] ==
 assert playbook.opener_note("Someone just paid me $7,500 to build".split())[0] == "ok"
 assert playbook.opener_note("AI is changing how we pray".split()) is None
 print("opener: ok")
+
+# music under the talk (LF-MUSIC-UNDER-TALK)
+import numpy as np  # noqa: E402
+sr = 48000
+tt = np.arange(sr * 4) / sr
+voice = 0.3 * np.sin(2 * np.pi * 200 * tt) * (np.sin(2 * np.pi * 0.5 * tt) > 0)
+music = 0.3 * 10 ** (-12 / 20) * np.sin(2 * np.pi * 330 * tt)
+env = np.abs(voice)
+from clipengine.media import movavg  # noqa: E402
+stm = playbook.speech_to_music_db(voice, music, movavg(env, int(0.2 * sr)))
+assert 10 < stm < 14, stm
+assert ("warn", "LF-MUSIC-UNDER-TALK") in [(l, r) for l, r, _ in playbook.check_episode({"speech_to_music_db": 6})]
+print("music under talk: ok")

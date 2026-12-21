@@ -87,6 +87,20 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
   For guest episodes (Ep5 with Matt): follow the talker with a short hold before switching, cut to the
   listener on real reactions and after pauses, never to someone saying "yeah". Not built yet in the long form.
 
+## Music under the talk [Dec 21]
+- No top show publishes whether it plays a bed under the conversation (Lex: none audible, B weak; DOAC uses
+  music in trailers, A). Unmeasured until we can analyse real episode audio.
+- BBC audience research: ~60% of viewers had trouble following speech in programmes; "percussive music and
+  music with lyrics playing over the dialog were especially troublesome"; the BBC suggests lowering music
+  4 dB after editing. (B, TV Technology 2013) https://www.tvtechnology.com/miscellaneous/the-importance-of-speech-intelligibility
+- Listeners prefer the voice ~5.5 dB above the level needed to just understand it when the background is music
+  (preferred speech-to-background ratios -6.1 to 15.6 dB across scenes; young, normal-hearing listeners only).
+  (A, Tang, Fazenda & Cox, Applied Sciences 8(1):59, 2018) https://www.mdpi.com/2076-3417/8/1/59/htm
+- Our bed: soft strings, cello and piano (no drums, no lyrics, matches the BBC point), set at -27 dBFS RMS and
+  ducked under speech. Measured on the synthetic test: voice 15 dB above the music while he talks.
+- New check (LF-MUSIC-UNDER-TALK, C): every episode now records the real speech-to-music ratio and flags it
+  under 10 dB. Jeremy asked for audible music (Dec 6), so the bed stays; this only guards clarity.
+
 ## What YouTube itself says (A) [Dec 18]
 1. "First 30 seconds" is a named retention metric; fix the first 30 s and make it match title + thumbnail;
    move strong material earlier. https://support.google.com/youtube/answer/9314415

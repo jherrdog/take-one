@@ -859,6 +859,9 @@ def main(argv=None) -> int:
     level = movavg(level, sm)
     level *= np.minimum(1, t / 4.0)                                       # fade in
     level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
+    speech_to_music = playbook.speech_to_music_db(audio_all[bed_from:bed_from + len(bed)].mean(axis=1),
+                                                  bed.mean(axis=1) * level, venv,
+                                                  talk_end=int((main_end - bed_from)))
     audio_all[bed_from:bed_from + len(bed)] += bed * level[:, None]
     audio_all /= max(1.0, np.abs(audio_all).max() / 0.97)
     mix = work / "episode_audio.wav"
@@ -890,7 +893,7 @@ def main(argv=None) -> int:
         if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
             holds.append(round(held, 2))
             held = 0.0
-    meta.update({"title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
+    meta.update({"speech_to_music_db": speech_to_music, "title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
                  "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds})
     pb = playbook.check_episode(meta, plan["title"], playbook._cold_open_text(clips))
     meta["playbook"] = [{"level": lvl, "rule": rid, "note": msg} for lvl, rid, msg in pb]

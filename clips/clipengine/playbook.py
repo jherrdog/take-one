@@ -67,6 +67,15 @@ RULES: dict[str, dict] = {
                        rule="One short subscribe ask (<= 10 s) after the cold open, in his own words, never repeated "
                             "(DOAC 'the only favour I will ever ask')",
                        source="DOAC episode transcripts (podscripts.co)"),
+    "LF-MUSIC-UNDER-TALK": dict(label="C", value=10.0,
+                                rule="Music under the talk sits at least ~10 dB below the voice, with no drums or "
+                                     "lyrics. Evidence: BBC research, ~60% of viewers struggle to follow speech, "
+                                     "percussive music and lyrics over dialogue are 'especially troublesome', BBC "
+                                     "suggests -4 dB on music (B, TV Technology 2013); listeners prefer the voice "
+                                     "~5.5 dB above the level needed to understand it over music (Tang, Fazenda & Cox, "
+                                     "Applied Sciences 2018, A; young normal-hearing listeners). The 10 dB floor is ours",
+                                source="https://www.tvtechnology.com/miscellaneous/the-importance-of-speech-intelligibility ; "
+                                       "https://www.mdpi.com/2076-3417/8/1/59/htm"),
     "LF-NO-SFX-BODY": dict(label="B", value=None,
                            rule="Booms/risers only in the cold open, never on emotional or faith moments, never in the body",
                            source="https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
@@ -145,6 +154,26 @@ def fix_chapters(items: list[tuple[float, str]]) -> tuple[list[tuple[float, str]
     return out, notes
 
 
+# ---------- music under the talk (LF-MUSIC-UNDER-TALK) ----------
+
+def speech_to_music_db(voice, music, voice_env, talk_end: int | None = None) -> float | None:
+    """How far the voice sits above the music while he talks, in dB (RMS over the talking samples only).
+    voice, music: mono sample arrays of the same span; voice_env: the voice's smoothed level."""
+    import numpy as np
+    n = min(len(voice), len(music), len(voice_env), talk_end or len(voice))
+    if n <= 0:
+        return None
+    env = np.asarray(voice_env[:n])
+    talking = env > 0.3 * float(np.percentile(env, 95))
+    if talking.sum() < 1000:
+        return None
+    v = float(np.sqrt(np.mean(np.asarray(voice[:n])[talking] ** 2)))
+    m = float(np.sqrt(np.mean(np.asarray(music[:n])[talking] ** 2)))
+    if m <= 1e-9:
+        return None                       # no music under the talk at all
+    return round(20 * np.log10(max(v, 1e-9) / m), 1)
+
+
 # ---------- long-form check ----------
 
 def check_episode(meta: dict, title: str | None = None, cold_open_text: str | None = None) -> list[tuple[str, str, str]]:
@@ -200,6 +229,12 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
         else:
             out.append(("ok", "LF-PACE-VARY", f"{len(lens)} shots, average {statistics.mean(lens):.1f} s, "
                                               f"spread {cv:.2f}"))
+    stm = meta.get("speech_to_music_db")
+    if stm is not None:
+        lim = rule("LF-MUSIC-UNDER-TALK")
+        out.append(("warn" if stm < lim else "ok", "LF-MUSIC-UNDER-TALK",
+                    f"voice sits {stm:.0f} dB above the music while he talks"
+                    + (f" (keep it {lim:.0f} dB+ so every word is clear, also on TVs)" if stm < lim else "")))
     holds = meta.get("angle_holds") or []
     if holds and meta.get("two_cameras"):
         longest = max(holds)

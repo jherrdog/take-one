@@ -83,3 +83,12 @@ Changed in the code:
 Still open:
 - Caption height and badge position on real phone screenshots of a posted short.
 - Measured caption sizes and cut rates of top podcast-clip channels (needs video).
+
+## Day 4 - 2026-12-21, 10 AM ET (long form)
+Question: music under the talk (open since day 1). Evidence: BBC research (B) + a 2018 listening study (A);
+no show publishes its own bed level. Details in longform.md.
+Changed in the code:
+- episode.py measures the voice-to-music ratio while he talks (episode-made.json "speech_to_music_db").
+- New rule LF-MUSIC-UNDER-TALK (C, threshold 10 dB) in the Playbook check.
+Still open: measure real episodes' audio and shot lengths (Jeremy's Mac can reach YouTube); two-person
+switching for guest episodes.
