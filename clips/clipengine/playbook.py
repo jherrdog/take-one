@@ -83,9 +83,13 @@ RULES: dict[str, dict] = {
                         rule="Even loudness, ads/clips match the body; YouTube turns loud audio down but never quiet up",
                         source="https://productionadvice.co.uk/stats-for-nerds/ ; "
                                "https://www.mixonline.com/the-wire/nugen-audio-talks-the-talk-for-popular-podcasts"),
-    "LF-TV-SAFE": dict(label="C", value=0.05,
-                       rule="Graphics inside a 5% TV-safe margin, readable at 10 ft (700M h/month of podcasts on TVs, A)",
-                       source="https://blog.youtube/news-and-events/podcasts-living-room-in-2025/"),
+    "LF-TV-SAFE": dict(label="A", value=0.05,
+                       rule="All graphics, names, chapter cards and the badge inside the 5% graphics-safe margin "
+                            "(96 x 54 px at 1080p; nothing at all past 3.5% action-safe) of EBU R 95 (A, the TV "
+                            "standard). Why it matters on YouTube: podcasts are watched on TVs, 700M h/month (A), and "
+                            "some TVs still crop the edges of the picture (C, our reading)",
+                       source="https://tech.ebu.ch/docs/r/r095.pdf ; "
+                              "https://blog.youtube/news-and-events/podcasts-living-room-in-2025/"),
     # ---------- shorts ----------
     "SH-SWEET-LEN": dict(label="B", value=(20, 50),
                          rule="Podcast shorts land best ~20-50 s (Jefferson Fisher aims 45-50 s; OpusClip viral median "
@@ -250,6 +254,10 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
         out.append(("warn" if longest > lim else "ok", "LF-MAX-HOLD",
                     f"longest time on one camera {longest:.0f} s" + (f" (aim under {lim:.0f} s)" if longest > lim else "")))
 
+    boxes, frame = meta.get("graphics_boxes"), meta.get("frame") or (1920, 1080)
+    if boxes:
+        out += check_safe_area(boxes, *frame)
+
     if title and cold_open_text is not None:
         stop = {"a", "an", "the", "to", "of", "and", "or", "is", "i", "my", "we", "you", "it", "in", "on", "for",
                 "what", "about", "our", "with", "that", "this", "can", "do", "did", "how", "why"}
@@ -261,6 +269,22 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
                     f"cold open never says the title's key words ({', '.join(sorted(tw))}): viewers can't tell "
                     "the promise will be met"))
     return out
+
+
+def check_safe_area(boxes: list[dict], w: int, h: int) -> list[tuple[str, str, str]]:
+    """LF-TV-SAFE on measured graphics: [{"style", "text", "box": [x0, y0, x1, y1]}] (episode.graphics_boxes)."""
+    m = rule("LF-TV-SAFE")
+    mx, my = round(w * m), round(h * m)
+    bad = []
+    for b in boxes:
+        x0, y0, x1, y1 = b["box"]
+        miss = max(mx - x0, my - y0, x1 - (w - mx), y1 - (h - my))
+        if miss > 0:
+            bad.append(f"{b['style']} \"{b['text']}\" {miss} px past it")
+    if bad:
+        return [("warn", "LF-TV-SAFE", f"{len(bad)} graphic(s) outside the TV-safe margin ({mx} x {my} px): "
+                 + "; ".join(bad[:3]))]
+    return [("ok", "LF-TV-SAFE", f"all {len(boxes)} graphics inside the TV-safe margin")]
 
 
 # ---------- shorts opener (SH-OPENER) ----------

@@ -98,3 +98,14 @@ Researched caption reading speed and line breaks (Netflix timed-text guide, A; r
 Changed in the code: caption pages/headlines split on two lines at natural phrase breaks (rule SH-LINE-BREAKS,
 shorts._break_cost). Page speed unchanged (reason in shorts.md).
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.
+
+## Day 5 - 2026-12-22, 10 AM ET (long form)
+Question: where on-screen graphics may sit so TVs never crop them (podcasts on TVs: 700M h/month, A).
+Answer: EBU R 95 graphics-safe area, 5% from every edge (A). Details in longform.md 6b.
+Changed in the code:
+- Episode graphics (name, chapter cards, Pitch an App cards, link line, corner badge) moved inside the
+  5% margin; long card lines shrink to fit instead of running off the right edge.
+- episode.graphics_boxes() draws every graphic alone with libass and measures where it really lands;
+  rule LF-TV-SAFE (now A) checks it in the Playbook check (episode-made.json "graphics_boxes").
+- Before: 13 of 14 graphics outside the margin. After: all inside (test plan + synthetic render).
+Still open: real-episode measurements (needs Jeremy's Mac); two-person switching for guest episodes.

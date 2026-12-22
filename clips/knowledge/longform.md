@@ -116,6 +116,12 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
 6. 700M+ hours of podcasts watched on TVs in Oct 2025 (400M a year before): text must read at 10 ft and
    stay inside a TV-safe margin (the 10 ft part is our inference, C).
    https://blog.youtube/news-and-events/podcasts-living-room-in-2025/
+6b. The TV safe-area standard (day 5, A): EBU R 95 v1.1 (2017), "Safe areas for 16:9 television
+   production": action safe 3.5% and graphics safe 5% in from the top, bottom and sides. At 1920x1080 that
+   is 96 px left/right and 54 px top/bottom for any graphic. https://tech.ebu.ch/docs/r/r095.pdf
+   What we don't know (C): how many TVs still crop a YouTube picture today; smart-TV apps may show the full
+   frame. Staying inside costs almost nothing, so we follow the standard. Measured our own graphics before
+   the change: 13 of 14 episode graphics sat outside it (badge 56 px, chapter cards 40 px, name 22 px).
 7. MrBeast production memo (entertainment, not interviews): first minute is the most important; a
    re-engagement in minutes 1-3; "no dull moments"; endings abrupt to protect retention.
    https://simonwillison.net/2024/Sep/15/how-to-succeed-in-mrbeast-production/

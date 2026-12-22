@@ -128,3 +128,15 @@ assert ws[k - 1].lower() not in ("the", "a", "my"), (ws[:k], ws[k:])
 ws = "talk to the people".split()
 assert shorts._balance(ws) == 1, shorts._balance(ws)
 print("line breaks: ok")
+
+# TV-safe: every episode graphic, measured as libass draws it, sits inside the 5% graphics-safe margin
+plan = {"title": "T", "host": "Host Name", "host_role": "HOST",
+        "pitch": {"app": "A Very Long App Name For Testing The Edges", "from": "Sarah, Dayton OH", "verdict": "BUILD IT"}}
+chs = [(0, "Open"), (100, "Why we build apps with AI every single day of the week, all year long"),
+       (200, "Pitch an App"), (300, "End")]
+boxes = episode.graphics_boxes(episode.graphics_ass(plan, [], chs, [], 400, verdict_at=210))
+assert len(boxes) >= 10, boxes
+res = playbook.check_safe_area(boxes, episode.W, episode.H)
+assert res[0][0] == "ok", res
+assert playbook.check_safe_area([{"style": "X", "text": "x", "box": [40, 60, 300, 120]}], 1920, 1080)[0][0] == "warn"
+print("tv safe: ok")
