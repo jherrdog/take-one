@@ -198,6 +198,19 @@ def caption_pages(ass_text: str) -> list[dict]:
     return out
 
 
+def style_sizes(ass_text: str) -> dict[str, int]:
+    """Font size of each style in a captions file (libass: the line height in px)."""
+    out = {}
+    for line in ass_text.splitlines():
+        if line.startswith("Style:"):
+            f = line[6:].split(",")
+            try:
+                out[f[0].strip()] = int(float(f[2]))
+            except (IndexError, ValueError):
+                pass
+    return out
+
+
 def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float:
     from PIL import ImageFont
     # libass sizes a font by its full line height (ascent + descent), not its em: scale the same way
@@ -327,6 +340,11 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # captions
     if caps:
         st = _styles()
+        sizes = style_sizes(ass_text)
+        for name, size in sizes.items():          # measure with the sizes the file really uses
+            if name in st:
+                font, _, sp, pad, lh = st[name]
+                st[name] = (font, size, sp, pad, round(lh * size / _styles()[name][1]))
         wide, unsafe, fast, on_face, hook_face, buttons = [], [], [], [], [], []
         right_clear = rule("SH-SAFE-ZONES")["right"]
         for c in caps:
@@ -369,6 +387,11 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
             issues.append(f"{len(buttons)} line(s) run under the apps' like/comment buttons (\"{buttons[0]}\")")
             lvl = max(lvl, "warn", key=PENALTY.get)
             fix = fix or "narrow_captions"
+        small_min = rule("SH-CAPTION-SIZE")[0] * H
+        if cap_pages and sizes.get("Cap", st["Cap"][1]) < small_min:
+            issues.append(f"captions {sizes['Cap']} px tall: under {small_min:.0f} px (BBC's floor for vertical "
+                          "video), hard to read on a phone")
+            lvl = max(lvl, "warn", key=PENALTY.get)
         if fast:
             issues.append(f"{len(fast)} page(s) flash by too fast to read (\"{fast[0]}\")")
             lvl = max(lvl, "warn", key=PENALTY.get)

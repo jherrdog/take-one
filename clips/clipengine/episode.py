@@ -291,6 +291,11 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     return out
 
 
+def _label(text: str, n: int = 40) -> str:
+    """A graphic's text for the report, cut at a word, not mid-word."""
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "..."
+
+
 def graphics_boxes(ass_text: str) -> list[dict]:
     """Where each graphic really lands: every Dialogue line is drawn alone by libass, once it has
     slid into place, and its painted box (text, box, outline, shadow) measured. Plus the corner badge.
@@ -321,7 +326,7 @@ def graphics_boxes(ass_text: str) -> list[dict]:
                 fr = np.frombuffer(buf, np.uint8)
                 ys, xs = np.nonzero((np.abs(fr.astype(np.int16) - 128) > 12).reshape(H, W))
                 if len(xs):
-                    boxes.append({"style": e[3], "text": re.sub(r"\{[^}]*\}", "", e[9])[:40],
+                    boxes.append({"style": e[3], "text": _label(re.sub(r"\{[^}]*\}", "", e[9])),
                                   "box": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]})
             err = pr.stderr.read().decode(errors="replace").strip()
         if pr.returncode:

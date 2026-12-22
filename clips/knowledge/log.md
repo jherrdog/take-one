@@ -109,3 +109,11 @@ Changed in the code:
   rule LF-TV-SAFE (now A) checks it in the Playbook check (episode-made.json "graphics_boxes").
 - Before: 13 of 14 graphics outside the margin. After: all inside (test plan + synthetic render).
 Still open: real-episode measurements (needs Jeremy's Mac); two-person switching for guest episodes.
+
+## Day 5 - 2026-12-22, 11 AM ET (shorts)
+Researched caption size: BBC subtitle guidelines (A) say 3.9-4.5% of frame height on vertical video.
+Ours is 4.7% (90 px of 1920): kept, a touch bigger on purpose for 2-4 word pages. Details in shorts.md.
+Changed in the code: rule SH-CAPTION-SIZE; quality.py reads the caption sizes the file really uses
+(was a fixed 90) and warns when captions fall under 75 px. Report labels in episode.graphics_boxes cut at a
+word (product thread's note).
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.

@@ -118,6 +118,17 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - A batch where every short has the same shape and headline pattern (also a policy risk, A).
 - Every breath scrubbed out. Keep ~0.2-0.35 s natural pauses.
 
+## Caption size (day 5, 2026-12-22)
+- BBC subtitle guidelines (A): font sized to a line height of 3.9-4.5% of the frame height for vertical 9:16
+  video (7-8% for 16:9); on small phones show it at the authored size, unscaled.
+  https://bbc.github.io/subtitle-guidelines/ (the site did not load from here; read via published copies of it)
+- EU Publications Office caption rules (A, for their own videos): max 2 lines, 32 characters a line,
+  ~0.3 s a word, never under 1 s a caption. https://op.europa.eu/documents/d/accessibility/accessible-publishing-captions-requirements
+- Xbox accessibility guideline 101 (A, games): text at least 26 px at 1080p on a TV. Not about phones.
+- Ours: Inter Bold 90 px of 1920 = 4.7%, just above BBC's range on purpose (2-4 word pages, not subtitle
+  lines; C). **Kept.** The quality check now reads the real size from the captions file and warns under
+  3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag his voice (same reason as day 4).
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

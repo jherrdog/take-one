@@ -140,3 +140,12 @@ res = playbook.check_safe_area(boxes, episode.W, episode.H)
 assert res[0][0] == "ok", res
 assert playbook.check_safe_area([{"style": "X", "text": "x", "box": [40, 60, 300, 120]}], 1920, 1080)[0][0] == "warn"
 print("tv safe: ok")
+
+# caption size: the shorts captions file is read back at its real size, inside BBC's vertical floor
+from clipengine import quality, shorts  # noqa: E402
+words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.35} for i, w in enumerate("this is how we build it".split())]
+sizes = quality.style_sizes(shorts.caption_ass(words, 4.0, hook_len=0))
+lo, hi = playbook.rule("SH-CAPTION-SIZE")
+assert sizes["Cap"] >= lo * shorts.H, sizes
+assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."
+print("caption size: ok")

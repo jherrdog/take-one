@@ -133,6 +133,11 @@ RULES: dict[str, dict] = {
                                 "12-20 cps equally understood",
                            source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
                                   "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
+    "SH-CAPTION-SIZE": dict(label="A", value=(0.039, 0.045),
+                            rule="Caption line height 3.9-4.5% of the frame height on 9:16 video (BBC subtitle "
+                                 "guidelines; 7-8% on 16:9). Ours: 90 px of 1920 = 4.7%, a touch above the range on "
+                                 "purpose: 2-4 words a page, not full subtitle lines (C). Warn below the floor.",
+                            source="https://bbc.github.io/subtitle-guidelines/ (read via its published copies)"),
     "SH-NO-LOOP-CHASE": dict(label="A", value=None,
                              rule="Loops don't count as engaged views: end on the payoff, don't engineer loops",
                              source="https://support.google.com/youtube/answer/12220281"),
