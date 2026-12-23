@@ -21,7 +21,7 @@ import sys
 import time
 from pathlib import Path
 
-from .studio import CURRENT as STUDIO
+from .studio import CURRENT as STUDIO, PRODUCT, command
 
 # our publish keys -> the Upload-Post account each one needs
 NEEDS = {"youtube": "youtube", "shorts": "youtube", "tiktok": "tiktok", "instagram": "instagram",
@@ -53,9 +53,10 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
     ff = shutil.which("ffmpeg")
     conf = _run(["ffmpeg", "-hide_banner", "-buildconf"]) if ff else ""
     filt = _run(["ffmpeg", "-hide_banner", "-filters"]) if ff else ""
-    add("tools", "ffmpeg", ff, ff or "missing", "macOS: brew install ffmpeg   Linux: sudo apt install ffmpeg")
+    add("tools", "ffmpeg", ff, ff or "missing", "macOS: brew install ffmpeg-full   Linux: sudo apt install ffmpeg")
     add("tools", "ffmpeg can burn captions (libass)", " ass " in filt or "--enable-libass" in conf,
-        "", "install an ffmpeg built with libass (Homebrew's and Ubuntu's are)")
+        "", ("macOS: run studio setup (it installs" if PRODUCT else "macOS: brew install ffmpeg-full (it's") +
+        " Homebrew's ffmpeg-full; the plain ffmpeg has no captions)   Linux: sudo apt install ffmpeg")
     add("tools", "ffmpeg H.264 encoder (libx264)", "libx264" in conf or "libx264" in _run(["ffmpeg", "-hide_banner", "-encoders"]),
         "", "install an ffmpeg built with libx264")
     add("tools", "ffprobe", shutil.which("ffprobe"), "", "comes with ffmpeg")
@@ -116,14 +117,21 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
             add("claude", "Claude signed in", signed, how if signed else ("not signed in" if st else "couldn't ask Claude Code"),
                 "open Terminal and run: claude   then sign in with the studio's Claude account (Pro, Max or Team)")
 
+    from .report import support
+    who = support()
+    add("studio", "Support contact", who, f"{who[0]} <{who[1]}>: Problem report opens an email to them" if who else
+        "none set", "ask whoever set up this studio for their support email, then save it (name on line 1, email "
+        "on line 2) in ~/.config/take-one-studio/support", must=False)
+
     # backups
     from . import backup
     t = max(backup.last() or 0, backup.time_machine() or 0)
     days = (time.time() - t) / 86400 if t else None
     add("backups", "Backed up in the last 7 days", days is not None and days < 7,
         f"last backup {days:.0f} day(s) ago" if days is not None else "never backed up",
-        "plug in a backup drive and run: python -m clipengine.backup --to \"/Volumes/<drive name>\", "
-        "or turn on Time Machine", must=False)
+        f"plug in a backup drive and run: {command('backup')} --to \"/Volumes/<drive name>\""
+        + (" (after that it backs up by itself whenever the drive is plugged in)" if PRODUCT else "")
+        + ", or turn on Time Machine", must=False)
 
     # version and updates (an installed studio)
     app = Path(__file__).resolve().parents[2]
@@ -154,7 +162,8 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
     key = _secret("UPLOAD_POST_API_KEY", "upload-post.key")
     user = _secret("UPLOAD_POST_USER", "upload-post.user", STUDIO.posting.get("profile") or "")
     add("posting", "Upload-Post API key", key, "found" if key else "missing",
-        "make one at app.upload-post.com (API Keys) and save it, one line, in ~/.config/take-one-studio/upload-post.key")
+        "make one at app.upload-post.com (API Keys), then " + ("paste it on the studio page (Check everything) or " if PRODUCT else "")
+        + "save it, one line, in ~/.config/take-one-studio/upload-post.key")
     add("posting", "Upload-Post profile name", user, user or "missing",
         "set posting.profile in studio.json to the profile you made at upload-post.com")
     want = STUDIO.posting.get("publish_to") or []

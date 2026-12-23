@@ -35,15 +35,15 @@ env = {**os.environ, "HOME": str(home), "TOS_WORKSPACE": str(ws), "PYTHONPATH": 
 run = lambda *a: subprocess.run([sys.executable, "-m", "clipengine.deliver", *a], env=env, cwd=here,  # noqa: E731
                                 capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
-(vols / "Jeremy SSD").mkdir()
-r = run("--to", str(vols / "Jeremy SSD" / "Finished videos"))
-assert r.returncode == 0 and '"Jeremy SSD"' in r.stdout, r.stdout + r.stderr
+(vols / "Studio SSD").mkdir()
+r = run("--to", str(vols / "Studio SSD" / "Finished videos"))
+assert r.returncode == 0 and '"Studio SSD"' in r.stdout, r.stdout + r.stderr
 conf = json.loads((home / ".config" / "take-one-studio" / "deliver-to.json").read_text())
-assert conf == {"drive": "Jeremy SSD", "folder": "Finished videos"}, conf
+assert conf == {"drive": "Studio SSD", "folder": "Finished videos"}, conf
 print("a place on a drive is remembered by the drive's name: ok")
 
 r = run("--auto")
-out = vols / "Jeremy SSD" / "Finished videos" / "Test Show" / ep.name
+out = vols / "Studio SSD" / "Finished videos" / "Test Show" / ep.name
 assert r.returncode == 0 and not out.exists(), "copied an episode that isn't finished"
 assert (ep / "Clips" / ".work" / "episode" / "seg.mov").exists(), "scratch cleared before the episode was finished"
 print("an unfinished episode is never copied, and its scratch stays: ok")
@@ -73,7 +73,7 @@ assert (out / "Episode" / "my-note.txt").exists() and (out / "Clips" / "clip-01-
 assert (out / "Episode" / "episode.mp4").stat().st_size == 3100
 print("a re-made episode copies only what changed, and nothing on the drive is deleted: ok")
 
-(vols / "Jeremy SSD").rename(vols / "unplugged")
+(vols / "Studio SSD").rename(vols / "unplugged")
 time.sleep(1.1)
 (ep / "Episode" / "episode.mp4").write_bytes(b"F" * 3200)
 r = run(str(ep))
@@ -82,7 +82,7 @@ r = run("--status")
 assert "not plugged in" in r.stdout and ep.name in r.stdout, r.stdout
 print("drive unplugged: no error, the episode waits and --status says so: ok")
 
-(vols / "unplugged").rename(vols / "Jeremy SSD")
+(vols / "unplugged").rename(vols / "Studio SSD")
 r = run("--auto")
 assert "Copied 1 " in r.stdout and (out / "Episode" / "episode.mp4").stat().st_size == 3200, r.stdout
 print("drive plugged back in: the waiting episode is copied by the background helper: ok")
@@ -95,6 +95,6 @@ for d in ("Raw", "Episode"):
 (ws / "Settings" / "studio.json").write_text(json.dumps({"show": "Test Show", "show_folder": str(home / "Main Show")}))
 (home / "Main Show").mkdir()
 r = run("--auto")
-assert (vols / "Jeremy SSD" / "Finished videos" / "Another Show" / "Pilot" / "Episode" / "episode.mp4").exists(), r.stdout + r.stderr
+assert (vols / "Studio SSD" / "Finished videos" / "Another Show" / "Pilot" / "Episode" / "episode.mp4").exists(), r.stdout + r.stderr
 print("a second show kept beside the first goes to its own folder on the drive: ok")
 print("ALL OK")

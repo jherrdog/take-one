@@ -1,26 +1,26 @@
-"""The quality gate: every short is checked against the house bar before he ever sees it.
+"""The quality gate: every short is checked against the house bar before anyone sees it.
 
-the house bar (2026-12-10/11): keep it him, human and real, at the standard of the great creators
+the house bar (2026-12-10/11): keep it them, human and real, at the standard of the great creators
 (Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
 
   hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
               ("So", "Um", "And"), and the first thing he says carries the hook's words
   opening     he is looking at the lens in the first second (a short that opens looking down or away dies)
-  framing     no odd close-ups, nothing of his face or cap cut off, the badge never sits on his face
+  framing     no odd close-ups, nothing of the face or head cut off, the badge never sits on the speaker's face
   captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
-              never covers his face; the hook headline never covers his face
+              never covers the speaker's face; the hook headline never covers the speaker's face
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
   badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
   length      one whole thought: any length from 6 to 90 s
-  ending      at least 0.6 s after his last word (cut off sooner = a fail, fixed by holding longer),
+  ending      at least 0.6 s after the last word (cut off sooner = a fail, fixed by holding longer),
               ending on a finished sentence
-  music       the show's own music sits about 12 dB under his voice while he talks (felt, never over
+  music       the show's own music sits about 12 dB under the voice while they talk (felt, never over
               the words); closer than 6 dB, or 4 dB louder than planned, is a fail (turned down and re-made)
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
 mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
-score is an estimate, calibrated on his own ratings (first trailer shorts: he gave 0.7; the remade
+score is an estimate, calibrated on the first studio's own ratings (its first test shorts were rated 0.7; the remade
 phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywhere it is written.
 
     python -m clipengine.quality <short.mp4 or folder> [...]   # check finished shorts, print the report
@@ -42,7 +42,7 @@ W, H = 1080, 1920
 SAFE_TOP, SAFE_BOTTOM = 200, 1440        # the apps' own buttons and text cover the rest
 WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", "anyway", "alright", "right"}
 
-# Severity: "fail" = not his bar (fix it or hold it back); "warn" = worth knowing, costs a little.
+# Severity: "fail" = not the bar (fix it or hold it back); "warn" = worth knowing, costs a little.
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
@@ -118,7 +118,7 @@ def loudness(p: Path) -> dict:
     def num(pat):
         m = re.search(pat, tail)
         return float(m.group(1)) if m else None
-    # momentary (400 ms) loudness over time, to find dips and jumps while he talks
+    # momentary (400 ms) loudness over time, to find dips and jumps while talking
     body = r.stderr[: r.stderr.rfind("Summary:")]
     mo = [float(x) for x in re.findall(r"\bM:\s*(-?[\d.]+)", body)]
     sh = [float(x) for x in re.findall(r"\bS:\s*(-?[\d.]+)", body)]   # short-term (3 s)
@@ -281,10 +281,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}
         said |= {re.sub(r"[^a-z0-9]", "", w["w"].lower().replace(",", "")) for w in words if w["s"] < 2.0}
         if hw and not (hw & said):
-            issues.append("his first 2 s don't say the hook's words (the headline carries it alone)")
+            issues.append("the first 2 s don't say the hook's words (the headline carries it alone)")
             level = max(level, "warn", key=PENALTY.get)
     checks.append(_ck("hook", "Hook in the first 2 seconds", level,
-                      "; ".join(issues) or f"headline on frame 1, he talks at {first_w['s'] if first_w else 0:.1f} s",
+                      "; ".join(issues) or f"headline on frame 1, talking starts at {first_w['s'] if first_w else 0:.1f} s",
                       "warmup" if bare in WARMUP else None))
 
     # faces: opening, framing. A box far from his usual size is a hand, a poster or the mic: left out.
@@ -297,19 +297,19 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     seen = [f for f in open_fs if f]
     away = [f for f in seen if abs(f["yaw"]) > 0.33 or f["pitch"] > 0.78]
     if len(seen) < max(1, len(open_fs) - 1):
-        checks.append(_ck("opening", "Opens on him, looking at you", "fail",
-                          f"his face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
+                          f"the speaker's face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
                           "skip_first_line"))
     elif len(away) >= 2:
-        checks.append(_ck("opening", "Opens on him, looking at you", "fail",
-                          "he's looking away or down in the first second", "skip_first_line"))
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
+                          "the speaker looks away or down in the first second", "skip_first_line"))
     else:
-        checks.append(_ck("opening", "Opens on him, looking at you", "pass",
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "pass",
                           f"face found in {len(seen)}/{len(open_fs)} opening frames, facing the lens"))
     allf = [f for f in fs if f]
     found = len(allf) / max(1, len(fs))
     if not allf:
-        checks.append(_ck("close_up", "No odd close-ups", "warn", "couldn't find his face to measure"))
+        checks.append(_ck("close_up", "No odd close-ups", "warn", "couldn't find the speaker's face to measure"))
     else:
         # The house frame (head and chest, whole cap, from the full height of a 16:9 phone video) puts his
         # face box at ~29-31 % of the frame height. The first trailer's 1.2x punch-ins (rated 0.7) went to ~37 %+.
@@ -319,20 +319,20 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         lvl = "fail" if p90 > 0.40 or jump > 1.25 else "warn" if p90 > 0.36 or jump > 1.15 else "pass"
         checks.append(_ck("close_up", "No odd close-ups or punch-ins", lvl,
                           f"face is {med * 100:.0f}% of the frame height, tightest {p90 * 100:.0f}% "
-                          f"(house frame ~30%, the punch-ins you disliked ~37%+)", "wider" if lvl != "pass" else None))
-        # his cap's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
+                          f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" else None))
+        # the head's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
         cut = [f for f in allf if f["y0"] - CAP * f["h"] < 4 or f["x0"] < 4 or f["x1"] > W - 4]
         share = len(cut) / len(allf)
         lvl = "fail" if share > 0.15 else "warn" if share > 0.03 else "pass"
-        checks.append(_ck("cut_off", "Nothing of his face or cap cut off", lvl,
-                          f"cap or face touches the edge in {share * 100:.0f}% of frames" if cut else
-                          "whole face and cap in frame throughout", "headroom" if lvl != "pass" else None))
+        checks.append(_ck("cut_off", "Nothing of the face or head cut off", lvl,
+                          f"head or face touches the edge in {share * 100:.0f}% of frames" if cut else
+                          "whole face and head in frame throughout", "headroom" if lvl != "pass" else None))
         from .shorts import BADGE_SIZE, BADGE_X, BADGE_Y
         on = [f for f in allf if f["x1"] > BADGE_X and f["x0"] < BADGE_X + BADGE_SIZE
               and f["y1"] > BADGE_Y and f["y0"] - CAP * f["h"] < BADGE_Y + BADGE_SIZE]
         lvl = "fail" if len(on) / len(allf) > 0.1 else "warn" if on else "pass"
-        checks.append(_ck("badge_on_face", "Badge clear of his face", lvl,
-                          f"badge overlaps his head in {len(on)} of {len(allf)} frames" if on else "clear"))
+        checks.append(_ck("badge_on_face", "Badge clear of the speaker's face", lvl,
+                          f"badge overlaps the speaker's head in {len(on)} of {len(allf)} frames" if on else "clear"))
         if found < 0.6:
             checks.append(_ck("presence", "He's on screen", "warn",
                               f"face found in only {found * 100:.0f}% of frames (b-roll, or turned away)"))
@@ -379,7 +379,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
             issues.append(f"{len(unsafe)} outside the apps' safe zone")
             lvl = "fail"
         if on_face or hook_face:
-            issues.append(f"{len(on_face) + len(hook_face)} cover his face"
+            issues.append(f"{len(on_face) + len(hook_face)} cover the speaker's face"
                           + (" (the hook headline)" if hook_face else ""))
             lvl = "fail"
             fix = fix or ("hook_lower" if hook_face else None)
@@ -397,7 +397,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
             lvl = max(lvl, "warn", key=PENALTY.get)
             fix = fix or "steady_captions"
         checks.append(_ck("captions", "Captions readable and in the safe zone", lvl,
-                          "; ".join(issues) or f"{len(cap_pages)} pages, all fit, all readable, none on his face", fix))
+                          "; ".join(issues) or f"{len(cap_pages)} pages, all fit, all readable, none on the speaker's face", fix))
 
     # audio
     L = loudness(video)
@@ -418,7 +418,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         if len(talk) > 10:
             spread = float(np.percentile(talk, 90) - np.percentile(talk, 10))
             if spread > 6:
-                issues.append(f"level swings {spread:.0f} dB while he talks")
+                issues.append(f"level swings {spread:.0f} dB while talking")
                 lvl = max(lvl, "warn", key=PENALTY.get)
         if len(m) > 10:
             dead = _longest_run(m < -45) / 10.0    # ebur128 logs every 0.1 s
@@ -454,16 +454,16 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         hold = dur - last["e"]
         issues, lvl = [], "pass"
         fix = None
-        if hold < 0.6:      # the team's note: endings that cut off right on the last word feel clipped
-            issues.append(f"only {hold:.2f} s after his last word: it's cut off")
+        if hold < 0.6:      # endings that cut off right on the last word feel clipped
+            issues.append(f"only {hold:.2f} s after the last word: it's cut off")
             lvl, fix = "fail", "longer_end"
         if clip.get("_full_words") is not None and not re.search(r"[.?!]$", clip["_full_words"][-1]["w"]):
             issues.append(f"ends mid-sentence (\"{clip['_full_words'][-1]['w']}\")")
             lvl = "warn"
         checks.append(_ck("ending", "Ends on a finished line, with a beat", lvl,
-                          "; ".join(issues) or f"{hold:.1f} s beat after his last word", fix))
+                          "; ".join(issues) or f"{hold:.1f} s beat after the last word", fix))
 
-    # music: there to be felt and moving the story along, never over his words
+    # music: there to be felt and moving the story along, never over the words
     mu = clip.get("_music") or {}
     if mu.get("music_stem") and mu.get("voice_stem"):
         upto = mu.get("talk_end")
@@ -472,11 +472,11 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
             checks.append(_ck("music", "Music under the words, never over them", "warn", "couldn't measure the music"))
         else:
             gap, want = v - (m + float(mu.get("music_gain_db") or 0)), float(mu.get("music_gap") or 12)
-            lvl, fix, why = "pass", None, f"{gap:.0f} dB under his voice while he talks (aim {want:.0f})"
+            lvl, fix, why = "pass", None, f"{gap:.0f} dB under the voice while they talk (aim {want:.0f})"
             if gap < want - 4 or gap < 6:
-                lvl, fix, why = "fail", "music_down", f"music only {gap:.0f} dB under his voice: it competes with the words"
+                lvl, fix, why = "fail", "music_down", f"music only {gap:.0f} dB under the voice: it competes with the words"
             elif gap > want + 5:
-                lvl, why = "warn", f"music {gap:.0f} dB under his voice: too quiet to feel"
+                lvl, why = "warn", f"music {gap:.0f} dB under the voice: too quiet to feel"
             checks.append(_ck("music", "Music under the words, never over them", lvl, why, fix))
 
     return {"file": video.name, "length": round(dur, 2), "checks": checks, **score(checks, footage or {})}
@@ -528,8 +528,8 @@ def fixes_for(report: dict) -> list[str]:
 
 
 def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list[dict] | None) -> tuple[dict, list[str]]:
-    """A changed plan for a re-render, and what was changed (in words he'd use). Only changes the edit,
-    never his words: it may start a line later or leave a line out, never rewrite one."""
+    """A changed plan for a re-render, and what was changed (in plain words). Only changes the edit,
+    never the speaker's words: it may start a line later or leave a line out, never rewrite one."""
     c = json.loads(json.dumps({k: v for k, v in clip.items() if not k.startswith("_")}))
     done = []
     pieces = c.get("pieces") or [[c["start"], c["end"]]]
@@ -549,7 +549,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             done.append("framed wider (no tight close-up)")
         elif fx == "headroom":
             c["headroom"] = round(float(c.get("headroom") or 0.055) + 0.04, 3)
-            done.append("more room above his cap")
+            done.append("more room above the head")
         elif fx == "steady_captions":
             if c.get("cap_min_page"):
                 continue
@@ -557,7 +557,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             done.append("joined caption pages that flashed by too fast")
         elif fx == "hook_lower":
             c["hook_y"] = int(c.get("hook_y") or 1150) + 70
-            done.append("moved the headline lower, off his face")
+            done.append("moved the headline lower, off the speaker's face")
         elif fx == "narrow_captions":
             c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
             done.append("shorter caption lines")
@@ -568,7 +568,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             done.append("held longer after the last word, so it lands")
         elif fx == "music_down":
             c["music_db"] = float(c.get("music_db") or 0) - 3
-            done.append("turned the music down 3 dB, under his words")
+            done.append("turned the music down 3 dB, under the words")
         elif fx == "no_broll" and c.get("broll"):
             c["broll"] = []
             done.append("took out the cutaways that flashed")
@@ -589,7 +589,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
                 ends = [w for w in inside if re.search(r"[.?!]$", w["w"])]
                 later = [w for w in inside if ends and w["s"] > ends[0]["e"]]
                 nxt = later[0]["s"] - 0.05 if later else None
-                why = "started on his next line (he was looking away at the start)"
+                why = "started on the next line (the speaker was looking away at the start)"
             if nxt is not None and b - nxt > 1.0:
                 pieces[0] = [round(nxt, 2), b]
                 done.append(why)
@@ -618,7 +618,7 @@ def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:
 def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] | None, out_dir: Path,
                    log=print, max_rerenders: int = 2) -> dict:
     """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
-    back what still isn't his bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
+    back what still isn't the bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
     import shutil
     plan = dict(clip)
     history, best, prev_fails = [], None, None
@@ -712,7 +712,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
              f"{len(ok)} short(s) ready for you to watch" + (f", {len(held)} held back." if held else ".") +
              " Nothing has been posted.", "",
              "Every short was checked against your bar before you saw it: your strongest line in the first 2 seconds, "
-             "looking at you from the first frame, no odd close-ups or cut-off cap, captions that fit and stay off "
+             "looking at you from the first frame, no odd close-ups or cut-off heads, captions that fit and stay off "
              "your face, -14 LUFS even sound, the full show badge in the corner, no flashing, and a length that fits. "
              "Anything that failed was fixed and re-rendered automatically, or held back.", "",
              "**About the scores:** they're honest estimates on your scale (10 = your mind is blown, it just works). "
@@ -724,7 +724,7 @@ def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:
     if framing and len(framing) == len(held):
         lines[-3:-3] = ["**Why shorts were held back:** the camera is too close in this recording (the face fills too much "
                         "of a vertical frame, so the badge and captions land on it). An edit can't zoom out past what the "
-                        "camera saw. Fix for next time: camera back so you're seen from mid-chest up with space above your cap.", ""]
+                        "camera saw. Fix for next time: camera back so you're seen from mid-chest up with space above the head.", ""]
     for r in results:
         q = r.get("quality")
         if not q:

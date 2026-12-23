@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 # Homebrew's plain "ffmpeg" lost libass and freetype in 2025 (no captions, no text), so the engine
-# prefers the keg-only "ffmpeg-full" when it's there. make-clips.sh installs it when it's missing.
+# prefers the keg-only "ffmpeg-full" when it's there. setup (make-clips.sh in Take One) installs it when it's missing.
 for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
     if os.path.exists(os.path.join(_full, "ffmpeg")):
         if not os.environ.get("PATH", "").startswith(_full):

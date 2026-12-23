@@ -45,7 +45,7 @@ def video(path: Path, audio: np.ndarray, when: str | None, color="gray"):
 
 
 # --- a shoot: A rolls first, B 10 s later, Take One 20 s later, clap at 25 s on A's clock ---
-ep = tmp / "Movies" / "Pastor Who Builds Apps" / "Episode 1 - Test"
+ep = tmp / "Movies" / "My Show" / "Episode 1 - Test"
 raw = ep / "Raw"
 take = raw / "Take 2026-12-09 11.31.00"
 take.mkdir(parents=True)
@@ -81,7 +81,7 @@ assert [m.get("cue") for m in markers] == ["Cold open", None, "Pitch an App"], m
 print("inputs: phone A is the main camera, B the second angle, Take One's mic the sound; cue names kept")
 
 # 2. no phones yet: a friendly stop, not a crash
-empty = tmp / "Movies" / "Pastor Who Builds Apps" / "Episode 2" / "Raw" / "Take 2026-12-10 09.00.00"
+empty = tmp / "Movies" / "My Show" / "Episode 2" / "Raw" / "Take 2026-12-10 09.00.00"
 empty.mkdir(parents=True)
 (empty / "take.json").write_text(json.dumps({**json.loads((take / "take.json").read_text()),
                                               "date": "2026-12-10T14:00:00Z"}))

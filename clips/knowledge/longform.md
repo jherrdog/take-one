@@ -12,7 +12,7 @@ Labels: **A** documented, **B** credible second-hand, **C** our inference (see R
 
 ## The shows [Dec 18]
 
-**Diary of a CEO (Flight Story)** - the most documented, and Jeremy's favourite.
+**Diary of a CEO (Flight Story)** - the most documented, and the first studio's favourite.
 - Trailers (cold opens) about 90 s with a full story arc; music drops in and dips out; reaction shots;
   cinema-trailer feel. (A) https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/
 - A "mysterious teaser" hook beat a value-driven hook: +15% CTR, 3x viewers. (A, same source)
@@ -68,7 +68,7 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
 - "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;
   the "interest curve" decides what goes in the trailer (cold open) and the packaging, so editing is not
   driven by staff taste. https://www.iheart.com/podcast/239-how-i-work-31072293/episode/bonus-behind-the-scenes-of-diary-of-a-ceo-how-the-team-built-48-ai-tools-and-saved-62000-hours-290218708
-  -> For us (C): the closest thing we have is Jeremy's own reactions and, later, YouTube's retention graph
+  -> For us (C): the closest thing we have is the host's own reactions and, later, YouTube's retention graph
   for his episodes. The cold open should be built from the moments a real viewer reacts to, not the ones that
   sound clever on paper.
 - An outside company, Longwave, edits "about 95%" of the main video; DOAC's team does intros and final
@@ -99,7 +99,7 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
 - Our bed: soft strings, cello and piano (no drums, no lyrics, matches the BBC point), set at -27 dBFS RMS and
   ducked under speech. Measured on the synthetic test: voice 15 dB above the music while he talks.
 - New check (LF-MUSIC-UNDER-TALK, C): every episode now records the real speech-to-music ratio and flags it
-  under 10 dB. Jeremy asked for audible music (Dec 6), so the bed stays; this only guards clarity.
+  under 10 dB. The host asked for audible music, so the bed stays; this only guards clarity.
 
 ## What YouTube itself says (A) [Dec 18]
 1. "First 30 seconds" is a named retention metric; fix the first 30 s and make it match title + thumbnail;
@@ -138,7 +138,7 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
   emotional or faith moments.
 - A zoom on every sentence; Shorts-style word captions on the long form.
 - Booms and stock trailer music outside the cold open.
-- Cold-open bites taken out of context. For a pastor this costs trust, and YouTube warns about mismatch.
+- Cold-open bites taken out of context. For a host people trust this costs that trust, and YouTube warns about mismatch.
 - AI thumbnail faces, synthetic b-roll, hype titles the episode doesn't pay off.
 - Two cameras that don't match in colour.
 
