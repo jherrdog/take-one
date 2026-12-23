@@ -398,7 +398,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
     for i, w in enumerate(ws):
         cur.append(w)
         nxt = ws[i + 1] if i + 1 < len(ws) else None
-        if re.search(r"[.?!,;:]$", w["w"]) or nxt is None or nxt["s"] - w["e"] > 0.28:
+        if re.search(r"[.?!,;:]$", w["w"]) or nxt is None or nxt["s"] - w["e"] > 0.28 or nxt.get("cut"):
             runs.append(cur)
             cur = []
     if cur:
@@ -452,7 +452,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
             both = prev + p
             gap = p[0]["s"] - prev[-1]["e"]
             short = len(prev) <= 2 or len(p) <= 2
-            if short and gap < 0.6 and not re.search(r"[.?!]$", prev[-1]["w"]) and fits(both):
+            if short and gap < 0.6 and not p[0].get("cut") and not re.search(r"[.?!]$", prev[-1]["w"]) and fits(both):
                 merged[-1] = both
                 continue
         merged.append(p)
@@ -467,7 +467,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
     def joinable(p, q):
         if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
             return False                     # never run two sentences into one page
-        return fits(p + q)
+        return not q[0].get("cut") and fits(p + q)
 
     changed = True
     while changed:
@@ -951,8 +951,17 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
+    def shoot(job):      # a shot that hasn't changed is kept: new words or music never wait for the picture
+        vid, *rest = job
+        out, made_from = job[5], job[5].with_suffix(".key")
+        key = repr((str(vid.path), vid.path.stat().st_mtime, rest))
+        if not (out.exists() and made_from.exists() and made_from.read_text() == key):
+            made_from.unlink(missing_ok=True)
+            render_shot(*job)
+            made_from.write_text(key)
+
     with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) - 1)) as pool:     # the slow part: shots side by side
-        list(pool.map(lambda j: render_shot(*j), jobs))
+        list(pool.map(shoot, jobs))
     if held:
         parts.append(cdir / "hold.mp4")
         pos += hold_still(parts[-2], held, parts[-1]) / FPS
@@ -995,9 +1004,16 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         m = (w["s"] + w["e"]) / 2
         for a, b, p0 in remap:
             if a <= m < b:
-                cw.append({**w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
+                cw.append({**w, "at": m, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
+    # where a story skips an aside, the caption starts fresh, with a capital after a finished sentence
+    starts = [a for (_, b0), (a, _) in zip(pieces, pieces[1:]) if a - b0 > 0.3]
+    for before, w in zip([None, *cw], cw):
+        if before is None or any(before["at"] < a <= w["at"] for a in starts):
+            w["cut"] = before is not None
+            if before is None or _sentence_end(before["w"]):
+                w["w"] = w["w"][:1].upper() + w["w"][1:]
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, clip.get("context"),
