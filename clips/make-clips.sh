@@ -32,7 +32,7 @@ if ! command -v ffmpeg >/dev/null; then
   brew install ffmpeg
 fi
 
-if command -v brew >/dev/null && ! ffmpeg -hide_banner -filters 2>/dev/null | grep -qE '^ *[A-Z.]+ +ass '; then
+if command -v brew >/dev/null && ! ffmpeg -hide_banner -filters 2>/dev/null | grep -E '^ *[A-Z.]+ +ass ' >/dev/null; then
   say_step "Installing the full ffmpeg, for captions and on-screen text (once)"
   brew install ffmpeg-full || echo "  (couldn't install ffmpeg-full: captions won't render)"
   brew upgrade ffmpeg >/dev/null 2>&1 || true   # its shared libraries move on with ffmpeg-full's; keep plain ffmpeg working
