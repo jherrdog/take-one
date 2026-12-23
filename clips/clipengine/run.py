@@ -257,9 +257,36 @@ def claude_moments(m: Path) -> bool:
         return False
 
 
-def waiting_note(root: Path, missing: list[str]) -> Path:
+def write_plans(r: Run, missing: list[str], background: bool) -> str:
+    """Claude writes the missing plans itself, where the studio has that on. Returns why it couldn't ("" = it did,
+    or it wasn't asked). A failure is told right away, once per reason."""
+    from . import plans
+    last = r.status.get("auto_plans") or {}
+    if not plans.due(r.status, background):
+        return last.get("why", "")
+    r.save("working", step="plans")
+    r.log("▸ plans (Claude is reading the transcript)")
+    t0 = time.time()
+    try:
+        plans.write(r.root, {k: plan_path(r.root, k) for k in missing}, r.log)
+    except plans.NoPlans as e:
+        why = str(e)
+        r.log(f"  ✗ {why}")
+        r.status["auto_plans"] = {"tries": last.get("tries", 0) + 1, "at": time.time(), "why": why}
+        if why != last.get("why"):
+            notify("Claude couldn't plan " + r.root.name, why)
+        return why
+    mins = round((time.time() - t0) / 60, 1)
+    r.status.pop("auto_plans", None)
+    r.status["steps"]["plans"] = {"ok": True, "minutes": mins, "at": now()}
+    r.log(f"  ✓ plans ({mins} min)")
+    return ""
+
+
+def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
     note = root / "WAITING FOR CLAUDE.md"
     lines = [f"# {root.name}: waiting for Claude's plans", "",
+             *([f"Claude tried to write them by itself and couldn't. {why}", ""] if why else []),
              "The transcript is done. Claude reads it and writes these, then the rest makes itself:", ""]
     lines += [f"- `{PLANS[k][0]}/{PLANS[k][1]}`: {PLANS[k][2]}" for k in missing]
     lines += ["", "In the project, say: **make the plans for " + root.name + "**.",
@@ -356,12 +383,16 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
                or (k == "moments" and not claude_moments(plan_path(root, k)))]
     if missing == ["moments"] and os.environ.get("ANTHROPIC_API_KEY"):
         missing = []                              # the clip engine asks the API itself
+    why = ""
     if missing:
-        note = waiting_note(root, missing)
+        why = write_plans(r, missing, background=not look_elsewhere)
+        missing = [k for k in missing if not plan_path(root, k).exists()]
+    if missing:
+        note = waiting_note(root, missing, why)
         first_time = r.status.get("state") != "waiting" or r.status.get("waiting_for") != "plans"
         r.log("Waiting for Claude's plans: " + ", ".join(PLANS[k][1] for k in missing))
         r.save("waiting", waiting_for="plans", missing=[PLANS[k][1] for k in missing])
-        if first_time and not quiet_wait:
+        if first_time and not quiet_wait and not why:
             notify("Transcript ready: " + root.name, "Claude can make the plans now. Say: make the plans for " + root.name)
         return 3
     (root / "WAITING FOR CLAUDE.md").unlink(missing_ok=True)

@@ -67,6 +67,7 @@ DEFAULTS: dict = {
     # words that must never appear on anything this studio makes (captions, titles, posts, what's said):
     # matched case-insensitively and inside longer words too ("woke" also catches "WokeWarrior", "awoke")
     "banned_words": [],
+    "auto_plans": False,               # true: Claude writes the plans by itself when a transcript is ready (plans.py)
     "posting": {"service": "upload-post", "profile": None,
                 "publish_to": ["youtube", "spotify", "shorts", "tiktok", "instagram", "x"]},
 }
@@ -148,6 +149,8 @@ class Studio:
         self.host = d["host"]
         self.host_short = d["host_short"] or self.host.split()[0]
         self.about = d["about"]
+        self.pick_hints = d["pick_hints"]
+        self.auto_plans = bool(d["auto_plans"])
         self.topic_words = [w.lower() for w in d["topic_words"]]
         self.hashtags = d["hashtags"]
         self.site = d["site"].rstrip("/")

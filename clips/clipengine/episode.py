@@ -18,18 +18,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
 import subprocess
 import tempfile
 import wave
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import movavg, probe, run
+from .media import at_once, decode_args, movavg, probe, run
 from .reframe import track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
@@ -671,6 +673,13 @@ def _final_loudness(wav: Path, target: str = "I=-14:TP=-1.5:LRA=11") -> str:
             f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true,aresample={SR},")
 
 
+def _render_shot(out: Path, cmd: list[str]) -> None:
+    """A shot gets its name only once it's whole: the next run trusts every shot it finds."""
+    part = out.with_name("part-" + out.name)
+    run([*cmd, str(part)])
+    os.replace(part, out)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.episode")
     ap.add_argument("video", help="the camera video (any size; 16:9)")
@@ -798,19 +807,20 @@ def main(argv=None) -> int:
     inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
     # video, shot by shot
-    vparts = []
+    vparts, jobs = [], []
     for i, sh in enumerate(shots):
         p = work / f"shot{i:04d}.mp4"
         nf = round((sh["e"] - sh["s"]) * FPS)
         if not p.exists():
             cw, ch, x, y = sh["crop"]
-            vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
-                 "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
+            vin, at = (b_src, sh["s"] + b_off) if sh.get("cam") == "b" else (src, sh["s"])
+            jobs.append(partial(_render_shot, p, [
+                "ffmpeg", "-y", "-v", "error", *decode_args(vin), "-ss", f"{at:.4f}", "-i", str(vin.path),
+                "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
+                "-frames:v", str(nf), "-an", *_encode_args(crf=17)]))
         vparts.append(p)
-        if i % 40 == 0:
-            print(f"  shots {i}/{len(shots)}", flush=True)
+    print(f"  rendering {len(jobs)} shots", flush=True)
+    at_once(jobs)
     main_v = work / "main_video.mp4"
     concat(vparts, main_v)
 
