@@ -42,6 +42,8 @@ jobs:
         run: python3 clips/tests/run_selftest.py
       - name: Full episode picture self-test (one encode per shot, only what changed is rendered)
         run: python3 clips/tests/episode_selftest.py
+      - name: Speech to text self-test (graphics chip on Apple silicon, never a silent fallback)
+        run: python3 clips/tests/transcribe_selftest.py
       - name: Automatic plans self-test (Claude stood in for; checked, corrected once, never silent)
         run: python3 clips/tests/plans_selftest.py
       - name: Crash-safe resume self-test (sleep, restart, power loss mid-run)
