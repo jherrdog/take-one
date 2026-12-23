@@ -25,7 +25,7 @@ Changed in the code:
 Open questions for the next days (not acted on, evidence too weak):
 - Caption height: a vendor (Cut.Pro) cites Meta's ad safe zone (bottom 35%); our captions sit at ~70% of the
   height. Find Meta's and YouTube's official organic safe zones before moving anything.
-- Music bed under the long-form talk: top shows seem to use none in the body (C, not verified). Jeremy asked
+- Music bed under the long-form talk: top shows seem to use none in the body (C, not verified). the first studio asked
   for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
 - Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
 - Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
@@ -42,7 +42,7 @@ Changed in the code:
 - LF-TALK-BY-2MIN now cites the measured range (0:33-3:33, median ~1:40).
 
 Still open:
-- Real shot lengths and music-bed levels need the video itself. Next try: Jeremy's Mac (it can reach YouTube)
+- Real shot lengths and music-bed levels need the video itself. Next try: the host's Mac (it can reach YouTube)
   when it is connected to a study run, measuring with ffmpeg scene detection; or the built-in browser.
 - Everything from Dec 18's open list.
 ## Day 2 - 2026-12-19, 11 AM ET (shorts)
@@ -59,7 +59,7 @@ Changed in the code:
 
 Still open:
 - Verify caption height and badge position on real phone screenshots of a posted short (YouTube, TikTok,
-  Instagram). Needs Jeremy's phone or a posted test short; nothing moved without that.
+  Instagram). Needs the host's phone or a posted test short; nothing moved without that.
 - Measured caption sizes and cut rates of top podcast-clip channels (needs video; YouTube blocked in cloud).
 
 ## Day 3 - 2026-12-20, 10 AM ET (long form)
@@ -72,7 +72,7 @@ Changed in the code:
 - LF-MAX-HOLD re-labelled B with the tool presets as evidence (value stays 30 s).
 Still open:
 - Long-form two-person switching (follow the talker, reactions) for guest episodes: design before Ep5.
-- Measuring real shot lengths and music levels (needs Jeremy's Mac; YouTube blocked in the cloud).
+- Measuring real shot lengths and music levels (needs the host's Mac; YouTube blocked in the cloud).
 
 ## Day 3 - 2026-12-20, 11 AM ET (shorts)
 Researched openers: what the first sentence of a short should be. Evidence is vendor data (B) + platform
@@ -88,9 +88,9 @@ Still open:
 Question: music under the talk (open since day 1). Evidence: BBC research (B) + a 2018 listening study (A);
 no show publishes its own bed level. Details in longform.md.
 Changed in the code:
-- episode.py measures the voice-to-music ratio while he talks (episode-made.json "speech_to_music_db").
+- episode.py measures the voice-to-music ratio while the host talks (episode-made.json "speech_to_music_db").
 - New rule LF-MUSIC-UNDER-TALK (C, threshold 10 dB) in the Playbook check.
-Still open: measure real episodes' audio and shot lengths (Jeremy's Mac can reach YouTube); two-person
+Still open: measure real episodes' audio and shot lengths (the host's Mac can reach YouTube); two-person
 switching for guest episodes.
 
 ## Day 4 - 2026-12-21, 11 AM ET (shorts)
@@ -108,7 +108,7 @@ Changed in the code:
 - episode.graphics_boxes() draws every graphic alone with libass and measures where it really lands;
   rule LF-TV-SAFE (now A) checks it in the Playbook check (episode-made.json "graphics_boxes").
 - Before: 13 of 14 graphics outside the margin. After: all inside (test plan + synthetic render).
-Still open: real-episode measurements (needs Jeremy's Mac); two-person switching for guest episodes.
+Still open: real-episode measurements (needs the host's Mac); two-person switching for guest episodes.
 
 ## Day 5 - 2026-12-22, 11 AM ET (shorts)
 Researched caption size: BBC subtitle guidelines (A) say 3.9-4.5% of frame height on vertical video.

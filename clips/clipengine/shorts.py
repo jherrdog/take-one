@@ -26,11 +26,11 @@ Round 2 (2026-12-10, after studying Diary of a CEO, Lex Fridman, MrBeast and the
 creators to the host: Wes Huff, Riley Brown, Jefferson Fisher):
   * (retired 2026-12-18: a hook headline box over the captions; see ONE THOUGHT above)
   * MUSIC THAT MOVES IT: the show's own composed music under every short (YouTube-safe), following the
-    story: sparse at first, building to the best line, landing with the last word. It ducks under his
-    words and breathes up in pauses, ~12 dB under his voice ("2/3 the video, 1/3 music"). Plan keys:
+    story: sparse at first, building to the best line, landing with the last word. It ducks under the
+    words and breathes up in pauses, ~12 dB under the voice ("2/3 the video, 1/3 music"). Plan keys:
     "mood": "lift" (hopeful, default) | "tension" (unresolved, pulsing) | "tender" (soft, no pulse);
     "music_db" (+/- nudge); "music": "none" to drop it.
-  * THE LAST WORD LANDS: at least END_BEAT s after it (his next words, if any, are faded, not cut mid-word).
+  * THE LAST WORD LANDS: at least END_BEAT s after it (their next words, if any, are faded, not cut mid-word).
   * "look": phone (calms a busy wall behind him) or studio (3300K basement); "voice": phone or mv7; hum notches.
   * Two cameras: camera B comes in on a new thought only, never for the first, emphasis or last line.
 
@@ -106,7 +106,7 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
         tail = SENTENCE_TAIL if _sentence_end(r[-1]["w"]) else TAIL
         if i + 1 < len(runs):
             nxt = runs[i + 1][0]["s"] - LEAD
-        else:   # the last line: hold on him for a beat (his reaction), never into his next words
+        else:   # the last line: hold on them for a beat (their reaction), never into their next words
             tail = max(tail, end_hold)
             # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
             later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
@@ -742,14 +742,14 @@ def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
     return out
 
 
-MUSIC_GAP = 12.0   # dB the music sits under his voice while he talks ("2/3 the video, 1/3 music")
-END_BEAT = 0.8     # seconds kept after his last word, so it lands instead of being cut off
+MUSIC_GAP = 12.0   # dB the music sits under the voice while they talk ("2/3 the video, 1/3 music")
+END_BEAT = 0.8     # seconds kept after the last word, so it lands instead of being cut off
 
 
 def end_beat(segs: list[tuple[float, float]], words: list[dict], sources, beat: float = END_BEAT
              ) -> tuple[list[tuple[float, float]], float | None]:
-    """Let the last word land: the last piece runs at least `beat` past his last word. If he goes straight
-    on into his next sentence, the picture keeps running on him but that sound is faded out (and never
+    """Let the last word land: the last piece runs at least `beat` past the last word. If they go straight
+    on into the next sentence, the picture keeps running on them but that sound is faded out (and never
     captioned): the music carries the beat, the way editors end on a reaction. Returns (segs, mute_at)."""
     if not segs or beat <= 0:
         return segs, None
@@ -771,8 +771,8 @@ def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at
               db: float = 0.0, launch: bool = False) -> dict | None:
     """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
     follows the story: sparse under the first lines, building to the best line, landing on the home chord
-    with the last word and lifting after it. It ducks under his words and breathes back up in his pauses,
-    so it moves with what he says, and it's set MUSIC_GAP dB under his voice (measured, not guessed):
+    with the last word and lifting after it. It ducks under the words and breathes back up in the pauses,
+    so it moves with what is said, and it's set MUSIC_GAP dB under the voice (measured, not guessed):
     there to be felt, never over the words. db: the plan's nudge (+ louder, - quieter)."""
     try:
         from . import coldopen as co
@@ -911,7 +911,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 return p0 + max(0.0, t - a)
         return None
 
-    # cutaways to his real screens (plan "broll"): his voice keeps going underneath
+    # cutaways to his real screens (plan "broll"): the voice keeps going underneath
     brolls = []
     for br in clip.get("broll") or []:
         at = clip_time(sents[br["at"]]["s"] if isinstance(br["at"], int) and br["at"] in sents else float(br["at"]))
@@ -949,12 +949,12 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
                                min_page=float(clip.get("cap_min_page") or 0.0)))
 
-    # his voice on the short's own clock, as its own file: the music is set against it
+    # the voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
     for i, (a, b, _) in enumerate(remap):
         dd = b - a
         fo, fd = dd - 0.018, 0.018
-        if mute_at is not None and b > mute_at:        # the end beat: his next words are never heard
+        if mute_at is not None and b > mute_at:        # the end beat: their next words are never heard
             fo, fd = max(0.0, min(dd - 0.04, mute_at - a - 0.04)), 0.04
         chain.append(f"[0:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
                      f"afade=t=in:d=0.012,afade=t=out:st={fo:.4f}:d={fd}[a{i}]")
@@ -978,7 +978,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         peak = cw[ends[-1] + 1]["s"] if ends else 0.7 * (last_word or length)
         music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
                           float(clip.get("music_db") or 0.0), bool(clip.get("launch")))
-    out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade his last word
+    out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade the last word
     fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
           f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];")

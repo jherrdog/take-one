@@ -26,6 +26,17 @@ from pathlib import Path
 ENGINE = Path(__file__).resolve().parent          # clips/clipengine
 CLIPS = ENGINE.parent                             # clips
 
+# How people run the engine on this computer: the Take One Studio `studio` command (it sets
+# CLIPENGINE_CLI=studio) or the plain modules, as in Take One's own copy. Hints that name a command use
+# this, so one engine serves both.
+PRODUCT = os.environ.get("CLIPENGINE_CLI") == "studio"
+
+
+def command(name: str) -> str:
+    """The command a person types for one engine tool, e.g. command("backup")."""
+    return f"studio {name}" if PRODUCT else f"python -m clipengine.{name}"
+
+
 DEFAULTS: dict = {
     "show": "My Show",                 # name as written in sentences
     "show_caps": None,                 # name as it appears on cards (default: show upper-cased)
@@ -49,7 +60,7 @@ DEFAULTS: dict = {
     "badge_initials": None,            # letters for the drawn monogram (default: initials of show)
     "cover": None,                     # 1400-3000 px square podcast cover; None = drawn from the brand
     "show_folder": None,               # where episodes live (default: ~/Movies/<show>)
-    "approve_app": "the approval screen",   # what the host opens to approve (e.g. "the PBA app")
+    "approve_app": "the approval screen",   # what the host opens to approve
     "segments": {"pitch": None},       # optional recurring segment: {"url": "...", "rule": "..."}
     "launch": {"kicker": "NEW SHOW  ·  LAUNCHING SOON", "follow": None},
     # publish_to: youtube, spotify (episode); shorts, tiktok, instagram (+Facebook), x, linkedin, threads, bluesky (clips)

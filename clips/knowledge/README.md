@@ -18,8 +18,8 @@ checks that run on every finished episode and every shorts plan. Engine settings
 cite the rule id (e.g. `LF-PACE-VARY`) in a comment, so a rule can be traced from the code back to here.
 
 The show's own rule wins over any finding: "keep it me". Human, real, curious; never AI-looking, no flashy
-gadgets, clean sturdy graphics, the full PBA badge in the corner. We borrow what the great ones do only
+gadgets, clean sturdy graphics, the full show badge in the corner. We borrow what the great ones do only
 where it fits that.
 
-When Jeremy's own analytics arrive (retention graphs, "stayed to watch"), they outrank everything here:
-they are the only data about his audience.
+When the show's own analytics arrive (retention graphs, "stayed to watch"), they outrank everything here:
+they are the only data about its audience.

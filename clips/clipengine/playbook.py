@@ -11,7 +11,7 @@ Each rule has an id (LF-* long form, SH-* shorts), a label A/B/C and a source:
 The long write-up with every source is in clips/knowledge/. Engine settings that come from a rule cite its id.
 
 The checks never block a render and never change files: they print what a top editor would flag, so Claude
-(or Jeremy) can fix the plan. The one automatic fix is fix_chapters(): YouTube shows no chapters at all if the
+(or the team) can fix the plan. The one automatic fix is fix_chapters(): YouTube shows no chapters at all if the
 list breaks its rules, so episode.py always writes a list that follows them.
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ RULES: dict[str, dict] = {
                               source="https://callummcdonnell.substack.com/p/meet-the-viral-editor-behind-steven ; "
                                      "https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/"),
     "LF-ONE-ASK": dict(label="A", value=10,
-                       rule="One short subscribe ask (<= 10 s) after the cold open, in his own words, never repeated "
+                       rule="One short subscribe ask (<= 10 s) after the cold open, in the host's own words, never repeated "
                             "(DOAC 'the only favour I will ever ask')",
                        source="DOAC episode transcripts (podscripts.co)"),
     "LF-MUSIC-UNDER-TALK": dict(label="C", value=10.0,

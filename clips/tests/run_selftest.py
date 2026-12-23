@@ -40,10 +40,10 @@ def check(what, cond):
     ok &= bool(cond)
 
 
-ep = home / "Movies" / "Pastor Who Builds Apps" / "Episode 1 - Test"
+ep = home / "Movies" / "My Show" / "Episode 1 - Test"
 (ep / "Raw").mkdir(parents=True)
 (home / "Downloads").mkdir()
-W.SHOW, W.SUPPORT = home / "Movies" / "Pastor Who Builds Apps", home / "Library/Application Support/Take One"
+W.SHOW, W.SUPPORT = home / "Movies" / "My Show", home / "Library/Application Support/Take One"
 W.STATE, W.HANDOFF = W.SUPPORT / "watch-state.json", W.SUPPORT / "episode.json"
 W.SUPPORT.mkdir(parents=True)
 W.save_state({"installed": time.time() - 60, "seen": [], "told": []})
@@ -59,7 +59,7 @@ check("one ping about it", pings == ["Got a new video: IMG_0001.MOV"])
 W.one_pass(log=lambda *_: None)
 check("no second ping for the same video", len(pings) == 1)
 
-# the PBA app sent Episode 1 to Take One
+# the host sent Episode 1 to Take One
 W.HANDOFF.write_text(json.dumps({"folder": str(ep)}))
 pings.clear()
 W.one_pass(log=lambda *_: None)
@@ -94,7 +94,7 @@ time.sleep(2.1)
 os.utime(ep / "Clips" / "episode.json")
 W.one_pass(log=lambda *_: None)
 check("a new episode plan re-makes only the episode and the kit", steps[5:] == ["full episode", "publish kit"])
-# day-by-day posting: clips one a day in Jeremy's order
+# day-by-day posting: clips one a day in the host's order
 from clipengine.post import when_for  # noqa: E402
 ap = {"drip": {"start": "2099-01-05T12:00", "every_hours": 24, "order": [2, 1, 3]}, "schedule": "2099-01-01T09:00"}
 check("drip: clip 2 first", when_for("clip2.tiktok", {"clip": 2}, ap) == "2099-01-05T12:00")

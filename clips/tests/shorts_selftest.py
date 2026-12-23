@@ -29,7 +29,8 @@ assert all(len(p.split()) <= 5 for p in pages), pages
 assert not any(p.split()[-1].lower() in shorts.WEAK for p in pages if not p.endswith((".", ","))), pages
 assert all("Um" not in p.split() for p in pages), pages
 ass = shorts.caption_ass(words, t, ["different"], launch=True, last_word_end=words[-1]["e"])
-assert "PASTOR BUILDS APPS" in ass and "different" in ass
+from clipengine.brand import SHOW_NAME
+assert SHOW_NAME in ass and "different" in ass
 print("captions:", " | ".join(pages))
 
 # a tiny render: a 16:9 "camera" with a face-ish blob, audio, launch tag, badge

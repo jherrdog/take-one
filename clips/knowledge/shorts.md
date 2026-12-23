@@ -38,7 +38,7 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - "The first three seconds of a reel are super important"; put text on screen (sound-off viewers).
   Mosseri, 2025-03. https://www.inman.com/2025/03/07/head-of-instagram-reveals-secrets-to-social-media-success/
 - Originality: only the original is recommended; other apps' watermarks are suppressed; your OWN logo is
-  fine (Mosseri 2024-10-23). -> the PBA badge is safe; never export with another app's mark.
+  fine (Mosseri 2024-10-23). -> the show badge is safe; never export with another app's mark.
   https://creators.instagram.com/blog/recommendations-and-originality
 
 ## Studies (B) [Dec 18]
@@ -92,7 +92,7 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - Same source, length: 1,449 public TikToks, viral-tier median 41 s vs 50 s overall; viral p90 179 s. (B)
 - Matches Jefferson Fisher (cuts "I get this question all the time", states the point first, B) and TikTok's
   "introduce your proposition in the first 3 seconds" (A).
-- For Jeremy (C): his strongest openers are build results in his own words ("Someone just paid me $7,500",
+- For a host (C): the strongest openers are results in their own words ("Someone just paid me $7,500",
   "I built this in a week"). A story is fine, but start the short at the point the story makes, not its set-up.
 - In the engine: plancheck flags set-up/throat-clearing phrases in the first 3 s and notes when a short opens
   on a number or result (rule SH-OPENER). A warning, never a block: the moment can still be right.
@@ -103,12 +103,12 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   7 s. Break after punctuation, before conjunctions and prepositions; never split an article from its noun,
   a first name from a last name, or a verb from its pronoun/auxiliary/negation.
   https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide
-- Short-form captions are a different job (C): they follow his voice word by word, 2-4 words a page, and most
-  viewers also hear him. So we keep our faster pages (min 0.5 s), but take the line-break rules as they are.
+- Short-form captions are a different job (C): they follow the voice word by word, 2-4 words a page, and most
+  viewers also hear the speaker. So we keep our faster pages (min 0.5 s), but take the line-break rules as they are.
 - **Changed:** two-line caption pages and headlines now break at the natural place: before "in", "to", "and",
   after a comma; never "the | app" or "my | wife". Rule SH-LINE-BREAKS.
 - Not changed: page speed. Our quality gate already flags pages that flash by (<0.45 s or >6.5 words/s).
-  Netflix's 20 cps / 5/6 s would make word-synced captions lag his voice. Revisit with real viewer data.
+  Netflix's 20 cps / 5/6 s would make word-synced captions lag the voice. Revisit with real viewer data.
 
 ## What looks AI-made or cheap (C unless noted) [Dec 18]
 - Word-by-word pop captions, bounce, emoji, rainbow keywords (the auto-clipper look).
@@ -127,7 +127,7 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - Xbox accessibility guideline 101 (A, games): text at least 26 px at 1080p on a TV. Not about phones.
 - Ours: Inter Bold 90 px of 1920 = 4.7%, just above BBC's range on purpose (2-4 word pages, not subtitle
   lines; C). **Kept.** The quality check now reads the real size from the captions file and warns under
-  3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag his voice (same reason as day 4).
+  3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag the voice (same reason as day 4).
 
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;

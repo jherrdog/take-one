@@ -1,4 +1,4 @@
-"""Music that moves a short, and an ending that lands: the end beat after the last word (his next words
+"""Music that moves a short, and an ending that lands: the end beat after the last word (their next words
 faded, never cut mid-word or captioned), music that builds toward the best line and lands on the last
 word, and the quality gate's music check (felt under the words, never over them)."""
 import subprocess
@@ -16,7 +16,7 @@ class V:
 
 words = [{"w": "This", "s": 10.0, "e": 10.3}, {"w": "matters.", "s": 10.35, "e": 10.9},
          {"w": "And", "s": 10.95, "e": 11.2}, {"w": "then", "s": 11.25, "e": 11.5}]
-# he runs straight on into "And": the old cut ended ~0.05 s after "matters."
+# they run straight on into "And": the old cut ended ~0.05 s after "matters."
 segs, mute = shorts.end_beat([(9.9, 11.0)], words, [(V(), 0.0)], 0.8)
 assert abs(segs[-1][1] - 11.7) < 0.01, segs
 assert mute is not None and 10.9 < mute <= 10.951, mute   # the fade starts 0.04 s before this

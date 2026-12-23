@@ -14,13 +14,13 @@ lines = ["Okay so here is how it happened.",
          "Then the studio moved from the upstairs bedroom down to the basement.",
          "The basement has a low ceiling and a furnace that never turns off.",
          "Honestly I did not know what to think.",
-         "And then the neon sign, pastor builds apps, stacked, apps in orange.",
+         "And then the neon sign, open mic lab, stacked, lab in blue.",
          "And that is the room."]
 sents = [{"id": i, "s": i * 6.0, "e": i * 6.0 + 5.0, "text": t} for i, t in enumerate(lines)]
 pack = {"episode": "t", "steps": [
     {"n": 1, "id": "map", "label": "THE ASK", "cue": "map ten by ten room camera placement lights desk", "screens": []},
     {"n": 2, "id": "price", "label": "THE PRICE", "cue": "price cost dollars", "screens": []},
-    {"n": 3, "id": "neon", "label": "THE SIGN", "cue": "neon sign pastor builds apps stacked orange", "screens": []},
+    {"n": 3, "id": "neon", "label": "THE SIGN", "cue": "neon sign open mic lab stacked blue", "screens": []},
     {"n": 4, "id": "basement", "label": "THE PIVOT", "cue": "basement bedroom moved studio upstairs", "screens": []},
     {"n": 5, "id": "later", "label": "LATER", "cue": "furnace low ceiling", "status": "waiting", "screens": []}]}
 with tempfile.TemporaryDirectory() as d:

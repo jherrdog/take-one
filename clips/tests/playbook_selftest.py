@@ -135,7 +135,7 @@ plan = {"title": "T", "host": "Host Name", "host_role": "HOST",
 chs = [(0, "Open"), (100, "Why we build apps with AI every single day of the week, all year long"),
        (200, "Pitch an App"), (300, "End")]
 boxes = episode.graphics_boxes(episode.graphics_ass(plan, [], chs, [], 400, verdict_at=210))
-assert len(boxes) >= 10, boxes
+assert len(boxes) >= 8, boxes          # neutral studio: no pitch segment
 res = playbook.check_safe_area(boxes, episode.W, episode.H)
 assert res[0][0] == "ok", res
 assert playbook.check_safe_area([{"style": "X", "text": "x", "box": [40, 60, 300, 120]}], 1920, 1080)[0][0] == "warn"
