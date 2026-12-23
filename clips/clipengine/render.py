@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import captions
+from . import captions, taste
 from .brand import FONTS_DIR, CREAM, ffmpeg_color, BADGE, badge_overlay
 from .media import VideoInfo, concat_line, probe, run
 from .reframe import shot_window, track
@@ -176,6 +176,9 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
         # Every short then goes through the quality gate (clipengine.quality): checked against his bar,
         # fixed and re-rendered when it can be, held back when it can't. "quality": false skips it.
         from .shorts import render_short
+        clip = taste.apply(clip, taste.load())
+        if clip.get("taste"):
+            log("    the show's taste: " + " ".join(clip["taste"]))
         name = f"clip-{n:02d}-{slug(clip.get('title') or '')}"
         angle_b = [(src.angle2, -src.angle2_offset)] if src.angle2 is not None else None
 
