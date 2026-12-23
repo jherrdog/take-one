@@ -31,6 +31,9 @@ jobs:
       - name: Shorts (house style) self-test
         run: python3 clips/tests/shorts_selftest.py
 
+      - name: Taste self-test (what the Teach page saves changes the next short)
+        run: python3 clips/tests/taste_selftest.py
+
       - name: Quality gate self-test
         run: python3 clips/tests/quality_selftest.py
 
