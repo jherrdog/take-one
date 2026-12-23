@@ -62,4 +62,4 @@ make-clips.sh <folder or video> [--count 5] [--angle2 side.mov] [--audio mic.wav
 
 Fonts: Anton and Oswald (SIL Open Font License, `fonts/OFL.txt`).
 
-Tests: `python3 tests/selftest.py` (no model needed) and `tests/real_footage.sh` (full run on a real interview). GitHub runs both on every change and posts the results under the **clip-engine-test** release.
+Tests: `python3 tests/selftest.py` (no model needed) and `tests/real_footage.sh` (full run on a real interview). GitHub runs both on every change. A branch's results are kept with its run for a week (**clip-engine-results**); main's go under the **clip-engine-test** release.

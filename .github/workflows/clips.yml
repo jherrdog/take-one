@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:          # a newer push to a branch replaces its older run; main's runs finish, one after another
+  group: clips-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -79,7 +83,19 @@ jobs:
       - name: End-to-end test on real footage
         run: ./clips/tests/real_footage.sh "$RUNNER_TEMP/real"
 
+      # A branch's results stay with its run. Only main writes to the release: two branches replacing the same files
+      # at once failed each other's checks (HTTP 404, 2026-12-23).
+      - name: Keep a branch's results
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clip-engine-results
+          path: |
+            ${{ runner.temp }}/real/Clips/*.*
+          retention-days: 7
+
       - name: Publish results
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
