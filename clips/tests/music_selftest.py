@@ -1,41 +1,45 @@
-"""Music that moves a short, and an ending that lands: the end beat after the last word (their next words
-faded, never cut mid-word or captioned), music that builds toward the best line and lands on the last
-word, and the quality gate's music check (felt under the words, never over them)."""
+"""Music with a point, and an ending that lands: the last word is whole and the picture holds while the music
+rings out; the music climbs at every turn, lets go under the key line and opens up right after it; and the
+quality gate's music check (felt under the words, never over them)."""
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from clipengine import coldopen as co, quality, shorts  # noqa: E402
-
-
-class V:
-    duration = 60.0
+from clipengine import quality, score, shorts  # noqa: E402
 
 
 words = [{"w": "This", "s": 10.0, "e": 10.3}, {"w": "matters.", "s": 10.35, "e": 10.9},
          {"w": "And", "s": 10.95, "e": 11.2}, {"w": "then", "s": 11.25, "e": 11.5}]
-# they run straight on into "And": the old cut ended ~0.05 s after "matters."
-segs, mute = shorts.end_beat([(9.9, 11.0)], words, [(V(), 0.0)], 0.8)
-assert abs(segs[-1][1] - 11.7) < 0.01, segs
-assert mute is not None and 10.9 < mute <= 10.951, mute   # the fade starts 0.04 s before this
-print(f"end beat: the piece now runs to {segs[-1][1]:.2f} s, his next word faded at {mute:.2f} s: ok")
-segs, mute = shorts.end_beat([(9.9, 12.0)], words[:2], [(V(), 0.0)], 0.8)
-assert segs == [(9.9, 12.0)] and mute is None
-print("a piece that already has its beat is left alone: ok")
+# they run straight on into "And": the picture stops before it, and is held while the music rings out
+segs, held = shorts.end_beat([(9.9, 10.87)], words, 1.9)
+assert abs(segs[-1][1] - 10.94) < 0.01, segs         # "matters." is whole, "And" never starts
+assert abs(segs[-1][1] + held - 12.8) < 0.01, held
+segs, held = shorts.end_beat([(9.9, 12.0)], words[:2], 1.9)
+assert segs == [(9.9, 12.0)] and abs(held - 0.8) < 0.01, (segs, held)
+print("end beat: the last word is whole, the next is never heard, the rest is held: ok")
 
-sc = co.story_score(20.0, peak_at=12.0, end_at=18.0, mood="lift")
-piano = sorted(e[0] for e in sc.ev if e[1] == 1 and e[2] == co.PIANO)
-early = sum(1 for t in piano if t < sc.tick(4.0))
-late = sum(1 for t in piano if sc.tick(12.0) <= t < sc.tick(16.0))
-assert late > early, (early, late)
-assert any(e[1] == 1 and e[2] == co.BASS and e[0] >= sc.tick(17.9) for e in sc.ev), "no landing chord"
-assert not any(e[1] == 1 and e[2] == co.BASS and e[0] < sc.tick(5.0) for e in sc.ev), "pulse under the first lines"
-print(f"story score: piano moves faster as it builds ({early} -> {late} notes per 4 s), lands on the last word: ok")
-for mood in ("tension", "tender", "unknown"):
-    co.story_score(10.0, 6.0, 9.0, mood)
-print("every mood (and an unknown one) composes: ok")
+
+def db(x, a, b):
+    return 20 * np.log10(np.sqrt((x[int(a * score.SR):int(b * score.SR)] ** 2).mean()) + 1e-9)
+
+
+for mood in score.MOODS:
+    x = score.story_music(40.0, [10.0, 20.0], (30.0, 33.0), 38.0, mood)
+    assert x.shape == (40 * score.SR, 2) and 0.2 < np.abs(x).max() < 0.8, x.shape
+    hook, middle, top, key, answer = db(x, 1, 6), db(x, 11, 19), db(x, 21, 29), db(x, 31, 33), db(x, 33.2, 37)
+    assert hook < middle < top < answer, (mood, hook, middle, top, answer)
+    assert key < top - 5 and answer > key + 8, (mood, top, key, answer)
+    print(f"{mood}: climbs {hook:.0f} -> {middle:.0f} -> {top:.0f} dB, lets go to {key:.0f} under the key line, "
+          f"opens up to {answer:.0f}: ok")
+assert np.array_equal(score.story_music(8.0, [], (5.0, 7.0), 7.0), score.story_music(8.0, [], (5.0, 7.0), 7.0, "unknown"))
+print("a very short one and an unknown mood play, and the same short always gets the same music: ok")
+steps = score.stages([], 40.0)
+assert len(steps) >= 4 and steps[-1][2] == score.STAGES - 1, steps
+print("a story with no planned turns still climbs: ok")
 
 tmp = Path(tempfile.mkdtemp())
 
@@ -51,7 +55,7 @@ tone(tmp / "music.wav", 330, -15)
 
 def music_check(gain):
     mu = {"voice_stem": str(tmp / "voice.wav"), "music_stem": str(tmp / "music.wav"), "music_gain_db": gain,
-          "music_gap": 12.0, "talk_end": 5.0}
+          "music_gap": 9.0, "talk_end": 5.0}
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=1080x1920:d=6", "-i",
                     str(tmp / "voice.wav"), "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(tmp / "v.mp4")],
                    check=True)
@@ -59,13 +63,13 @@ def music_check(gain):
     return next(c for c in rep["checks"] if c["id"] == "music")
 
 
-c = music_check(0)
+c = music_check(3)
 assert c["level"] == "pass", c
 c = music_check(9)
 assert c["level"] == "fail" and c.get("fix") == "music_down", c
-c = music_check(-12)
+c = music_check(-6)
 assert c["level"] == "warn", c
-print("music check: 12 dB under passes, 3 dB under fails (turned down), 24 dB under is too quiet to feel: ok")
+print("music check: 9 dB under passes, 3 dB under fails (turned down), 18 dB under is too quiet to feel: ok")
 fixed, done = quality.apply_fixes({"start": 0, "end": 5, "music_db": 0}, ["music_down", "longer_end"], [], None)
 assert fixed["music_db"] == -3 and fixed["end_beat"] == 1.2, fixed
 print("fixes: music down 3 dB, longer end beat: ok")

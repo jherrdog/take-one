@@ -117,3 +117,11 @@ Changed in the code: rule SH-CAPTION-SIZE; quality.py reads the caption sizes th
 (was a fixed 90) and warns when captions fall under 75 px. Report labels in episode.graphics_boxes cut at a
 word (product thread's note).
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.
+
+## 2026-12-23 (the host's feedback on the shorts: no context, music 1 out of 10, words should match the best)
+Watched and measured 7 podcast shorts (shorts.md, "What the best podcast shorts do").
+Changed in the code: a short is a whole story ("story", "context", "turn", "key", "ask" in moments.json); new rules
+SH-STAND-ALONE and SH-MUSIC-POINT; the host's five questions are answered in every plan and checked; captions are whole
+phrases at 78 px (was 90 px, 2-4 words: this replaces day 5's "kept on purpose"); score.py plays real recorded
+instruments and replaces the soundfont under shorts (the cold open still uses it); music 9 dB under the voice (was 12).
+Still open: nobody has scored the new music by ear yet; how the shorts do once posted.

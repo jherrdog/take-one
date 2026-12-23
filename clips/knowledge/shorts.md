@@ -125,9 +125,26 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - EU Publications Office caption rules (A, for their own videos): max 2 lines, 32 characters a line,
   ~0.3 s a word, never under 1 s a caption. https://op.europa.eu/documents/d/accessibility/accessible-publishing-captions-requirements
 - Xbox accessibility guideline 101 (A, games): text at least 26 px at 1080p on a TV. Not about phones.
-- Ours: Inter Bold 90 px of 1920 = 4.7%, just above BBC's range on purpose (2-4 word pages, not subtitle
-  lines; C). **Kept.** The quality check now reads the real size from the captions file and warns under
+- Ours: Inter Bold 78 px of 1920 = 4.1% since Dec 23 (whole phrases on one or two lines; it was 90 px). The quality check now reads the real size from the captions file and warns under
   3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag the voice (same reason as day 4).
+
+## What the best podcast shorts do: context, words, music (7 watched and measured) [Dec 23]
+Played in a browser and measured (picture frame by frame, sound level by level), not heard by ear. n = 7, so B at most.
+- **Jefferson Fisher, "How to Respond to Disrespect" (1.5M views):** names the topic in his first words; one white title
+  box says it too, then goes. Two-line sentence-case captions, 4-6 words. Ends by restating the topic. No music.
+- **Modern Wisdom, "The Time Jordan Peterson Gave The Best Life Advice" (5.7M):** opens on a sentence that sets the scene
+  ("The first time I ever went to see Peterson talk live, he got asked this question"). Music all the way, ~6-10 dB
+  under the voice. "Biggest Bank Robbery" (12M): the same bed.
+- **Steven Furtick (3 shorts, 1-1.7M):** whole-phrase white captions, mid-chest, no boxes or pops. Music: none in one;
+  a bed in one; in the third nothing for ~34 s, then the level rises for the second half (we read it as music coming in
+  at the turn: C).
+- **Diary of a CEO, "Be kind always" (665K):** 2-4 word captions, show wordmark, no music. A frame study of three more:
+  the title banner is gone by ~5.5 s and the payoff lands at 55-69% of the length (B).
+- **Trailer editors:** layers come in one at a time; silence on the key line; the accent goes right AFTER it (B).
+What we took from it: SH-STAND-ALONE (set the scene, one short line on screen, then gone), whole-phrase captions,
+SH-MUSIC-POINT. What we didn't take: no music at all (the host wants music that earns its place).
+Sources: writepanda.ai/blog/how-diary-of-a-ceo-edits-podcast-clips ; mediastrategylab.com/blog/podcast-clips-that-grow-your-show ;
+duendesounds.com/trailer-style-editing-techniques ; kometmedia.com/blogs/tips-for-editing-podcast-clips-that-travel
 
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
