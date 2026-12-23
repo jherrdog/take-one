@@ -7,6 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ENV="$HOME/Library/Application Support/Take One/clip-engine-env"
 export PATH="/opt/homebrew/opt/ffmpeg-full/bin:/usr/local/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export PYTHONPYCACHEPREFIX="$HOME/Library/Caches/Take One/pycache"   # Python never writes inside the signed app
 if [[ $# -lt 1 ]]; then
   echo "Drag the episode's folder onto this window and press Return:"
   read -r INPUT; INPUT="${INPUT%\'}"; INPUT="${INPUT#\'}"; INPUT="${INPUT//\\ / }"

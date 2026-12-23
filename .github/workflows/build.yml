@@ -54,6 +54,21 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")" = "$BUILD_NUMBER"
           ls "$RUNNER_TEMP/Apps"
 
+      - name: Clip scripts leave the signed app untouched
+        run: |
+          set -euxo pipefail
+          APP="$RUNNER_TEMP/Apps/Take One.app"; ENGINE="$APP/Contents/Resources/clip-engine"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME/Library/Application Support/Take One/clip-engine-env/bin" "$HOME/.local/bin"
+          ln -s "$(command -v python3)" "$HOME/Library/Application Support/Take One/clip-engine-env/bin/python"
+          printf '#!/bin/sh\nexit 0\n' > "$HOME/.local/bin/ffmpeg" && chmod +x "$HOME/.local/bin/ffmpeg"
+          # The background helper and publish script run Python from inside the app, as on a real Mac.
+          bash "$ENGINE/watch.sh" || true
+          bash "$ENGINE/make-publish.sh" || true
+          ls "$HOME/Library/Caches/Take One/pycache" >/dev/null           # Python did run
+          test -z "$(find "$APP" -name __pycache__)"
+          codesign --verify --strict "$APP"
+
       - uses: actions/upload-artifact@v4
         with:
           name: TakeOne
