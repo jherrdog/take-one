@@ -16,6 +16,7 @@ from pathlib import Path
 from .media import fmt_tc, parse_tc
 
 from .studio import CURRENT as _STUDIO
+from .taste import brief
 
 MIN_LEN, MAX_LEN = 8.0, 60.0                       # a guide only: one whole thought, any length
 WEAK_START = {"and", "so", "but", "um", "uh", "because", "or", "which", "that", "then", "like", "yeah", "okay", "right"}
@@ -151,7 +152,10 @@ def claude_pick(transcript: dict, n: int, markers: list[dict], log=print) -> dic
     if markers:
         mk = "\n\nThe host pressed a 'Good bit' button while recording at: " + ", ".join(
             fmt_tc(m["t"]) for m in markers if m["kind"] == "good") + ". Strongly prefer moments around those times."
+    learned = brief()
     prompt = PROMPT.format(n=n, nb=5, min_len=MIN_LEN, max_len=MAX_LEN, transcript=lines, markers=mk)
+    if learned:
+        prompt += "\n\n" + learned
     try:
         client = anthropic.Anthropic()
         log("  asking Claude to pick the moments")
