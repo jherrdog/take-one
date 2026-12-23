@@ -168,6 +168,11 @@ check("transcribed again: old plans aren't used on new sentence numbers, and it 
       and not steps and not asked and len(pings) == 1 and "another transcript" in (ep / "WAITING FOR CLAUDE.md").read_text())
 _, code, _ = episode("Good", says(GOOD))
 check("and doesn't repeat itself", code == 3 and not pings)
+tj.with_name("transcript-before.json").unlink()
+again["sentences"] = [{**x, "id": i} for i, x in enumerate(again["sentences"])] + [{**again["sentences"][-1], "id": 3}]
+tj.write_text(json.dumps(again))
+_, code, _ = episode("Good", says(GOOD))
+check("the same numbers on different lines are caught too", code == 3 and "shorts" not in steps)
 
 
 def copied(ep):

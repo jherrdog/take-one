@@ -8,6 +8,7 @@ Nothing is posted: the finished episode still waits for approval.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -88,6 +89,11 @@ def ask(prompt: str, system: str, keys: list[str]) -> dict:
     if not isinstance(plans, dict) or any(not isinstance(plans.get(k), dict) for k in keys):
         raise NoPlans("Claude's answer didn't have every plan in it.")
     return {k: plans[k] for k in keys}
+
+
+def fingerprint(sentences: list[dict]) -> str:
+    """Which transcript a plan was written from: saved in it, and checked before anything renders."""
+    return hashlib.sha1("\n".join(s["text"] for s in sentences).encode()).hexdigest()[:12]
 
 
 def sentences_named(key: str, plan: dict) -> set[int]:
@@ -208,6 +214,7 @@ def write(root: Path, missing: dict[str, Path], log=print) -> None:
     for k, path in missing.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"picked_by": "claude", **plans[k]} if k == "moments" else plans[k],
-                                  indent=1, ensure_ascii=False))
+        made = {**({"picked_by": "claude"} if k == "moments" else {}), **plans[k],
+                "transcript": fingerprint(transcript["sentences"])}
+        tmp.write_text(json.dumps(made, indent=1, ensure_ascii=False))
         os.replace(tmp, path)

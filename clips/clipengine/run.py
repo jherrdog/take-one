@@ -287,7 +287,7 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
 def outdated_plans(root: Path) -> list[str]:
     """Plans that belong to another transcript: they name a sentence this one doesn't have, or were written before
     the recording was transcribed again (sentence 136 may be a different line now)."""
-    from .plans import sentences_named
+    from .plans import fingerprint, sentences_named
     tjson = root / "Clips" / "transcript.json"
 
     def read(p: Path) -> dict:
@@ -300,8 +300,14 @@ def outdated_plans(root: Path) -> list[str]:
     if not now_:
         return []
     ids, again = {s["id"] for s in now_}, before is not None and before != now_
-    return [k for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists()
-            and (sentences_named(k, read(p)) - ids or (again and p.stat().st_mtime < tjson.stat().st_mtime))]
+
+    def other(key: str, p: Path) -> bool:
+        plan = read(p)
+        if plan.get("transcript"):
+            return plan["transcript"] != fingerprint(now_)
+        return bool(sentences_named(key, plan) - ids) or (again and p.stat().st_mtime < tjson.stat().st_mtime)
+
+    return [k for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists() and other(k, p)]
 
 
 def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
