@@ -465,7 +465,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
         return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
 
     def joinable(p, q):
-        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
+        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and not (len(q) == 1 and re.search(r"[.?!]$", q[0]["w"])):
             return False                     # never run two sentences into one page
         return not q[0].get("cut") and fits(p + q)
 
@@ -802,10 +802,14 @@ def settle(segs: list[tuple[float, float]], words: list[dict], audio: Path, audi
         inside = [w for w in words if a <= (w["s"] + w["e"]) / 2 <= b]
         if inside:
             first, last = inside[0], inside[-1]
+            # a word is in by its middle: the cut never moves far enough to let its neighbour in
+            mid = lambda w: (w["s"] + w["e"]) / 2
+            floor = max((mid(w) for w in words if w["s"] < first["s"]), default=-1.0) + 0.01
+            ceiling = min((mid(w) for w in words if w["s"] > last["s"]), default=1e9) - 0.01
             if any(0 <= first["s"] - w["e"] < 0.1 for w in words if w["s"] < first["s"]):
-                a = quiet(first["s"], 0.10, 0.04)
+                a = max(floor, quiet(first["s"], 0.10, 0.04))
             if k + 1 < len(segs) and any(-0.02 <= w["s"] - last["e"] < 0.1 for w in words if w["s"] > last["s"]):
-                b = quiet(last["e"], 0.03, 0.14)
+                b = min(ceiling, quiet(last["e"], 0.03, 0.14))
         if out and a < out[-1][1]:
             a = out[-1][1]
         out.append((a, max(b, a + 0.1)))
