@@ -285,14 +285,23 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
 
 
 def outdated_plans(root: Path) -> list[str]:
-    """Plans written before the recording was transcribed again: sentence 136 may be a different line now."""
-    before, now_ = root / "Clips" / "transcript-before.json", root / "Clips" / "transcript.json"
-    try:
-        same = json.loads(before.read_text())["sentences"] == json.loads(now_.read_text())["sentences"]
-    except (OSError, ValueError, KeyError):
+    """Plans that belong to another transcript: they name a sentence this one doesn't have, or were written before
+    the recording was transcribed again (sentence 136 may be a different line now)."""
+    from .plans import sentences_named
+    tjson = root / "Clips" / "transcript.json"
+
+    def read(p: Path) -> dict:
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    now_, before = read(tjson).get("sentences"), read(tjson.with_name("transcript-before.json")).get("sentences")
+    if not now_:
         return []
-    plans = [] if same else [k for k in ("moments", "coldopen", "episode") if plan_path(root, k).exists()]
-    return [k for k in plans if plan_path(root, k).stat().st_mtime < now_.stat().st_mtime]
+    ids, again = {s["id"] for s in now_}, before is not None and before != now_
+    return [k for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists()
+            and (sentences_named(k, read(p)) - ids or (again and p.stat().st_mtime < tjson.stat().st_mtime))]
 
 
 def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
@@ -401,12 +410,12 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
         missing = [k for k in missing if not plan_path(root, k).exists()]
     outdated = outdated_plans(root)
     if outdated:
-        why = ("The recording was transcribed again after these plans were written, so their sentence numbers point at "
+        why = ("These plans were written for another transcript of the recording, so their sentence numbers point at "
                "the wrong lines: " + ", ".join(PLANS[k][1] for k in outdated) + ". They need to be written again.")
         r.log("  ✗ " + why)
         if r.status.get("outdated_plans") != outdated:
-            notify("The plans for " + root.name + " are out of date", "The recording was transcribed again. Say: make "
-                   "the plans for " + root.name)
+            notify("The plans for " + root.name + " are out of date", "They were written for another transcript. Say: "
+                   "make the plans for " + root.name)
         missing += outdated
     r.status["outdated_plans"] = outdated
     if missing:

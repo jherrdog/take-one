@@ -90,6 +90,22 @@ def ask(prompt: str, system: str, keys: list[str]) -> dict:
     return {k: plans[k] for k in keys}
 
 
+def sentences_named(key: str, plan: dict) -> set[int]:
+    """Every sentence number a plan points at, in any format the engine takes."""
+    refs = []
+    if key == "moments":
+        for c in plan.get("clips") or []:
+            refs += [*(c.get("story") or []), *(c.get("turn") or []), c.get("key"), c.get("start_sentence"),
+                     c.get("end_sentence"), *(c.get("emphasis") or []), *(c.get("drop_sentences") or [])]
+    elif key == "coldopen":
+        refs = [b.get(k) for b in plan.get("bites") or [] for k in ("s", "e")]
+    elif key == "episode":
+        refs = [*(plan.get("drop_sentences") or []), *(plan.get("emphasis") or []),
+                *(c[0] for c in plan.get("chapters") or [])]
+    refs = [r.get("s") if isinstance(r, dict) else r for r in refs]
+    return {i for r in refs for i in (r if isinstance(r, list) else [r]) if isinstance(i, int)}
+
+
 def problems(key: str, plan: dict, transcript: dict) -> tuple[list[str], list[str]]:
     """(must fix, worth fixing) for one plan, measured against the transcript."""
     ids = {s["id"] for s in transcript["sentences"]}

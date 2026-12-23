@@ -165,9 +165,19 @@ time.sleep(0.02)
 tj.write_text(json.dumps(again))
 ep, code, asked = episode("Good", says(GOOD))
 check("transcribed again: old plans aren't used on new sentence numbers, and it says so once", code == 3
-      and not steps and not asked and len(pings) == 1 and "transcribed again" in (ep / "WAITING FOR CLAUDE.md").read_text())
+      and not steps and not asked and len(pings) == 1 and "another transcript" in (ep / "WAITING FOR CLAUDE.md").read_text())
 _, code, _ = episode("Good", says(GOOD))
 check("and doesn't repeat itself", code == 3 and not pings)
+
+
+def copied(ep):
+    (ep / "Clips").mkdir()
+    (ep / "Clips" / "episode.json").write_text('{"title": "Copied", "chapters": [[0, "Start"], [99, "Later"]]}')
+
+
+ep, code, _ = episode("Copied plan", says({k: v for k, v in GOOD.items() if k != "episode"}), before=copied)
+check("a plan naming a sentence that isn't there stops with a reason, not a crash", code == 3 and "shorts" not in steps
+      and "episode.json" in (ep / "WAITING FOR CLAUDE.md").read_text())
 
 os.environ["CLAUDECODE"] = "1"
 _, code, asked = episode("Inside Claude Code", says(GOOD))
