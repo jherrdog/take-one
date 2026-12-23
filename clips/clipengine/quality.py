@@ -613,8 +613,9 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
     """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
     back what still isn't the bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
     import shutil
-    plan = dict(clip)
-    history, best, prev_fails = [], None, None
+    # a warm-up word is known before anything renders: trim it now, not after a render and a check
+    plan, history = apply_fixes(clip, ["warmup"], words, sentences)
+    best, prev_fails = None, None
     for attempt in range(max_rerenders + 1):
         res = render(plan)
         qa = res.pop("_qa", {})
