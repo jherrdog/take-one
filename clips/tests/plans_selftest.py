@@ -190,6 +190,32 @@ ep, code, _ = episode("Copied plan", says({k: v for k, v in GOOD.items() if k !=
 check("a plan naming a sentence that isn't there stops with a reason, not a crash", code == 3 and "shorts" not in steps
       and "episode.json" in (ep / "WAITING FOR CLAUDE.md").read_text())
 
+
+
+def old_set(ep):
+    copied(ep)
+    for key in ("moments", "coldopen"):
+        R.plan_path(ep, key).write_text(json.dumps({**GOOD[key], "picked_by": "claude"}))
+
+
+rest = says({"publish": GOOD["publish"]})
+ep, code, _ = episode("Old set", rest, before=old_set)
+note = (ep / "WAITING FOR CLAUDE.md").read_text()
+check("one plan from another transcript: the others that came with it aren't trusted either", code == 3
+      and all(n in note for n in ("moments.json", "coldopen.json", "episode.json")))
+time.sleep(0.02)
+(ep / "Clips" / "episode.json").write_text(json.dumps(GOOD["episode"]))
+_, code, _ = episode("Old set", rest)
+note = (ep / "WAITING FOR CLAUDE.md").read_text()
+check("writing one again doesn't let the others through", code == 3 and "shorts" not in steps and not pings
+      and "moments.json" in note and "`Clips/episode.json`" not in note)
+time.sleep(0.02)
+for key in ("moments", "coldopen"):
+    R.plan_path(ep, key).write_text(json.dumps({**GOOD[key], "picked_by": "claude"}))
+_, code, _ = episode("Old set", rest)
+check("with all of them written again it carries on", code == 0 and steps == ["shorts", "cold open", "full episode",
+                                                                              "publish kit"])
+
 os.environ["CLAUDECODE"] = "1"
 _, code, asked = episode("Inside Claude Code", says(GOOD))
 check("inside Claude Code it waits for that Claude", code == 3 and not asked)

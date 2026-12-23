@@ -284,9 +284,11 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
     return ""
 
 
-def outdated_plans(root: Path) -> list[str]:
-    """Plans that belong to another transcript: they name a sentence this one doesn't have, or were written before
-    the recording was transcribed again (sentence 136 may be a different line now)."""
+def outdated_plans(root: Path, last: dict[str, float]) -> dict[str, float]:
+    """Plans that belong to another transcript ({key: when the file was written}): they name a sentence this one
+    doesn't have, or were written before the recording was transcribed again (sentence 136 may be a different line
+    now). When one is, so are the others that don't say which transcript they're from, until each is written again
+    (`last` is what was found before)."""
     from .plans import fingerprint, sentences_named
     tjson = root / "Clips" / "transcript.json"
 
@@ -298,16 +300,18 @@ def outdated_plans(root: Path) -> list[str]:
 
     now_, before = read(tjson).get("sentences"), read(tjson.with_name("transcript-before.json")).get("sentences")
     if not now_:
-        return []
+        return {}
     ids, again = {s["id"] for s in now_}, before is not None and before != now_
 
-    def other(key: str, p: Path) -> bool:
-        plan = read(p)
-        if plan.get("transcript"):
-            return plan["transcript"] != fingerprint(now_)
-        return bool(sentences_named(key, plan) - ids) or (again and p.stat().st_mtime < tjson.stat().st_mtime)
-
-    return [k for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists() and other(k, p)]
+    written = {k: p.stat().st_mtime for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists()}
+    plans = {k: read(plan_path(root, k)) for k in written}
+    unsigned = {k for k, plan in plans.items() if not plan.get("transcript")}
+    out = {k for k in plans if k not in unsigned and plans[k]["transcript"] != fingerprint(now_)}
+    out |= {k for k in unsigned if last.get(k) == written[k] or (again and written[k] < tjson.stat().st_mtime)}
+    if not last and any(sentences_named(k, plans[k]) - ids for k in unsigned):
+        out |= unsigned
+    out |= {k for k in unsigned if sentences_named(k, plans[k]) - ids}
+    return {k: written[k] for k in plans if k in out}
 
 
 def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
@@ -414,15 +418,16 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     if missing:
         why = write_plans(r, missing, background=not look_elsewhere)
         missing = [k for k in missing if not plan_path(root, k).exists()]
-    outdated = outdated_plans(root)
+    before = r.status.get("outdated_plans") or {}
+    outdated = outdated_plans(root, before)
     if outdated:
         why = ("These plans were written for another transcript of the recording, so their sentence numbers point at "
                "the wrong lines: " + ", ".join(PLANS[k][1] for k in outdated) + ". They need to be written again.")
         r.log("  ✗ " + why)
-        if r.status.get("outdated_plans") != outdated:
+        if not set(outdated) <= set(before):
             notify("The plans for " + root.name + " are out of date", "They were written for another transcript. Say: "
                    "make the plans for " + root.name)
-        missing += outdated
+        missing += list(outdated)
     r.status["outdated_plans"] = outdated
     if missing:
         note = waiting_note(root, missing, why)
