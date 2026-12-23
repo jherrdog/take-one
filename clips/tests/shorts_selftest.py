@@ -25,7 +25,7 @@ print("pacing: ok")
 
 pages = [" ".join(x["w"] for x in p) for p in shorts.phrases(words)]
 assert pages[0] == "One week ago,", pages
-assert all(len(p.split()) <= 5 for p in pages), pages
+assert all(len(p.split()) <= 8 for p in pages) and len(pages) <= 6, pages     # whole phrases
 assert not any(p.split()[-1].lower() in shorts.WEAK for p in pages if not p.endswith((".", ","))), pages
 assert all("Um" not in p.split() for p in pages), pages
 ass = shorts.caption_ass(words, t, ["different"], launch=True, last_word_end=words[-1]["e"])
