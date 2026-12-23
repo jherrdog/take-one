@@ -32,6 +32,9 @@ final class AppModel: ObservableObject {
     /// Set when the PBA app hands over an episode: takes go to its Raw folder, clips to its Clips folder.
     @Published var episode: EpisodeHandoff?
     @Published var cueIndex = 0
+    /// The take whose clips are being made right now (in the background), and the engine's latest line.
+    @Published var clipsRunning: String?
+    @Published var clipsNote = ""
     var folderBeforeEpisode: URL?
 
     @Published var displays: [SCDisplay] = []
@@ -109,7 +112,7 @@ final class AppModel: ObservableObject {
         // episode, and no episode waiting to be picked up from the PBA app.
         Updater.shared.start { [weak self] in
             guard let self else { return false }
-            return self.phase == .idle && self.episode == nil
+            return self.phase == .idle && self.episode == nil && self.clipsRunning == nil
                 && !FileManager.default.fileExists(atPath: EpisodeHandoff.inbox.path)
         }
         installHelper()
@@ -302,7 +305,7 @@ final class AppModel: ObservableObject {
     private func runCountdownAndRecord() async {
         // Fresh window list (windows come and go).
         await refreshSources()
-        guard let content = content, let filter = currentFilter() else {
+        guard let filter = currentFilter() else {
             errorMessage = screenPermission
                 ? "Pick a screen or window to record first."
                 : "Take One needs Screen Recording permission. Turn it on in System Settings, then quit and reopen Take One."
@@ -346,7 +349,6 @@ final class AppModel: ObservableObject {
             try? FileManager.default.removeItem(at: folderInfo.url)
             return
         }
-        _ = content
 
         for n in stride(from: 3, through: 1, by: -1) {
             if Task.isCancelled { break }
@@ -525,13 +527,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Cuts vertical clips, the cold-open hook and the edit timeline for a take.
-    /// Runs in a Terminal window so progress is visible; the Clips folder opens when it's done.
+    /// Once the clip engine is set up it runs right here, with progress in the window. The first time,
+    /// setup can ask for the Mac password (Homebrew), so that one run happens in a Terminal window.
     func makeClips(_ take: TakeInfo, into episodeClips: URL? = nil) {
         guard let engine = clipEngineFolder else {
             errorMessage = "This copy of Take One was built without the clip engine. Download the latest build."
             return
         }
-        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        guard clipsRunning == nil else { return }
         // A take in an episode's Raw folder always sends its clips to that episode's Clips folder,
         // also when Make clips is pressed again later (say, after the phone videos came in).
         var episodeClips = episodeClips
@@ -539,6 +542,116 @@ final class AppModel: ObservableObject {
         if episodeClips == nil, parent.lastPathComponent == "Raw" {
             episodeClips = parent.deletingLastPathComponent().appendingPathComponent("Clips", isDirectory: true)
         }
+        if Self.clipEngineIsSetUp(engine) {
+            makeClipsHere(take, engine: engine, into: episodeClips)
+        } else {
+            makeClipsInTerminal(take, engine: engine, into: episodeClips)
+        }
+    }
+
+    /// True once make-clips.sh has done its one-time setup: the private Python matches this build's
+    /// requirements and ffmpeg is installed. (Otherwise setup may need a password: Terminal.)
+    static func clipEngineIsSetUp(_ engine: URL) -> Bool {
+        let fm = FileManager.default
+        let env = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Take One/clip-engine-env")
+        guard fm.isExecutableFile(atPath: env.appendingPathComponent("bin/python").path),
+              let want = try? Data(contentsOf: engine.appendingPathComponent("requirements.txt")),
+              let have = try? Data(contentsOf: env.appendingPathComponent(".requirements")), want == have
+        else { return false }
+        return ["/opt/homebrew/bin", "/usr/local/bin", "/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"]
+            .contains { fm.isExecutableFile(atPath: $0 + "/ffmpeg") }
+    }
+
+    /// Runs make-clips.sh in the background. Its output goes to Clips/make-clips.log and its latest
+    /// line shows under the take; updates wait until it's finished.
+    private func makeClipsHere(_ take: TakeInfo, engine: URL, into episodeClips: URL?) {
+        let made = clipsFolder(for: take)
+        try? FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
+        let logURL = made.appendingPathComponent("make-clips.log")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        guard let log = try? FileHandle(forWritingTo: logURL) else {
+            makeClipsInTerminal(take, engine: engine, into: episodeClips); return
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = [engine.appendingPathComponent("make-clips.sh").path, folder(for: take).path]
+        var env = ProcessInfo.processInfo.environment
+        env["CLIPS_NO_OPEN"] = "1"          // Take One opens the right folder itself when it's done
+        p.environment = env
+        p.standardInput = FileHandle.nullDevice
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = out
+        out.fileHandleForReading.readabilityHandler = { h in
+            let data = h.availableData
+            guard !data.isEmpty else { return }
+            log.write(data)
+            guard let line = Self.lastLine(of: data) else { return }
+            Task { @MainActor [weak self] in self?.clipsNote = line }
+        }
+        p.terminationHandler = { p in
+            out.fileHandleForReading.readabilityHandler = nil
+            log.write(out.fileHandleForReading.readDataToEndOfFile())
+            try? log.close()
+            let status = p.terminationStatus
+            Task { @MainActor [weak self] in self?.clipsFinished(take, status: status, log: logURL, into: episodeClips) }
+        }
+        do { try p.run() } catch {
+            try? log.close()
+            makeClipsInTerminal(take, engine: engine, into: episodeClips); return
+        }
+        clipsRunning = take.folderName
+        clipsNote = "Starting…"
+        errorMessage = nil
+        status = "Making clips for \(take.folderName)…"
+    }
+
+    /// The last non-empty line of some engine output, without terminal colours.
+    nonisolated static func lastLine(of data: Data) -> String? {
+        String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { !$0.isEmpty }
+    }
+
+    private func clipsFinished(_ take: TakeInfo, status code: Int32, log: URL, into episodeClips: URL?) {
+        clipsRunning = nil
+        clipsNote = ""
+        reloadTakes()
+        let made = clipsFolder(for: take)
+        switch code {
+        case 0:
+            var show = made
+            if let dest = episodeClips {
+                // Copy the finished clips into the episode, where the PBA app shows them.
+                let into = dest.appendingPathComponent(take.folderName, isDirectory: true)
+                try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+                let rsync = Process()
+                rsync.executableURL = URL(fileURLWithPath: "/usr/bin/rsync")
+                rsync.arguments = ["-a", "--exclude", ".work", made.path + "/", into.path + "/"]
+                if (try? rsync.run()) != nil {
+                    rsync.waitUntilExit()
+                    if rsync.terminationStatus == 0 { show = into }
+                }
+            }
+            NSWorkspace.shared.open(show)
+            let post = show.appendingPathComponent("POST THESE.md")
+            if episodeClips == nil, FileManager.default.fileExists(atPath: post.path) { NSWorkspace.shared.open(post) }
+            status = "Clips ready for \(take.folderName)"
+            NSSound(named: "Glass")?.play()
+        case 3:
+            status = "Waiting for the phone videos: AirDrop both to this Mac, then press Make clips."
+        default:
+            let last = (try? Data(contentsOf: log)).flatMap(Self.lastLine(of:)) ?? ""
+            errorMessage = "Making clips didn't finish: \(last)\nThe whole log is in \(log.path). Tell Claude in the project."
+            status = "Clips didn't finish"
+        }
+    }
+
+    /// First run: setup may install Homebrew and ask for the Mac password, so it runs in Terminal.
+    private func makeClipsInTerminal(_ take: TakeInfo, engine: URL, into episodeClips: URL?) {
+        func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         var script = """
         #!/bin/bash
         clear

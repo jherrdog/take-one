@@ -375,7 +375,13 @@ struct TakeRow: View {
                 Button("Clips") { model.openClips(take) }
                     .help("Open the finished vertical clips, the cold-open hook and the captions to paste")
             }
+            if model.clipsRunning == take.folderName {
+                ProgressView().controlSize(.small)
+                Text(model.clipsNote).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 220)
+                    .help(model.clipsNote)
+            }
             Button(model.hasClips(take) ? "Redo clips" : "Make clips") { model.makeClips(take) }
+                .disabled(model.clipsRunning != nil)
                 .help("Cuts 3 to 5 vertical clips for Shorts, Reels and TikTok, plus a cold-open hook and an edit timeline, into a Clips folder in this take")
             Button("Open in editor") { model.openInEditor(take) }
                 .help("Opens the timeline (FCPXML) in Final Cut Pro. For DaVinci Resolve: File › Import › Timeline and pick the .fcpxml in the take folder.")
