@@ -21,6 +21,7 @@ from . import plancheck
 from .moments import normalize
 from .quality import banned_hits
 from .studio import CURRENT as STUDIO
+from .taste import brief as taste_brief
 
 RULES = Path(__file__).with_name("plans.md")
 TIMEOUT = 15 * 60
@@ -59,7 +60,8 @@ def brief(keys: list[str]) -> str:
         lines.append("If the host reads out a listener's app pitch, name that chapter \"Pitch an App\".")
     if STUDIO.banned_words:
         lines.append(f"Never use, or pick a line that says: {', '.join(STUDIO.banned_words)}.")
-    return "\n".join(lines) + "\n\n" + RULES.read_text()
+    learned = taste_brief() if "moments" in keys else ""
+    return "\n\n".join(filter(None, ["\n".join(lines), RULES.read_text(), learned]))
 
 
 def ask(prompt: str, system: str, keys: list[str]) -> dict:

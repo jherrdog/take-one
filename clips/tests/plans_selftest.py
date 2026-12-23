@@ -112,6 +112,12 @@ check("and the posts still belong to the right shorts", words_["clips"] == {"1":
       and words_["drip_order"] == [1])
 
 
+P.taste_brief = lambda: "- Start on the surprise."
+check("what the host taught us reaches whoever plans the shorts, and only them", "Start on the surprise" in
+      P.brief(["moments", "episode"]) and "Start on the surprise" not in P.brief(["episode"]))
+P.taste_brief = lambda: ""
+
+
 def by_hand(ep):
     (ep / "Clips").mkdir()
     (ep / "Clips" / "episode.json").write_text('{"title": "Mine"}')
