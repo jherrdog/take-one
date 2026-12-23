@@ -29,3 +29,91 @@ Open questions for the next days (not acted on, evidence too weak):
   for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
 - Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
 - Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
+
+## Day 2 - 2026-12-19, 10 AM ET (long form)
+Tried to measure real cut rates and music levels from top episodes: YouTube (and lexfridman.com,
+podscripts.co) are blocked from the cloud machine's own network, so no video or audio could be measured.
+Measured what is published instead: chapter lists and timings of 6 Lex Fridman episodes, plus DOAC's own team
+describing its process (6-8 h recorded -> 2-2.5 h; 5-7k test viewers with eye tracking pick the trailer).
+
+Changed in the code:
+- New rule LF-CHAPTER-DENSITY (A, measured): episodes over 20 min get a warning if chapters are sparser than
+  one per ~12 min, or if a chapter name runs over 6 words.
+- LF-TALK-BY-2MIN now cites the measured range (0:33-3:33, median ~1:40).
+
+Still open:
+- Real shot lengths and music-bed levels need the video itself. Next try: Jeremy's Mac (it can reach YouTube)
+  when it is connected to a study run, measuring with ffmpeg scene detection; or the built-in browser.
+- Everything from Dec 18's open list.
+## Day 2 - 2026-12-19, 11 AM ET (shorts)
+Question: where do the apps' own buttons and text cover a short? (open since day 1). Found: no app publishes
+an organic safe zone; TikTok and Meta publish ad zones; YouTube's are third-party measurements. Details in
+shorts.md.
+
+Changed in the code:
+- New rule SH-SAFE-ZONES (B). Caption pages max 756 px wide (was 880), so centred lines stay clear of the
+  like/comment/share column; wider pages go on two lines. The quality gate warns on any line under it and its
+  fix is the existing "shorter caption lines".
+- Note: the one-thought shorts rewrite (Dec 18, product thread) replaced the day-1 length/batch checks in
+  quality.py and plancheck.py with its own rules; the playbook keeps SH-SWEET-LEN and SH-VARIETY as knowledge.
+
+Still open:
+- Verify caption height and badge position on real phone screenshots of a posted short (YouTube, TikTok,
+  Instagram). Needs Jeremy's phone or a posted test short; nothing moved without that.
+- Measured caption sizes and cut rates of top podcast-clip channels (needs video; YouTube blocked in cloud).
+
+## Day 3 - 2026-12-20, 10 AM ET (long form)
+Researched speaker/reaction switching (no show publishes rules; tool presets are the best numbers, B).
+Changed in the code:
+- New rule LF-COLDOPEN-SHAPE + playbook.check_coldopen(): checks coldopen.json from the transcript BEFORE the
+  render (seconds): estimated length vs 45-90 s, 4-9 bites, a short first bite (<= 10 s), ending on an open
+  question rather than a finished statement. Runs automatically in clipengine.run before the cold-open step,
+  and by hand with `python -m clipengine.playbook "<Clips folder>"` when no episode is made yet.
+- LF-MAX-HOLD re-labelled B with the tool presets as evidence (value stays 30 s).
+Still open:
+- Long-form two-person switching (follow the talker, reactions) for guest episodes: design before Ep5.
+- Measuring real shot lengths and music levels (needs Jeremy's Mac; YouTube blocked in the cloud).
+
+## Day 3 - 2026-12-20, 11 AM ET (shorts)
+Researched openers: what the first sentence of a short should be. Evidence is vendor data (B) + platform
+guidance (A); details in shorts.md.
+Changed in the code:
+- New rule SH-OPENER + playbook.opener_note(); plancheck flags story set-ups and throat-clearing in the first
+  3 s ("let me tell you", "I get this question", "the other day"...) and notes number/result openers.
+Still open:
+- Caption height and badge position on real phone screenshots of a posted short.
+- Measured caption sizes and cut rates of top podcast-clip channels (needs video).
+
+## Day 4 - 2026-12-21, 10 AM ET (long form)
+Question: music under the talk (open since day 1). Evidence: BBC research (B) + a 2018 listening study (A);
+no show publishes its own bed level. Details in longform.md.
+Changed in the code:
+- episode.py measures the voice-to-music ratio while he talks (episode-made.json "speech_to_music_db").
+- New rule LF-MUSIC-UNDER-TALK (C, threshold 10 dB) in the Playbook check.
+Still open: measure real episodes' audio and shot lengths (Jeremy's Mac can reach YouTube); two-person
+switching for guest episodes.
+
+## Day 4 - 2026-12-21, 11 AM ET (shorts)
+Researched caption reading speed and line breaks (Netflix timed-text guide, A; reading-speed study, B).
+Changed in the code: caption pages/headlines split on two lines at natural phrase breaks (rule SH-LINE-BREAKS,
+shorts._break_cost). Page speed unchanged (reason in shorts.md).
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.
+
+## Day 5 - 2026-12-22, 10 AM ET (long form)
+Question: where on-screen graphics may sit so TVs never crop them (podcasts on TVs: 700M h/month, A).
+Answer: EBU R 95 graphics-safe area, 5% from every edge (A). Details in longform.md 6b.
+Changed in the code:
+- Episode graphics (name, chapter cards, Pitch an App cards, link line, corner badge) moved inside the
+  5% margin; long card lines shrink to fit instead of running off the right edge.
+- episode.graphics_boxes() draws every graphic alone with libass and measures where it really lands;
+  rule LF-TV-SAFE (now A) checks it in the Playbook check (episode-made.json "graphics_boxes").
+- Before: 13 of 14 graphics outside the margin. After: all inside (test plan + synthetic render).
+Still open: real-episode measurements (needs Jeremy's Mac); two-person switching for guest episodes.
+
+## Day 5 - 2026-12-22, 11 AM ET (shorts)
+Researched caption size: BBC subtitle guidelines (A) say 3.9-4.5% of frame height on vertical video.
+Ours is 4.7% (90 px of 1920): kept, a touch bigger on purpose for 2-4 word pages. Details in shorts.md.
+Changed in the code: rule SH-CAPTION-SIZE; quality.py reads the caption sizes the file really uses
+(was a fixed 90) and warns when captions fall under 75 px. Report labels in episode.graphics_boxes cut at a
+word (product thread's note).
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.

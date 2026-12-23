@@ -28,6 +28,12 @@ assert all(res[r] == "warn" for r in ("LF-COLDOPEN-LEN", "LF-TALK-BY-2MIN", "LF-
 m = {"hook_length": 60, "offset": 63, "chapters": ["a", "b", "c"], "shot_lengths": [3, 9, 6, 11, 4, 8, 7, 10],
      "angle_holds": [20], "two_cameras": True}
 assert all(lvl == "ok" for lvl, _, _ in playbook.check_episode(m, "Humanity and AI", "what about our humanity"))
+# chapter density on a 40 min episode: 3 chapters is too sparse, a long title is flagged
+m = {"length": 2400, "chapters": ["0:00 Cold open", "1:10 Why a pastor builds apps with AI every single day", "20:00 End"]}
+res = [(lvl, rid) for lvl, rid, _ in playbook.check_episode(m)]
+assert res.count(("warn", "LF-CHAPTER-DENSITY")) == 2, res
+m = {"length": 2400, "chapters": [f"{i * 6}:00 Topic {i}" for i in range(7)]}
+assert ("ok", "LF-CHAPTER-DENSITY") in [(l, r) for l, r, _ in playbook.check_episode(m)]
 print("episode check: ok")
 
 # shots never sit on one framing for the rest of a long piece when one stretch has no pause
@@ -67,3 +73,79 @@ assert "hook_box" in msgs({"start": 0.0, "end": E2, "hook_box": True})
 assert "mid-sentence" in msgs({"start": 0.0, "end": S2 + 1.2})
 assert not msgs({"start": 0.0, "end": E2}), msgs({"start": 0.0, "end": E2})
 print("one thought: ok")
+
+# shorts captions stay clear of the apps' like/comment column (SH-SAFE-ZONES)
+from clipengine import shorts  # noqa: E402
+assert 1080 / 2 + shorts.CAP_MAX_PX / 2 <= 1080 - playbook.rule("SH-SAFE-ZONES")["right"]
+ass = shorts.caption_ass([{"w": w, "s": i * 0.3, "e": i * 0.3 + 0.25} for i, w in
+                          enumerate("someone just paid me".split())], 3.0)
+assert "\\N" in ass, "a page wider than the safe width goes on two lines"
+print("safe zones: ok")
+
+# cold-open plan check (before rendering)
+words, sents, t = [], [], 0.0
+for k in range(12):
+    w0 = len(words)
+    for j in range(10):
+        end = "?" if (k == 11 and j == 9) else ("." if j == 9 else "")
+        words.append({"w": f"word{j}{end}", "s": t, "e": t + 0.3})
+        t += 0.35
+    sents.append({"id": k, "s": words[w0]["s"], "e": words[-1]["e"], "w0": w0, "w1": len(words) - 1})
+    t += 1.0
+tr = {"words": words, "sentences": sents}
+good = {"bites": [{"s": k} for k in (2, 5, 7, 9, 11)]}
+res = {(lvl, rid) for lvl, rid, _ in playbook.check_coldopen(good, tr)}
+assert ("ok", "LF-COLDOPEN-SHAPE") in res and ("warn", "LF-COLDOPEN-SHAPE") not in res, res
+bad = {"bites": [{"s": 0, "e": 3}, {"s": 4}]}            # long first bite, 2 bites, ends on a full stop, short
+msgs = [m for lvl, rid, m in playbook.check_coldopen(bad, tr) if lvl == "warn"]
+assert len(msgs) == 4, msgs
+print("cold open plan: ok")
+
+# shorts opener (SH-OPENER)
+assert playbook.opener_note("Let me tell you about the time I".split())[0] == "warn"
+assert playbook.opener_note("So I get this question all the time".split())[0] == "warn"
+assert playbook.opener_note("Someone just paid me $7,500 to build".split())[0] == "ok"
+assert playbook.opener_note("AI is changing how we pray".split()) is None
+print("opener: ok")
+
+# music under the talk (LF-MUSIC-UNDER-TALK)
+import numpy as np  # noqa: E402
+sr = 48000
+tt = np.arange(sr * 4) / sr
+voice = 0.3 * np.sin(2 * np.pi * 200 * tt) * (np.sin(2 * np.pi * 0.5 * tt) > 0)
+music = 0.3 * 10 ** (-12 / 20) * np.sin(2 * np.pi * 330 * tt)
+env = np.abs(voice)
+from clipengine.media import movavg  # noqa: E402
+stm = playbook.speech_to_music_db(voice, music, movavg(env, int(0.2 * sr)))
+assert 10 < stm < 14, stm
+assert ("warn", "LF-MUSIC-UNDER-TALK") in [(l, r) for l, r, _ in playbook.check_episode({"speech_to_music_db": 6})]
+print("music under talk: ok")
+
+# caption line breaks (SH-LINE-BREAKS): never "the | app", break before a preposition
+ws = "I built the app in a week".split()
+k = shorts._balance(ws)
+assert ws[k - 1].lower() not in ("the", "a", "my"), (ws[:k], ws[k:])
+ws = "talk to the people".split()
+assert shorts._balance(ws) == 1, shorts._balance(ws)
+print("line breaks: ok")
+
+# TV-safe: every episode graphic, measured as libass draws it, sits inside the 5% graphics-safe margin
+plan = {"title": "T", "host": "Host Name", "host_role": "HOST",
+        "pitch": {"app": "A Very Long App Name For Testing The Edges", "from": "Sarah, Dayton OH", "verdict": "BUILD IT"}}
+chs = [(0, "Open"), (100, "Why we build apps with AI every single day of the week, all year long"),
+       (200, "Pitch an App"), (300, "End")]
+boxes = episode.graphics_boxes(episode.graphics_ass(plan, [], chs, [], 400, verdict_at=210))
+assert len(boxes) >= 10, boxes
+res = playbook.check_safe_area(boxes, episode.W, episode.H)
+assert res[0][0] == "ok", res
+assert playbook.check_safe_area([{"style": "X", "text": "x", "box": [40, 60, 300, 120]}], 1920, 1080)[0][0] == "warn"
+print("tv safe: ok")
+
+# caption size: the shorts captions file is read back at its real size, inside BBC's vertical floor
+from clipengine import quality, shorts  # noqa: E402
+words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.35} for i, w in enumerate("this is how we build it".split())]
+sizes = quality.style_sizes(shorts.caption_ass(words, 4.0, hook_len=0))
+lo, hi = playbook.rule("SH-CAPTION-SIZE")
+assert sizes["Cap"] >= lo * shorts.H, sizes
+assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."
+print("caption size: ok")

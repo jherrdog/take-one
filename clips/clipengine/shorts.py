@@ -338,7 +338,10 @@ def _clean(w: str) -> str:
     return re.sub(r"[,;:]+$", "", w)
 
 
-CAP_MAX_PX = 880       # widest one-line caption page (frame 1080, the gate allows 960 with padding)
+# widest one-line caption page: centred, it must stay clear of the apps' like/comment/share column on the
+# right (SH-SAFE-ZONES, 162 px), so 1080 - 2 x 162 = 756. Wider pages go on two lines. (Was 880, which ran
+# under the buttons on YouTube Shorts and TikTok.)
+CAP_MAX_PX = 1080 - 2 * 162
 
 
 def _cap_px(text: str) -> float:
@@ -351,9 +354,28 @@ def _cap_px(text: str) -> float:
         return len(text) * 40.0
 
 
+# SH-LINE-BREAKS (Netflix English timed-text guide): break after punctuation or before a conjunction or
+# preposition; never leave an article, possessive or pronoun hanging at the end of the top line.
+_HANG = set("a an the my your our his her their its this that these those i we you they he she it to "
+            "not don't can't won't is are was were will would".split())
+_BREAK_BEFORE = set("and but or so because if when while then to of in on at for with from about into like".split())
+
+
+def _break_cost(ws: list[str], i: int) -> float:
+    """Cost of breaking the words ws into ws[:i] / ws[i:]: width difference plus how badly it reads."""
+    cost = abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))
+    prev = re.sub(r"[^a-z']", "", ws[i - 1].lower())
+    nxt = re.sub(r"[^a-z']", "", ws[i].lower())
+    if prev in _HANG:
+        cost += 8
+    if re.search(r"[,.;:!?]$", ws[i - 1]) or nxt in _BREAK_BEFORE:
+        cost -= 4
+    return cost
+
+
 def _balance(ws: list[str]) -> int:
-    """Where to break a page into two lines of about the same width."""
-    return min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:])))) if len(ws) > 1 else 1
+    """Where to break a page into two lines: about the same width, at a natural break in the phrase."""
+    return min(range(1, len(ws)), key=lambda i: _break_cost(ws, i)) if len(ws) > 1 else 1
 
 
 def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0,
@@ -470,7 +492,7 @@ def _two_lines(text: str, max_chars: int = 16) -> str:
     ws = text.split()
     if len(text) <= max_chars or len(ws) < 2:
         return text
-    k = min(range(1, len(ws)), key=lambda i: abs(len(" ".join(ws[:i])) - len(" ".join(ws[i:]))))
+    k = _balance(ws)
     return " ".join(ws[:k]) + r"\N" + " ".join(ws[k:])
 
 
@@ -515,8 +537,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if i == ki:
                 t = r"{\c" + red + "&}" + t + r"{\c&HFFFFFF&}"
             txt.append(t)
-        if len(page) > 1 and len(" ".join(w["w"] for w in page)) > max_chars + 2 \
-                and _cap_px(" ".join(w["w"] for w in page)) > CAP_MAX_PX:
+        text = " ".join(w["w"] for w in page)
+        if len(page) > 1 and (_cap_px(text) > CAP_MAX_PX
+                              or (len(text) > max_chars + 2 and _cap_px(text) > CAP_MAX_PX - 60)):
             k = _balance([w["w"] for w in page])
             txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame

@@ -21,6 +21,7 @@ import json
 import random
 import re
 import subprocess
+import tempfile
 import wave
 from pathlib import Path
 
@@ -243,6 +244,18 @@ def _ts(t: float) -> str:
 
 from .brand import PITCH_URL, PITCH_RULE
 
+# On-screen graphics sit inside the 5% graphics-safe margin of EBU R 95 (playbook LF-TV-SAFE):
+# 96 px in from the sides and 54 px from top/bottom on a 1920x1080 frame. GX is where left-aligned
+# cards start: their boxes (outline up to 16 px) then begin at 104 px.
+GX = 120
+BADGE_PX, BADGE_XY = 118, (100, 60)   # corner badge: size, right and top gap in px
+
+
+def _fit(text: str, px: int, display: bool = True) -> str:
+    """\\fscx/\\fscy tags that keep a left-aligned card line inside the right safe margin ("" if it fits)."""
+    k = fit_pct(text, px, W - GX - 96 - 40, display)
+    return "" if k >= 100 else rf"\fscx{k}\fscy{k}"
+
 
 def is_pitch(title: str) -> bool:
     """The Pitch an App segment: any chapter whose name says "pitch an app"."""
@@ -257,15 +270,15 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     """
     p = plan.get("pitch") or {}
     out = []
-    mv = r"\move(-900,{y},70,{y},0,300)\fad(0,300)"
+    mv = r"\move(-900,{y},%d,{y},0,300)\fad(0,300)" % GX
     a, b = start + 0.4, min(end, start + 6.0)
     out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},PitchK,,0,0,0,,{{{mv.format(y=70)}}}PITCH AN APP")
-    out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=150)}}}"
-               f"{captions._clean(p.get('app') or 'You pitch it. I build it.')}")
+    app = captions._clean(p.get('app') or 'You pitch it. I build it.')
+    out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=150)}{_fit(app, 70)}}}{app}")
     out.append(f"Dialogue: 2,{_ts(a + 0.5)},{_ts(b)},Role,,0,0,0,,{{{mv.format(y=250)}}}THE RULE: {PITCH_RULE}")
     if p.get("from") and end - start > 10:
         c, d = b + 0.6, min(end, b + 6.6)
-        slide = r"\move(-700,{y},90,{y},0,260)\fad(0,250)"
+        slide = r"\move(-700,{y},%d,{y},0,260)\fad(0,250)" % GX
         out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=860)}}}PITCHED BY")
         out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=920)}}}{captions._clean(p['from'])}")
     if p.get("verdict") and verdict_at is not None and start <= verdict_at < end:
@@ -276,6 +289,49 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
         c, d = max(start + 8, end - 9.0), end - 0.4
         out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Url,,0,0,0,,{{\\fad(300,300)}}PITCH YOURS IN {PITCH_RULE}  {PITCH_URL}")
     return out
+
+
+def _label(text: str, n: int = 40) -> str:
+    """A graphic's text for the report, cut at a word, not mid-word."""
+    return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "..."
+
+
+def graphics_boxes(ass_text: str) -> list[dict]:
+    """Where each graphic really lands: every Dialogue line is drawn alone by libass, once it has
+    slid into place, and its painted box (text, box, outline, shadow) measured. Plus the corner badge.
+    [{"style", "text", "box": [x0, y0, x1, y1]}]."""
+    head, _, body = ass_text.partition("[Events]")
+    fmt, *lines = [ln for ln in body.splitlines() if ln.strip()]
+    events = [ln.split(",", 9) for ln in lines if ln.startswith("Dialogue:")]
+    boxes = [{"style": "Badge", "text": "badge",
+              "box": [W - BADGE_XY[0] - BADGE_PX, BADGE_XY[1], W - BADGE_XY[0], BADGE_XY[1] + BADGE_PX]}]
+    if not events:
+        return boxes
+    slot = 1.5                                    # each line gets its own 1.5 s; measured 0.7 s in
+    seq = [f"Dialogue: {e[0].split(':', 1)[1].strip()},{_ts(k * slot)},{_ts(k * slot + slot - 0.1)},"
+           + ",".join(e[3:]) for k, e in enumerate(events)]
+    with tempfile.TemporaryDirectory() as work:
+        f = Path(work) / "one-by-one.ass"
+        f.write_text(head + "[Events]\n" + fmt + "\n" + "\n".join(seq) + "\n")
+        fps = 10
+        cmd = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=0x808080:s={W}x{H}:r={fps}:d={len(seq) * slot}",
+               "-vf", f"ass='{_ass_path(f)}':fontsdir='{_ass_path(FONTS_DIR)}',"
+                      f"select='eq(mod(n\\,{int(slot * fps)})\\,7)',format=gray",
+               "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pr:
+            for e in events:                      # one frame at a time: an episode can have 100+ lines
+                buf = pr.stdout.read(W * H)
+                if len(buf) < W * H:
+                    break
+                fr = np.frombuffer(buf, np.uint8)
+                ys, xs = np.nonzero((np.abs(fr.astype(np.int16) - 128) > 12).reshape(H, W))
+                if len(xs):
+                    boxes.append({"style": e[3], "text": _label(re.sub(r"\{[^}]*\}", "", e[9])),
+                                  "box": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]})
+            err = pr.stderr.read().decode(errors="replace").strip()
+        if pr.returncode:
+            raise ValueError(err[-200:] or f"ffmpeg exit {pr.returncode}")
+    return boxes
 
 
 def graphics_ass(plan: dict, words_edit: list[dict], chapters_edit: list[tuple[float, str]],
@@ -299,7 +355,7 @@ Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0
 Style: Cap,{DISPLAY_FONT},96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
 Style: PitchK,{DISPLAY_FONT},60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
 Style: Stamp,{DISPLAY_FONT},120,{cream},{cream},{red},{red},0,0,0,0,100,100,2,0,3,22,0,5,0,0,0,1
-Style: Url,{BODY_FONT},40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,8,0,0,60,1
+Style: Url,{BODY_FONT},40,{cream},{cream},{black},{black},1,0,0,0,100,100,4,0,3,12,0,8,0,0,72,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -307,10 +363,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # corner bug: the show badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
     t0, t1 = 2.5, 8.5
-    slide = r"\move(-420,{y},90,{y},0,260)\fad(0,250)"
+    slide = r"\move(-420,{y},%d,{y},0,260)\fad(0,250)" % GX
     from .studio import CURRENT as _studio
     host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
-    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}}}{host}")
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}{_fit(host, 86)}}}{host}")
     if role:
         out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
     # chapter cards (skip the first: it opens on the host lower third)
@@ -322,9 +378,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if i == 0:
             continue
         a, b = t + 0.4, t + 4.6
-        mv = r"\move(-700,{y},70,{y},0,280)\fad(0,300)"
+        mv = r"\move(-700,{y},%d,{y},0,280)\fad(0,300)" % GX
         out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},ChapK,,0,0,0,,{{{mv.format(y=70)}}}CHAPTER {i + 1}")
-        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=135)}}}{captions._clean(title)}")
+        name = captions._clean(title)
+        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=135)}{_fit(name, 70)}}}{name}")
     # big captions on the lines that matter
     for es, ee in emphasis_edit:
         rel = [w for w in words_edit if w["s"] >= es - 0.02 and w["e"] <= ee + 0.02]
@@ -780,6 +837,11 @@ def main(argv=None) -> int:
     vs = (plan.get("pitch") or {}).get("verdict_sentence")
     verdict_at = to_edit(by_id[vs]["s"]) if vs in by_id else None
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
+    try:
+        gfx_boxes = graphics_boxes(gfx.read_text())
+    except (subprocess.CalledProcessError, ValueError) as e:     # a check, never a reason to stop
+        print(f"  (graphics safe-area check skipped: {e})")
+        gfx_boxes = None
     main_final = work / "main_final.mp4"
     if not (args.reuse_main and main_final.exists()):
       # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
@@ -787,7 +849,7 @@ def main(argv=None) -> int:
       badge_in = len(inserts) + 2
       ins_in, last = [], "g"
       chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
-               + badge_overlay("g0", f"{badge_in}:v", "g", 118, "W-w-40", "36", 1.0) + ";")
+               + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0) + ";")
       for k, ins in enumerate(inserts):
           ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
           chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
@@ -859,6 +921,9 @@ def main(argv=None) -> int:
     level = movavg(level, sm)
     level *= np.minimum(1, t / 4.0)                                       # fade in
     level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
+    speech_to_music = playbook.speech_to_music_db(audio_all[bed_from:bed_from + len(bed)].mean(axis=1),
+                                                  bed.mean(axis=1) * level, venv,
+                                                  talk_end=int((main_end - bed_from)))
     audio_all[bed_from:bed_from + len(bed)] += bed * level[:, None]
     audio_all /= max(1.0, np.abs(audio_all).max() / 0.97)
     mix = work / "episode_audio.wav"
@@ -890,8 +955,9 @@ def main(argv=None) -> int:
         if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
             holds.append(round(held, 2))
             held = 0.0
-    meta.update({"title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
-                 "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds})
+    meta.update({"speech_to_music_db": speech_to_music, "title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
+                 "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds,
+                 "frame": [W, H], "graphics_boxes": gfx_boxes})
     pb = playbook.check_episode(meta, plan["title"], playbook._cold_open_text(clips))
     meta["playbook"] = [{"level": lvl, "rule": rid, "note": msg} for lvl, rid, msg in pb]
     print(playbook.report(pb))

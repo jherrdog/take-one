@@ -51,6 +51,56 @@ YouTube discovery. (A) https://www.lennysnewsletter.com/p/my-podcast-tech-stack-
 
 **Theo Von** - full episodes on main channel, 10-30 min clips on a second channel, plus Shorts. (B)
 
+## Measured from public episode pages [Dec 19]
+YouTube itself is blocked from our cloud machine, so day 2 measured what the shows publish: Lex Fridman's
+official transcript pages (chapter lists with timestamps). Sample: 6 episodes (Jensen Huang, Demis Hassabis 2,
+Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew Callaghan). Small sample, one show.
+- Conversation starts at 0:33, 1:09, 1:18, 2:06, 2:18, ~3:33: median ~1:40. (A, measured)
+- Cold-open highlight clip: 3 of 6 have one (Demis ~1:21 long incl. setup, Sundar ~2:08, Callaghan 0:36);
+  the others open straight on Lex's intro. So a cold open is common, not universal. (A, measured)
+- Chapters: 20-24 per episode whatever the length (2 h to 4 h 54 m), i.e. one every 5.8, 6.1, 6.9, 9.1, 12.3 min;
+  median ~6.9 min. Titles are short plain topics, 1-6 words ("Scaling laws", "Video games", "Mortality").
+- Sponsor reads: Lex's pages show none in the conversation; his intro says "check out our sponsors in the
+  description". One page puts a read near 1:24 (Jensen); unclear. (A, measured, partly unclear)
+
+**DOAC from its own team** (Georgie Holt, Flight Story, "How I Work" podcast, 2025-08-20; A, first-party):
+- Conversations are recorded for 6-8 hours, then edited down to 2-2.5 hours.
+- "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;
+  the "interest curve" decides what goes in the trailer (cold open) and the packaging, so editing is not
+  driven by staff taste. https://www.iheart.com/podcast/239-how-i-work-31072293/episode/bonus-behind-the-scenes-of-diary-of-a-ceo-how-the-team-built-48-ai-tools-and-saved-62000-hours-290218708
+  -> For us (C): the closest thing we have is Jeremy's own reactions and, later, YouTube's retention graph
+  for his episodes. The cold open should be built from the moments a real viewer reacts to, not the ones that
+  sound clever on paper.
+- An outside company, Longwave, edits "about 95%" of the main video; DOAC's team does intros and final
+  touches; iZotope RX for sound. (B, the editor's own marketing page)
+  https://www.wearelongwave.com/case-studies-post/case-study-the-diary-diary-of-a-ceo
+
+## Switching between people and angles [Dec 20]
+- No top show publishes its switching rules. The best numbers are auto-switch tools' presets (B, vendor):
+  podswitch "Balanced" = shortest shot 1.6 s, longest before a reaction/other angle 22 s; "Calm" 3 s / 35 s;
+  "Energetic" 1 s / 12 s. A switch lands a fraction of a second BEFORE the new speaker starts; after a pause the
+  shot goes to a listener (usually the last speaker); a reaction shot is placed where that listener isn't
+  talking; the wide shot is used when nobody leads. https://www.usepodswitch.com/how-it-works
+- "Two seconds is a common floor" for a shot (B, weak, a competitor's blog).
+  https://editbuddy.app/blog/autopod-multicam-alternative-premiere-pro
+- For Pastor Builds Apps (C): a calm, human show sits between Calm and Balanced: our LF-MAX-HOLD 30 s stays.
+  For guest episodes (Ep5 with Matt): follow the talker with a short hold before switching, cut to the
+  listener on real reactions and after pauses, never to someone saying "yeah". Not built yet in the long form.
+
+## Music under the talk [Dec 21]
+- No top show publishes whether it plays a bed under the conversation (Lex: none audible, B weak; DOAC uses
+  music in trailers, A). Unmeasured until we can analyse real episode audio.
+- BBC audience research: ~60% of viewers had trouble following speech in programmes; "percussive music and
+  music with lyrics playing over the dialog were especially troublesome"; the BBC suggests lowering music
+  4 dB after editing. (B, TV Technology 2013) https://www.tvtechnology.com/miscellaneous/the-importance-of-speech-intelligibility
+- Listeners prefer the voice ~5.5 dB above the level needed to just understand it when the background is music
+  (preferred speech-to-background ratios -6.1 to 15.6 dB across scenes; young, normal-hearing listeners only).
+  (A, Tang, Fazenda & Cox, Applied Sciences 8(1):59, 2018) https://www.mdpi.com/2076-3417/8/1/59/htm
+- Our bed: soft strings, cello and piano (no drums, no lyrics, matches the BBC point), set at -27 dBFS RMS and
+  ducked under speech. Measured on the synthetic test: voice 15 dB above the music while he talks.
+- New check (LF-MUSIC-UNDER-TALK, C): every episode now records the real speech-to-music ratio and flags it
+  under 10 dB. Jeremy asked for audible music (Dec 6), so the bed stays; this only guards clarity.
+
 ## What YouTube itself says (A) [Dec 18]
 1. "First 30 seconds" is a named retention metric; fix the first 30 s and make it match title + thumbnail;
    move strong material earlier. https://support.google.com/youtube/answer/9314415
@@ -66,6 +116,12 @@ YouTube discovery. (A) https://www.lennysnewsletter.com/p/my-podcast-tech-stack-
 6. 700M+ hours of podcasts watched on TVs in Oct 2025 (400M a year before): text must read at 10 ft and
    stay inside a TV-safe margin (the 10 ft part is our inference, C).
    https://blog.youtube/news-and-events/podcasts-living-room-in-2025/
+6b. The TV safe-area standard (day 5, A): EBU R 95 v1.1 (2017), "Safe areas for 16:9 television
+   production": action safe 3.5% and graphics safe 5% in from the top, bottom and sides. At 1920x1080 that
+   is 96 px left/right and 54 px top/bottom for any graphic. https://tech.ebu.ch/docs/r/r095.pdf
+   What we don't know (C): how many TVs still crop a YouTube picture today; smart-TV apps may show the full
+   frame. Staying inside costs almost nothing, so we follow the standard. Measured our own graphics before
+   the change: 13 of 14 episode graphics sat outside it (badge 56 px, chapter cards 40 px, name 22 px).
 7. MrBeast production memo (entertainment, not interviews): first minute is the most important; a
    re-engagement in minutes 1-3; "no dull moments"; endings abrupt to protect retention.
    https://simonwillison.net/2024/Sep/15/how-to-succeed-in-mrbeast-production/

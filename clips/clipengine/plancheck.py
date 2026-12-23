@@ -9,6 +9,7 @@ measure later on the finished short:
   * one layer of writing: no headline box over the captions
   * length after the tight jump cuts (reported; only under 6 s or over 90 s is a problem)
   * the first word (a warm-up word like "But", "So", "And" costs points; the gate trims it)
+  * the opener: a story set-up or throat-clearing in the first 3 s, vs a claim/result/number (SH-OPENER)
   * the hook headline: are its key words said in the first 2 s, or does the headline carry it alone?
   * the ending: is there a natural pause (0.5 s+) after the last word for the end beat, or does he
     run straight into the next line (the short then ends abruptly)?
@@ -23,6 +24,7 @@ import sys
 from pathlib import Path
 
 from .moments import normalize
+from .playbook import opener_note, rule
 from .quality import WARMUP
 from .shorts import segments
 
@@ -66,6 +68,11 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
     if first in WARMUP:
         out.append(("warn", f"opens on the warm-up word \"{kept[0]['w']}\" (the engine trims it; "
                             "better: start the clip on the line after it, or accept the trim)"))
+
+    t0 = kept[0]["s"]
+    note = opener_note([w["w"] for w in kept if w["s"] - t0 < rule("SH-OPENER")["window"]])
+    if note:
+        out.append(note)
 
     from .quality import banned_hits
     hits = banned_hits(" ".join(w["w"] for w in kept), c.get("title", ""), c.get("caption", ""), c.get("hook", ""),
