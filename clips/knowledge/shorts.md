@@ -129,6 +129,20 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   lines; C). **Kept.** The quality check now reads the real size from the captions file and warns under
   3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag the voice (same reason as day 4).
 
+## Speaking pace after pause cuts (day 6, 2026-12-23)
+- Question: our shorts cut pauses over 0.42 s (keeping a breath after sentences). Is there evidence on a pace
+  that is too fast?
+- Chen et al. 2024, Educational Psychology Review (A, 4 experiments, ~200 students each): lecture comprehension
+  held up to 2x playback (audio-only 2.5x not significantly worse); the authors still advise not past 2x.
+  https://link.springer.com/article/10.1007/s10648-024-09917-7
+- Zhou et al. 2024, Speech Prosody (A, one study): teachers speaking slower were liked slightly more
+  (driven by male students); clips averaged 3.71 syllables/s, pauses over 200 ms excluded.
+  https://discovery.ucl.ac.uk/id/eprint/10199389/1/zhou24b_speechprosody.pdf
+- Verdict: no change. Pause-cutting can't come near a comprehension limit, and the liking effect is small
+  and mixed. Kept: breath after a sentence, ~1 s end beat. No pace rule added (evidence too weak to build on).
+- Not covered here on purpose: the five questions for every short (stranger gets it, stop in 2 s, a line
+  they'd repeat, music missed if muted, send it to someone you respect): built in PR 37.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

@@ -126,3 +126,10 @@ Changed in the code: new clipengine/switcher.py (speaker turns from one mic per 
 rule LF-SWITCH; tests/switcher_selftest.py in CI. Removed a guest's name from the knowledge notes.
 Not tested on real footage. Still open: wire the switcher into the episode render once a two-mic,
 two-camera recording exists; real-episode measurements.
+
+## Day 6 - 2026-12-23, 11 AM ET (shorts)
+Question: is our pause-cut pace ever too fast? Two 2024 studies (A): comprehension holds to 2x speed;
+slower teachers liked slightly more. Verdict: no code change, evidence too weak for a rule (shorts.md).
+Left to PR 37 (another thread): the five questions for every short, incl. music.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).
