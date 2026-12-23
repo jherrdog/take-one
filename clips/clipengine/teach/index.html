@@ -64,7 +64,7 @@ section{margin-top:34px}h1+section{margin-top:14px}section>h2{margin-bottom:6px}
 .v .pl{position:absolute;inset:0;margin:auto;width:76px;height:76px;min-height:0;border-radius:50%;background:rgba(245,240,230,.94);box-shadow:none;display:grid;place-items:center;padding:0;pointer-events:none}
 .v .pl svg{width:30px;fill:#1a1a1a;margin-left:5px}.v.playing .pl,.v.wait .pl{display:none}
 .v .ld{position:absolute;left:0;right:0;bottom:46%;text-align:center;font-weight:600;display:none;text-shadow:0 1px 6px #000}.v.wait .ld{display:block}
-.v .ab{position:absolute;left:12px;top:12px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#F5F0E6;color:#1a1a1a;font:400 24px/1 Anton}
+.v .ab{position:absolute;left:12px;bottom:12px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:#F5F0E6;color:#1a1a1a;font:400 24px/1 Anton}
 .v .ab.b{background:var(--go)}
 .dock{flex:none;padding-top:10px;max-width:560px;width:100%;margin:auto;display:grid;gap:8px}
 .pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pick button{min-height:60px;font-size:19px}
@@ -229,7 +229,7 @@ function learned(){
   <section><label for="tell">Tell it something yourself</label><div class="talk"><textarea id="tell" placeholder="I never want…"></textarea></div><div style="margin-top:10px"><button data-do="tell">Add it</button></div></section>
   <section><h2>Rules for everyone</h2><p class="soft">These come first on every short. A lesson can't switch them off.</p><div class="chips">${EVERYONE.map(t=>`<span style="background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:22px;padding:8px 14px">${t}</span>`).join("")}</div></section>`}
 let editing="";
-function why(x){const n=parseInt(x.evidence);return x.from==="picks"?`${x.evidence}. ${n<3?"An early hint, not proven":"You keep choosing this"}`:x.from==="clip"?x.evidence:x.from==="love"?"From a short you love":"You said so"}
+function why(x){const[n,of]=(x.evidence||"").match(/\d+/g)?.map(Number)||[];return x.from==="picks"?`${x.evidence}. ${of<3?"An early hint, not proven":n/of<.7?"You lean this way, but it's close":"You keep choosing this"}`:x.from==="clip"?x.evidence:x.from==="love"?"From a short you love":"You said so"}
 
 function points(){return[...mine("scores"),...mine("reacts").filter(r=>r.done).map(r=>({at:r.at,score:r.score,title:D.clips[r.id]?.title||"Clip",batch:D.clips[r.id]?.batch}))].sort((a,b)=>a.at<b.at?-1:1)}
 function climb(){
