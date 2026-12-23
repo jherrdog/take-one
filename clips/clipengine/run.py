@@ -270,7 +270,7 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
     try:
         plans.write(r.root, {k: plan_path(r.root, k) for k in missing}, r.log)
     except plans.NoPlans as e:
-        why = str(e)
+        why = f"Claude tried to write the plans by itself and couldn't. {e}"
         r.log(f"  ✗ {why}")
         r.status["auto_plans"] = {"tries": last.get("tries", 0) + 1, "at": time.time(), "why": why}
         if why != last.get("why"):
@@ -283,10 +283,21 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
     return ""
 
 
+def outdated_plans(root: Path) -> list[str]:
+    """Plans written before the recording was transcribed again: sentence 136 may be a different line now."""
+    before, now_ = root / "Clips" / "transcript-before.json", root / "Clips" / "transcript.json"
+    try:
+        same = json.loads(before.read_text())["sentences"] == json.loads(now_.read_text())["sentences"]
+    except (OSError, ValueError, KeyError):
+        return []
+    plans = [] if same else [k for k in ("moments", "coldopen", "episode") if plan_path(root, k).exists()]
+    return [k for k in plans if plan_path(root, k).stat().st_mtime < now_.stat().st_mtime]
+
+
 def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
     note = root / "WAITING FOR CLAUDE.md"
     lines = [f"# {root.name}: waiting for Claude's plans", "",
-             *([f"Claude tried to write them by itself and couldn't. {why}", ""] if why else []),
+             *([why, ""] if why else []),
              "The transcript is done. Claude reads it and writes these, then the rest makes itself:", ""]
     lines += [f"- `{PLANS[k][0]}/{PLANS[k][1]}`: {PLANS[k][2]}" for k in missing]
     lines += ["", "In the project, say: **make the plans for " + root.name + "**.",
@@ -387,6 +398,16 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     if missing:
         why = write_plans(r, missing, background=not look_elsewhere)
         missing = [k for k in missing if not plan_path(root, k).exists()]
+    outdated = outdated_plans(root)
+    if outdated:
+        why = ("The recording was transcribed again after these plans were written, so their sentence numbers point at "
+               "the wrong lines: " + ", ".join(PLANS[k][1] for k in outdated) + ". They need to be written again.")
+        r.log("  ✗ " + why)
+        if r.status.get("outdated_plans") != outdated:
+            notify("The plans for " + root.name + " are out of date", "The recording was transcribed again. Say: make "
+                   "the plans for " + root.name)
+        missing += outdated
+    r.status["outdated_plans"] = outdated
     if missing:
         note = waiting_note(root, missing, why)
         first_time = r.status.get("state") != "waiting" or r.status.get("waiting_for") != "plans"

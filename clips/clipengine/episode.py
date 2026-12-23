@@ -25,6 +25,7 @@ import re
 import subprocess
 import tempfile
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
@@ -448,9 +449,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if TAGLINE:
             L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)}}{TAGLINE}")
         if SITE_LABEL:
-            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}{SITE_LABEL}")
+            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},890)\\fad(300,400)}}{SITE_LABEL}")
         if PITCH_URL:
-            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
+            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},970)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 
@@ -481,32 +482,32 @@ def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: floa
 
     A limiter at 4x the sample rate catches the peaks between samples, but AAC encoding can still push a sharp
     transient up by 2 dB (the 2026-12-18 pipeline test: -2.0 dB out of the limiter, 0.0 dBTP in the AAC file,
-    on the cold open's first hit). So the file is measured after encoding and, if it's off, made again with
-    the gain and the limiter corrected by what was measured (at most 3 tries; the best one is kept)."""
-    gain, limit, best = 0.0, 0.79, None
-    norm = _final_loudness(mix)   # a measured two-pass loudnorm first, so the first try is usually already right
-    for attempt in range(3):
-        tmp = out.with_name(f".{out.stem}-master{attempt}{out.suffix}")
-        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(mix), "-map", "0:v", "-map", "1:a",
-             "-af", f"{norm}volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
-                    "aresample=48000",
-             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest", "-movflags", "+faststart",
-             str(tmp)])
-        i, tp = _loudness(tmp)
-        miss = max(0.0, tp - ceiling + 0.2) * 3 + max(0.0, abs(i - lufs) - 0.5)
-        if best is None or miss < best[0]:
-            if best:
-                best[1].unlink(missing_ok=True)
-            best = (miss, tmp, i, tp)
-        else:
-            tmp.unlink(missing_ok=True)
-        if tp <= ceiling - 0.1 and abs(i - lufs) <= 0.5:
-            break
-        gain += max(-4.0, min(4.0, lufs - i))
-        if tp > ceiling - 0.2:
-            limit *= 10 ** (-(tp - ceiling + 0.4) / 20)
-    best[1].replace(out)
-    return best[2], best[3]
+    on the cold open's first hit). How much can't be known beforehand, so three strengths of limiter are encoded side
+    by side and measured, and the gentlest one that fits is kept. If none fits, one more round corrects from the best."""
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".master-") as d:
+        def attempt(name: str, gain: float, limit: float) -> tuple:
+            sound = Path(d) / f"{name}.m4a"
+            run(["ffmpeg", "-y", "-v", "error", "-i", str(mix), "-af",
+                 f"volume={gain:.2f}dB,aresample=192000,alimiter=limit={limit:.4f}:attack=1:release=50:level=false,"
+                 f"aresample={SR}", "-c:a", "aac", "-b:a", "192k", str(sound)])
+            i, tp = _loudness(sound)
+            fits = tp <= ceiling - 0.1 and abs(i - lufs) <= 0.5
+            miss = 0.0 if fits else 0.001 + max(0.0, tp - ceiling + 0.2) * 3 + max(0.0, abs(i - lufs) - 0.5)
+            return miss, -limit, sound, i, tp, gain
+
+        def best_of(name: str, gain: float, limits: list[float]) -> tuple:
+            with ThreadPoolExecutor(len(limits)) as pool:
+                return min(pool.map(lambda k: attempt(f"{name}{k}", gain, limits[k]), range(len(limits))))
+
+        best = best_of("a", lufs - _loudness(mix)[0], [0.79, 0.70, 0.62])     # one steady gain: no pumping
+        if best[0]:
+            limit = -best[1] * 10 ** (-max(0.0, best[4] - ceiling + 0.4) / 20)
+            best = min(best, best_of("b", best[5] + max(-4.0, min(4.0, lufs - best[3])), [limit, limit * 0.9]))
+        done = Path(d) / out.name
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(best[2]), "-map", "0:v", "-map", "1:a",
+             "-c", "copy", "-shortest", "-movflags", "+faststart", str(done)])
+        done.replace(out)
+    return best[3], best[4]
 
 
 def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
@@ -659,19 +660,6 @@ def fmt_chapter(t: float) -> str:
     m, s = divmod(rem, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
-
-
-def _final_loudness(wav: Path, target: str = "I=-14:TP=-1.5:LRA=11") -> str:
-    """A measured (two-pass, linear) loudnorm for the finished mix, as a filter prefix; '' if it can't measure."""
-    import re
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(wav), "-af",
-                        f"loudnorm={target}:print_format=json", "-f", "null", "-"], capture_output=True, text=True)
-    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
-    if not m:
-        return ""
-    j = json.loads(m.group(0))
-    return (f"loudnorm={target}:measured_I={j['input_i']}:measured_TP={j['input_tp']}:measured_LRA={j['input_lra']}"
-            f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true,aresample={SR},")
 
 
 def shot_job(work: Path, vin, at: float, crop: tuple, frame: int, nf: int, graphics: str, inserts: list[dict]):
@@ -876,6 +864,8 @@ def main(argv=None) -> int:
     gfx.write_text(graphics_ass(plan, words_edit, chapters_edit, emph_edit, main_len, verdict_at))
     try:
         gfx_boxes = graphics_boxes(gfx.read_text())
+        if not args.no_outro:
+            gfx_boxes += graphics_boxes(card_ass("outro", plan["title"], 12.0))[1:]     # [0] is the badge again
     except (subprocess.CalledProcessError, ValueError) as e:     # a check, never a reason to stop
         print(f"  (graphics safe-area check skipped: {e})")
         gfx_boxes = None

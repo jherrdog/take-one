@@ -71,6 +71,8 @@ def transcribe(audio_wav: Path, out_json: Path, model: str = "small.en", log=pri
     words = merge_split_tokens(words)
     data = {"duration": duration, "words": words, "speech_on": on}
     data["sentences"] = sentences(words)
+    if out_json.exists():      # plans point at sentence numbers: keep what the old numbers meant (run.py checks)
+        os.replace(out_json, out_json.with_name("transcript-before.json"))
     out_json.write_text(json.dumps(data, indent=0))
     write_readable(data, out_json.with_suffix(".txt"))
     return data
