@@ -24,6 +24,7 @@ from .studio import CURRENT as STUDIO
 RULES = Path(__file__).with_name("plans.md")
 TIMEOUT = 15 * 60
 MAX_TRIES, WAIT = 3, 30 * 60          # in the background: at most 3 tries, half an hour apart
+CORRECTIONS = 2                       # each one goes back with what the check found
 FRAMES, SECTIONS = {"wide", "medium", "tight", "xtight"}, set("ALSBCD")
 
 
@@ -101,13 +102,17 @@ def problems(key: str, plan: dict, transcript: dict) -> tuple[list[str], list[st
         if key == "moments":
             clips = plan["clips"]
             for c in clips:
-                known("clip", c["start_sentence"], c["end_sentence"])
+                for item in [*c["story"], *(c.get("turn") or []), *([c["key"]] if c.get("key") is not None else [])]:
+                    ref = item["s"] if isinstance(item, dict) else item
+                    known(c.get("title", "clip"), *(ref if isinstance(ref, list) else [ref]))
             if not clips:
                 must.append("there are no clips")
             if not must:
-                for c in normalize(plan, transcript)["clips"]:
+                ready = normalize(plan, transcript)["clips"]
+                for c in ready:
                     should += [f"{c.get('title')}: {msg}" for lvl, msg in
                                plancheck.check_clip(c, transcript["words"], transcript["sentences"]) if lvl != "ok"]
+                should += plancheck.check_batch(ready)
         elif key == "coldopen":
             for b in plan["bites"]:
                 known("bite", b["s"], *([b["e"]] if "e" in b else []))
@@ -131,34 +136,62 @@ def problems(key: str, plan: dict, transcript: dict) -> tuple[list[str], list[st
     return [f"{key}: {m}" for m in must], [f"{key}: {s}" for s in should]
 
 
+def leave_out_weak(plans: dict, transcript: dict) -> list[str]:
+    """Take out the shorts that still have something to fix (a short that can't stand alone isn't made), and keep
+    the publish plan's clip numbers pointing at the same shorts. Returns why, one line per short."""
+    clips = plans["moments"]["clips"]
+    why, new_number = [], {}
+    for n, (clip, ready) in enumerate(zip(clips, normalize(plans["moments"], transcript)["clips"]), 1):
+        bad = [msg for lvl, msg in plancheck.check_clip(ready, transcript["words"], transcript["sentences"]) if lvl == "fix"]
+        if bad:
+            why.append(f"{clip.get('title')}: {bad[0]}")
+        else:
+            new_number[n] = len(new_number) + 1
+    if not new_number:
+        raise NoPlans("No short passed the check: " + "; ".join(why[:3]))
+    if why:
+        plans["moments"]["clips"] = [clips[n - 1] for n in new_number]
+        publish = plans.get("publish") or {}
+        if isinstance(publish.get("clips"), dict):
+            publish["clips"] = {str(new_number[int(n)]): v for n, v in publish["clips"].items() if int(n) in new_number}
+        if publish.get("drip_order"):
+            publish["drip_order"] = [new_number[int(n)] for n in publish["drip_order"] if int(n) in new_number]
+    return why
+
+
 def write(root: Path, missing: dict[str, Path], log=print) -> None:
     """Have Claude write the missing plans ({key: file}) for one episode. Raises NoPlans; then nothing is written."""
     transcript = json.loads((root / "Clips" / "transcript.json").read_text())
-    keys, system = list(missing), brief(list(missing))
     prompt = f"Episode: {root.name}\n\n<transcript>\n{(root / 'Clips' / 'transcript.txt').read_text()}\n</transcript>"
-    plans = ask(prompt, system, keys)
-    checked = [problems(k, plans[k], transcript) for k in keys]
-    notes = [n for must, should in checked for n in must + should]
-    if notes:
-        log(f"  checking Claude's plans found {len(notes)} thing(s): asking for one correction")
+    plans = ask(prompt, brief(list(missing)), list(missing))
+    found = {k: problems(k, p, transcript) for k, p in plans.items()}
+    for _ in range(CORRECTIONS):
+        wrong = [k for k, (must, should) in found.items() if must or should]
+        if not wrong:
+            break
+        notes = [n for k in wrong for side in found[k] for n in side]
+        log(f"  checking Claude's plans found {len(notes)} thing(s): asking for a correction")
         try:
             better = ask(f"{prompt}\n\n<your_plans>\n{json.dumps(plans)}\n</your_plans>\n\nA check of your plans against "
-                         "the transcript found these. Return all the plans again with them fixed:\n- "
-                         + "\n- ".join(notes), system, keys)
-            rechecked = [problems(k, better[k], transcript) for k in keys]
-            if [sum(map(len, side)) for side in zip(*rechecked)] <= [sum(map(len, side)) for side in zip(*checked)]:
-                plans, checked = better, rechecked
+                         f"the transcript found these. Return {', '.join(wrong)} again, whole, with them fixed. Leave a "
+                         "short out rather than force it, and keep the clip numbers in publish matching moments:\n- "
+                         + "\n- ".join(notes), brief(wrong), wrong)
         except NoPlans as e:
             log(f"  the correction didn't come through ({e})")
-    must = [m for ms, _ in checked for m in ms]
+            break
+        for k in wrong:
+            again = problems(k, better[k], transcript)
+            if [len(side) for side in again] <= [len(side) for side in found[k]]:
+                plans[k], found[k] = better[k], again
+    must = [m for ms, _ in found.values() for m in ms]
     if must:
         raise NoPlans("Claude's plans didn't pass the check: " + "; ".join(must[:3]))
+    if "moments" in plans:
+        for w in leave_out_weak(plans, transcript):
+            log("  left out a short that didn't pass the check: " + w)
     for k, path in missing.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"picked_by": "claude", **plans[k]} if k == "moments" else plans[k],
                                   indent=1, ensure_ascii=False))
         os.replace(tmp, path)
-    for _, should in checked:
-        for s in should:
-            log("  worth a look: " + s)

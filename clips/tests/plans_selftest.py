@@ -39,7 +39,10 @@ for i, line in enumerate(text):
         t += 0.65
     sents.append({"id": i, "s": s0, "e": words[-1]["e"], "w0": w0, "w1": len(words) - 1, "text": line})
     t += 1.0
-GOOD = {"moments": {"clips": [{"start_sentence": 0, "end_sentence": 3, "title": "I almost quit", "caption": "One letter."}]},
+ASK = {"stranger": "Yes.", "stop": "I almost quit the show.", "repeat": "one letter changed my mind", "music": "Yes.", "send": "Yes."}
+CLIP = {"story": [[0, 3]], "title": "I almost quit", "caption": "One letter.", "context": "Year one of the show, no audience",
+        "turn": [2], "key": 2, "mood": "tender", "ask": ASK}
+GOOD = {"moments": {"clips": [CLIP]},
         "coldopen": {"title_lines": ["I almost", "quit"], "bites": [{"s": 2, "section": "A", "frame": "tight"}]},
         "episode": {"title": "I Almost Quit", "drop_sentences": [], "chapters": [[0, "Quitting"]]},
         "publish": {"title": "I Almost Quit", "description": "One letter.", "show_notes": "One letter."}}
@@ -95,6 +98,17 @@ check("all four plans written", all(R.plan_path(ep, k).exists() for k in R.PLANS
 check("Claude was asked once, with no tools and no API key", len(asked) == 1 and not asked[0]["key"]
       and asked[0]["args"][asked[0]["args"].index("--tools") + 1] == "")
 check("the transcript went in as material", "<transcript>\nS0000 I almost quit" in asked[0]["in"])
+
+
+weak = {**CLIP, "title": "Weak", "context": ""}
+two = {**GOOD, "moments": {"clips": [weak, CLIP]},
+       "publish": {**GOOD["publish"], "clips": {"1": {"caption": "weak"}, "2": {"caption": "kept"}}, "drip_order": [2, 1]}}
+ep, code, asked = episode("One weak short", says(two))
+kept, words_ = (json.loads(R.plan_path(ep, k).read_text()) for k in ("moments", "publish"))
+check("a short that can't stand alone goes back twice, then is left out", code == 0 and len(asked) == 3
+      and "no \"context\" line" in asked[1]["in"] and [c["title"] for c in kept["clips"]] == ["I almost quit"])
+check("and the posts still belong to the right shorts", words_["clips"] == {"1": {"caption": "kept"}}
+      and words_["drip_order"] == [1])
 
 
 def by_hand(ep):

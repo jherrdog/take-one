@@ -8,47 +8,56 @@ use: which moments, in what order, with what words. All sentence ids come from `
 
 ```json
 {
-  "picked_by": "claude",
   "clips": [
     {
-      "start_sentence": 42, "end_sentence": 47,
-      "title": "We almost cancelled the show",
-      "hook": "THE NIGHT WE NEARLY QUIT",
-      "caption": "Three weeks in, we almost pulled the plug. Here's what changed.",
-      "hashtags": ["#podcast", "#behindthescenes"],
-      "keywords": ["cancelled", "changed"],
-      "emphasis": [46],
-      "why": "clear stakes in the first line, payoff at 46"
-    },
-    {
-      "start_sentence": 88, "end_sentence": 90,
-      "title": "The one question we ask every guest",
-      "hook": "ONE QUESTION, EVERY GUEST",
-      "caption": "We ask every guest the same thing.",
-      "mood": "tender"
+      "title": "What if we treated everybody like that?",
+      "hook": "Treat everybody like this",
+      "caption": "I was 17, picking up trash, and I learned the thing I still use every day.",
+      "hashtags": ["#podcast", "#kindness"],
+      "context": "I was 17, picking up trash at a golf championship",
+      "story": [99, {"s": 124, "from": "I'm a"}, {"s": 125, "from": "I go to volunteer", "to": "golf championship"},
+                {"s": 135, "from": "what if"}, [138, 140]],
+      "turn": [135], "key": {"s": 135, "from": "what if"},
+      "mood": "lift",
+      "keywords": ["trash", "everybody"],
+      "ask": {"stranger": "Yes: the first line and the context say who and where.",
+              "stop": "I thought he was the coolest man alive.",
+              "repeat": "what if we just treat everybody like that?",
+              "music": "Yes: it opens up right after the key line.",
+              "send": "Yes: it's a true story with something to do tomorrow."}
     }
-  ],
-  "soundbites": [{"start_sentence": 120, "end_sentence": 120, "why": "strong single line"}]
+  ]
 }
 ```
 
-- *required*: `start_sentence`/`end_sentence` (one continuous stretch: one whole thought), `title`,
-  `caption`. `pieces` with times exist only to start or end on a word inside a sentence; pieces out of
-  recording order, or that skip more than 3 s, are flagged by the plan check.
-- `hook`: 3-7 words for the post title and cover, framing the clip (a number, a name or a surprise).
-  It is not drawn over the video: the short has one layer of writing, the captions.
-- `keywords`: 1-2 words shown in the accent color. `emphasis`: 0-2 sentence ids that get a held,
-  slightly tighter frame.
-- `drop_sentences`: false starts inside the range. `end_hold`: seconds to hold on the last reaction (1.0).
-- `mood`: the music under the short, picked from what's said: `"lift"` (hopeful, the default), `"tension"`
-  (a problem or an open question), `"tender"` (personal, quiet). Every short gets the studio's own composed
-  music (YouTube-safe) that builds toward the best line and lands with the last word, about 12 dB under the
-  voice ("2/3 the video, 1/3 music"). `music_db`: a +/- nudge. `music`: `"none"` to turn it off.
-- `end_beat`: seconds held after the last word (0.8; the quality check fails an ending under 0.6 s). `launch`: `true` for a pre-launch promo end tag.
-- `broll`: `[{"at": 44, "dur": 2.5, "video": "Raw/screen.mov"}]`: only real footage, never made-up images.
-- Picking rules: makes sense to a stranger; hook in under 2 s; looking into the lens in the first
-  second; start when it turns profound, stop when that thought ends; any length (6-90 s allowed,
-  usually 10-45 s); best line last; no two clips overlap. Fewer, better.
+About 5 shorts; fewer, better. **Each one stands alone**: one whole story a stranger gets with no backstory:
+set-up, turn, landing. How to plan one:
+
+1. Find the famous line, then go BACK for the line that sets it up; it's often a minute earlier.
+2. List the lines in `story`, in the order they were said, leaving out asides, repeats and false starts. Never
+   reorder, never join different stories, never let a cut change what the speaker meant. Read them in a row:
+   every line must follow from the one before.
+3. Open on the subject: never "He said", "It", "That's". The first two seconds are the reason to stop scrolling.
+4. End on the line that lands: the end of a sentence, never mid-thought, best where the speaker pauses.
+5. Answer the five questions in `ask`, honestly. If one can't be answered well, fix the story or drop the short.
+
+- *required*: `title`, `caption`, `story`, `context`, `turn`, `key`, `mood`, `ask`.
+- `story` entries: a sentence id, `[first, last]`, or `{"s": id or [first, last], "from": "first words", "to": "last
+  words"}` to use part of one. `from` and `to` are exact words from that sentence.
+- `context`: up to 10 plain, true words on screen for the first few seconds ("223 days into posting a video every
+  day"). It names who or where; a fact from the recording, not a teaser and not a repeat of the first line.
+- `ask`: `stranger` (would a stranger get it with no backstory?), `stop` (what makes them stop scrolling in the first
+  2 seconds: quote the short's opening words exactly), `repeat` (the one line they'd repeat to a friend: quote it
+  exactly, from inside this short), `music` (if it were muted, would you miss it?), `send` (would you send this to
+  someone you respect?).
+- The music is written to the story: something new on every `turn` (1-3 sentence ids), it lets go just before the
+  `key` line (the one that matters most) and opens up right after. `mood`: `"lift"` (hopeful, the default),
+  `"tension"` (a question left open), `"tender"` (personal, quiet).
+- `hook`: 3-7 words for the post title and cover; never drawn over the video, never more than was said. Vary how
+  the hooks open.
+- `keywords`: a few words shown in the accent color. `emphasis`: 0-2 sentence ids that get a held, slightly
+  tighter frame.
+- Any length the story needs (6-90 s allowed, usually 15-50 s). No two clips overlap.
 
 ## 2. `Clips/coldopen.json`: the cold open (~55-60 s, before the title)
 

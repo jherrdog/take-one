@@ -533,6 +533,8 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         fixes.append("warmup")
     for fx in fixes:
         if fx == "wider":
+            if not c.get("emphasis") and not c.get("push"):
+                continue              # already the widest this footage gives: a re-render would look the same
             if float(c.get("emph_zoom") or 9) <= 1.05:
                 if c.get("emphasis"):
                     c["emphasis"] = []

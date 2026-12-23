@@ -247,8 +247,12 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 
 1. Jeremy AirDrops the phone video (it lands in ~/Downloads). The helper files it into the Raw folder of the
    episode the PBA app last sent to Take One ("Record with Take One"), and makes the transcript.
-2. It stops and pings "Transcript ready", writing `<Episode>/WAITING FOR CLAUDE.md` and `run-status.json`
-   (`state: waiting, waiting_for: plans, missing: [...]`).
+2. With `"auto_plans": true` (studio.json) the Mac's own `claude` command writes the four plans right away
+   (`clipengine/plans.py`; its rules are `clipengine/plans.md`: change a plan's format there too). They're checked
+   against the transcript with `plancheck`, sent back up to twice, and a short that still can't stand alone is
+   left out. A plan that already exists is never touched. Then it carries on with step 4.
+   If Claude can't (signed out, limit reached, bad plans) it pings why, writes `<Episode>/WAITING FOR CLAUDE.md` and
+   `run-status.json` (`state: waiting, waiting_for: plans, missing: [...]`), and tries again half an hour later, 3 times.
 3. **"Make the plans for <Episode>"** = a thread stages `<Episode>/Clips/transcript.json` (+ .txt) from the Mac,
    writes the four plans exactly as in this runbook: `Clips/moments.json` (shorts; tight, launch tag while
    prelaunch), `Clips/coldopen.json`, `Clips/episode.json`, `Publish/publish-plan.json` (put `"drip_order"` in it
