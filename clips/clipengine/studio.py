@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -205,13 +206,15 @@ class Studio:
             for f in d.iterdir():
                 if f.suffix.lower() in (".ttf", ".otf", ".ttc"):
                     link = out / f.name
-                    if link.is_symlink() or link.exists():
-                        link.unlink()
+                    if link.exists() and link.samefile(f):
+                        continue
+                    # put in place in one step: another short may be rendering with this folder right now
+                    fresh = out / f".{os.getpid()}-{f.name}"
                     try:
-                        link.symlink_to(f)
+                        fresh.symlink_to(f)
                     except OSError:
-                        import shutil as sh
-                        sh.copy(f, link)
+                        shutil.copy(f, fresh)
+                    fresh.replace(link)
         return out
 
     # ---- generated assets -------------------------------------------------------------------
@@ -314,11 +317,10 @@ def preview(out: Path) -> list[Path]:
     """Pictures to check a studio's look before the first episode: badge, cover, cold-open end card,
     outro card, a thumbnail-style card. Uses the real renderers."""
     import subprocess
-    import shutil as sh
     out.mkdir(parents=True, exist_ok=True)
     made = []
     for src, name in ((CURRENT.badge_png(), "badge.png"), (CURRENT.cover_jpg(), "cover.jpg")):
-        sh.copy(src, out / name)
+        shutil.copy(src, out / name)
         made.append(out / name)
     from . import captions, episode
     from .brand import FONTS_DIR, CREAM, ffmpeg_color

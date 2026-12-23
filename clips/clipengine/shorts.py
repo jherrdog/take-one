@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -277,23 +278,24 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
     # zoompan moves in whole input pixels: give it ~1.6x the output size so a slow push is smooth
     k = max(1.0, 1.6 * W / win["w"])
     up_w, up_h = int(win["w"] * k) // 2 * 2, int(win["h"] * k) // 2 * 2
-    vf = (f"fps={FPS},crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f},"
-          f"scale={up_w}:{up_h}:flags=bicubic,"
-          f"zoompan=z='{zexpr}':x='{px:.4f}*(iw-iw/zoom)':y='{py:.4f}*(ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},"
-          f"setsar=1{grade}")
+    crop = f"fps={FPS},crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f}"
+    zoom = (f"scale={up_w}:{up_h}:flags=bicubic,"
+            f"zoompan=z='{zexpr}':x='{px:.4f}*(iw-iw/zoom)':y='{py:.4f}*(ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},setsar=1")
+    color, sharpen = grade.lstrip(",").split(",unsharp", 1)
+    inputs = ["-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path)]
+    # colour work happens on whichever is smaller, the source or the output: same look, half the time on 720p
+    first = win["w"] < W
+    size = f"{win['w']}:{win['h']}" if first else f"{W}:{H}"
     if calm_wall:
-        mask = person_mask(win, out.with_suffix(".mask.png"), z1)
-        fc = (f"[0:v]{vf},format=gbrp,split[fg0][bg0];"
-              f"[bg0]hue=s={WALL_SAT},colorchannelmixer=rr={WALL_DIM}:gg={WALL_DIM}:bb={WALL_DIM}[bg];"
-              f"[1:v]format=gray,scale={W}:{H}[m];[fg0]format=gbrap[fga0];[fga0][m]alphamerge[fg];"
-              f"[bg][fg]overlay=format=auto:shortest=1,format=yuv420p[v]")
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path),
-             "-loop", "1", "-i", str(mask), "-filter_complex", fc, "-map", "[v]",
-             "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
-             "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
-        return
-    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path),
-         "-vf", vf, "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+        inputs += ["-loop", "1", "-i", str(person_mask(win, out.with_suffix(".mask.png"), z1))]
+        color = (f"{color},format=gbrp,split[fg0][bg0];"
+                 f"[bg0]hue=s={WALL_SAT},colorchannelmixer=rr={WALL_DIM}:gg={WALL_DIM}:bb={WALL_DIM}[bg];"
+                 f"[1:v]format=gray,scale={size}[m];[fg0]format=gbrap[fga0];[fga0][m]alphamerge[fg];"
+                 "[bg][fg]overlay=format=auto:shortest=1,format=yuv420p")
+    steps = [crop, color, zoom] if first else [crop, zoom, color]
+    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex",
+         f"[0:v]{','.join(steps)},unsharp{sharpen},format=yuv420p[v]", "-map", "[v]",
+         "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
          "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
 
 
@@ -396,7 +398,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
     for i, w in enumerate(ws):
         cur.append(w)
         nxt = ws[i + 1] if i + 1 < len(ws) else None
-        if re.search(r"[.?!,;:]$", w["w"]) or nxt is None or nxt["s"] - w["e"] > 0.28:
+        if re.search(r"[.?!,;:]$", w["w"]) or nxt is None or nxt["s"] - w["e"] > 0.28 or nxt.get("cut"):
             runs.append(cur)
             cur = []
     if cur:
@@ -450,7 +452,7 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
             both = prev + p
             gap = p[0]["s"] - prev[-1]["e"]
             short = len(prev) <= 2 or len(p) <= 2
-            if short and gap < 0.6 and not re.search(r"[.?!]$", prev[-1]["w"]) and fits(both):
+            if short and gap < 0.6 and not p[0].get("cut") and not re.search(r"[.?!]$", prev[-1]["w"]) and fits(both):
                 merged[-1] = both
                 continue
         merged.append(p)
@@ -463,9 +465,9 @@ def phrases(words: list[dict], max_words: int = 8, max_chars: int = CAP_CHARS, m
         return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
 
     def joinable(p, q):
-        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
+        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and not (len(q) == 1 and re.search(r"[.?!]$", q[0]["w"])):
             return False                     # never run two sentences into one page
-        return fits(p + q)
+        return not q[0].get("cut") and fits(p + q)
 
     changed = True
     while changed:
@@ -612,7 +614,6 @@ def hum_notches(audio: Path, t0: float, t1: float, room_tone: tuple[float, float
     """Steady hum (a furnace, a fridge, mains buzz) shows up as narrow peaks in the quietest moments.
     Find them (40-1000 Hz) in the room tone, or else in the quietest second of this range, and notch them.
     Returns ffmpeg filters ('' when the room is clean)."""
-    import subprocess
     a, b = room_tone or (t0, t1)
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, a):.3f}", "-t", f"{max(0.5, b - a):.3f}",
                         "-i", str(audio), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
@@ -644,7 +645,6 @@ def hum_notches(audio: Path, t0: float, t1: float, room_tone: tuple[float, float
 
 
 def _integrated(path: Path, upto: float | None = None) -> float | None:
-    import subprocess
     r = subprocess.run(["ffmpeg", "-nostats", *(["-t", f"{upto:.3f}"] if upto else []), "-i", str(path),
                         "-map", "0:a", "-af", "ebur128", "-f", "null", "-"],
                        capture_output=True, text=True)
@@ -667,7 +667,6 @@ def _hit_loudness(final: Path, cdir: Path, target: float = -14.0) -> None:
 def stillest_moment(video: Path, t0: float, t1: float) -> float:
     """The calmest frame in [t0, t1] (least movement next to it): no blur from a moving hand or a word
     half-said. A cover is the first thing a scroller sees (MrBeast's whole point), so it must be clean."""
-    import subprocess
     t0, t1 = max(0.0, t0), max(t0 + 0.2, t1)
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{t1 - t0:.2f}", "-i", str(video),
                         "-vf", "fps=10,scale=90:160,format=gray", "-f", "rawvideo", "-"], capture_output=True)
@@ -784,6 +783,39 @@ def end_beat(segs: list[tuple[float, float]], words: list[dict], ring: float
     return segs[:-1] + [(s0, e0)], round(max(0.0, last + ring - e0), 3)
 
 
+def settle(segs: list[tuple[float, float]], words: list[dict], audio: Path, audio_offset: float
+           ) -> list[tuple[float, float]]:
+    """Where a cut lands between two words said in one breath, move it to the quietest instant between them:
+    word times are rough, and a cut 50 ms early turns "Championship" into "Champion"."""
+    def quiet(t: float, before: float, after: float) -> float:
+        a = max(0.0, t - before + audio_offset)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-t", f"{before + after:.3f}", "-i", str(audio),
+                              "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, np.float32)
+        if len(x) < 640:
+            return t
+        level = np.convolve(x * x, np.ones(320) / 320, "valid")
+        return a - audio_offset + (int(np.argmin(level)) + 160) / 16000
+
+    out = []
+    for k, (a, b) in enumerate(segs):
+        inside = [w for w in words if a <= (w["s"] + w["e"]) / 2 <= b]
+        if inside:
+            first, last = inside[0], inside[-1]
+            # a word is in by its middle: the cut never moves far enough to let its neighbour in
+            mid = lambda w: (w["s"] + w["e"]) / 2
+            floor = max((mid(w) for w in words if w["s"] < first["s"]), default=-1.0) + 0.01
+            ceiling = min((mid(w) for w in words if w["s"] > last["s"]), default=1e9) - 0.01
+            if any(0 <= first["s"] - w["e"] < 0.1 for w in words if w["s"] < first["s"]):
+                a = max(floor, quiet(first["s"], 0.10, 0.04))
+            if k + 1 < len(segs) and any(-0.02 <= w["s"] - last["e"] < 0.1 for w in words if w["s"] > last["s"]):
+                b = min(ceiling, quiet(last["e"], 0.03, 0.14))
+        if out and a < out[-1][1]:
+            a = out[-1][1]
+        out.append((a, max(b, a + 0.1)))
+    return out
+
+
 def hold_still(shot: Path, seconds: float, out: Path) -> int:
     """The last frame of the last shot, held for the end beat with a slow push so it never looks stuck.
     Returns the number of frames made."""
@@ -835,6 +867,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         segs += segments(words, a, b, set(clip.get("drop_sentences") or []), sentences,
                          float(clip.get("max_gap") or MAX_GAP), end_hold=hold)
     has_music = (clip.get("music") or "bed") != "none"
+    segs = settle(segs, words, audio, audio_offset)
     segs, held = end_beat(segs, words, float(clip.get("end_beat") or (RING_OUT if has_music else END_BEAT)))
     start, end = pieces[0][0], pieces[-1][1]
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
@@ -922,8 +955,17 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
+    def shoot(job):      # a shot that hasn't changed is kept: new words or music never wait for the picture
+        vid, *rest = job
+        out, made_from = job[5], job[5].with_suffix(".key")
+        key = repr((str(vid.path), vid.path.stat().st_mtime, rest))
+        if not (out.exists() and made_from.exists() and made_from.read_text() == key):
+            made_from.unlink(missing_ok=True)
+            render_shot(*job)
+            made_from.write_text(key)
+
     with ThreadPoolExecutor(max(2, (os.cpu_count() or 4) - 1)) as pool:     # the slow part: shots side by side
-        list(pool.map(lambda j: render_shot(*j), jobs))
+        list(pool.map(shoot, jobs))
     if held:
         parts.append(cdir / "hold.mp4")
         pos += hold_still(parts[-2], held, parts[-1]) / FPS
@@ -966,9 +1008,16 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         m = (w["s"] + w["e"]) / 2
         for a, b, p0 in remap:
             if a <= m < b:
-                cw.append({**w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
+                cw.append({**w, "at": m, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
+    # where a story skips an aside, the caption starts fresh, with a capital after a finished sentence
+    starts = [a for (_, b0), (a, _) in zip(pieces, pieces[1:]) if a - b0 > 0.3]
+    for before, w in zip([None, *cw], cw):
+        if before is None or any(before["at"] < a <= w["at"] for a in starts):
+            w["cut"] = before is not None
+            if before is None or _sentence_end(before["w"]):
+                w["w"] = w["w"][:1].upper() + w["w"][1:]
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, clip.get("context"),

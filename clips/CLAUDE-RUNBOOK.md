@@ -102,6 +102,8 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   3. Open on the subject: never "He said", "It", "That's". The first two seconds are the reason to stop scrolling.
   4. `context`: up to 10 plain, true words at the top left for the first 3.5-6 s ("223 days into posting a video every
      day"). It names who or where; it's a fact from the recording, not a teaser and not a repeat of his first line.
+     Look at the raw picture under every line first: graphics already burned into a recording (a banner, a quoted
+     comment) end up under the captions. Leave those lines out.
   5. Answer **Jeremy's five questions** in `ask`, honestly, for every short. If one can't be answered well, fix the story
      or drop it: *Would a stranger get it with no backstory? What would make me stop scrolling in the first 2 seconds?*
      (`stop`: quote the opening words) *What's the one line they'd repeat to a friend?* (`repeat`: quote it) *If I muted
