@@ -32,9 +32,10 @@ How a real episode shoot looks on his Mac, and what the engine does with it by i
 4. Write `Clips/moments.json`:
    ```json
    {"picked_by": "claude-thread",
-    "clips": [{"start_sentence": 12, "end_sentence": 19, "title": "...", "caption": "...", "hashtags": ["#..."], "why": "..."}],
+    "clips": [{"story": [[12, 14], 17, 19], "context": "...", "turn": [17], "key": 19, "ask": {"...": "..."}, "title": "...", "caption": "...", "hashtags": ["#..."]}],
     "soundbites": [{"start_sentence": 40, "end_sentence": 40, "why": "..."}]}
    ```
+   Every key is explained under "Shorts: the house style" below. Run `plancheck` before rendering.
 5. Re-render: `make-clips.sh "<take folder>" --moments "<take folder>/Clips/moments.json"` (transcript is cached).
 6. Update Show HQ's db doc `hq/main` (artifact NU6kpxxadZhkx7Ub2GroP1): on the episode, set `clips` to the list of {title, caption, hashtags, file, length, start} from `Clips/clips.json`, and `stage`.
 
@@ -91,30 +92,53 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   a slow ~3.5% push over each thought; a held, slightly tighter frame only on the plan's `emphasis` lines.
 - **Jump cuts remove dead air** (pauses over 0.42 s), but a breath stays after a finished sentence and the last line
   holds ~1 s on his reaction (`end_hold`).
-- **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
-  broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
-  First words are on screen from frame 1.
-- **One thought, one layer of writing** (Jeremy, 2026-12-18: the first FYP shorts "drag on", read "like non
-  sequiturs", and had "writing on top of writing"): each short is ONE profound thought, a sentence or two (sometimes a
-  few). Start it where it gets profound, stop it where that thought ends; any length, never forced. One continuous
-  range in recording order: no `pieces` from different moments, no dropped ideas in the middle. About 5 per episode.
-  The captions are the only writing on screen: `hook` (3-7 words) is the post's title and the cover's words, never a
-  box over the video. `plancheck` refuses reordered or skipping pieces, `hook_box`, and mid-sentence endings.
+- **It stands alone** (Jeremy, 2026-12-23: "it feels like every one, there's a bigger story going on that you're not
+  really sure what it is... I think that should be a rule"). Each short is ONE whole story a stranger gets with no
+  backstory: set-up, turn, landing. How to plan one (`moments.json`, format below):
+  1. Find the famous line, then go BACK for the line that sets it up; it's often a minute earlier.
+  2. List the lines in `story`, in the order he said them, leaving out asides, repeats and false starts. Never reorder,
+     never join different stories, never let a cut change what he meant. Read them aloud in a row: every line must
+     follow from the one before (that's what stopped the first set reading "like non sequiturs").
+  3. Open on the subject: never "He said", "It", "That's". The first two seconds are the reason to stop scrolling.
+  4. `context`: up to 10 plain, true words at the top left for the first 3.5-6 s ("223 days into posting a video every
+     day"). It names who or where; it's a fact from the recording, not a teaser and not a repeat of his first line.
+     Look at the raw picture under every line first: graphics already burned into a recording (a banner, a quoted
+     comment) end up under the captions. Leave those lines out.
+  5. Answer **Jeremy's five questions** in `ask`, honestly, for every short. If one can't be answered well, fix the story
+     or drop it: *Would a stranger get it with no backstory? What would make me stop scrolling in the first 2 seconds?*
+     (`stop`: quote the opening words) *What's the one line they'd repeat to a friend?* (`repeat`: quote it) *If I muted
+     the music, would I miss it? Would I send this to someone I respect?*
+  ```json
+  {"title": "What if we treated everybody like Tiger Woods?", "hook": "Treat everybody like this",
+   "context": "I was 17, picking up trash at the PGA Championship", "mood": "lift",
+   "story": [99, {"s": 124, "from": "I'm a"}, {"s": 125, "from": "I go to volunteer", "to": "PGA Championship"},
+             {"s": 135, "from": "what if"}, 140],
+   "turn": [135], "key": {"s": 135, "from": "what if"}, "keywords": ["baller", "trash", "everybody"],
+   "ask": {"stranger": "...", "stop": "I thought Tiger Woods was a baller.", "repeat": "what if we just treat everybody like that?",
+           "music": "...", "send": "..."}}
+  ```
+  A `story` entry is a sentence id, `[first, last]`, or `{"s": id or [first, last], "from": "first words", "to": "last words"}`.
+  `plancheck` refuses reordered lines, a missing `context`, an unanswered question, and quotes that aren't really said.
+- **Captions**: Inter Bold 78 px, white with a solid dark edge, a whole phrase at a time (up to 8 words on one or two
+  lines), broken where he breathes, names kept together; one `keywords` word in the brand accent; no bounce, no
+  flashing. That's what Furtick, Fisher and Diary of a CEO do (measured 2026-12-23, `knowledge/shorts.md`).
+  First words are on screen from frame 1. They are the only running text: `hook` is the post's title and the cover's
+  words, never a box over the video.
 - **Full PBA badge** top right from the first frame (x 874, y 214, 150 px: below the apps' top icons).
 - **Sound**: rumble/hiss cleanup, gentle de-ess and compression, then -14 LUFS (one-pass loudnorm lands low; it's nudged).
   Voice presets (`voice`): "phone" (iPhone mic across a room) or "mv7" (the MV7+ close up; default when the sound
   comes from Take One's mic). Steady hum (the basement furnace) is found automatically in the room tone (or the
   quietest second) and notched out (`hum_notches`).
-- **Music** (house rule, 2026-12-19: "2/3 the video, 1/3 music that moves it along"): every short gets the
-  show's own composed music (coldopen.story_score, FluidR3, so it's safe on YouTube). It follows the story: sparse
-  under the first lines, building (piano picks up, a low pulse comes in) toward the best line, landing on the home
-  chord with the last word and lifting after it. It dips a little under his words and breathes up in pauses, and it
-  is set about 12 dB under his voice while he talks (measured from the stems, not guessed). Set `"mood"` per clip
-  from what's said: `"lift"` (hopeful, the default), `"tension"` (a problem, a question left open), `"tender"`
-  (personal, quiet). `"music_db"`: +/- nudge. `"music": "none"` only when the team asks. The gate fails music
-  closer than 6 dB to his voice and turns it down.
-- **Ending**: the last word always lands: at least 0.8 s after it (`end_beat`). If he runs straight into his next
-  sentence, the picture holds on him while that sound fades (never captioned). The gate fails an ending under 0.6 s.
+- **Music with a point** (Jeremy, 2026-12-23: "it's got to really add. It's got to build. It's got to really have a
+  point"; still "2/3 the video, 1/3 music"). `clipengine/score.py` writes it to the story and plays it with real recorded
+  piano, cellos, violas, violins, bass and drum (CC0, so it's safe on YouTube; `instruments/README.md`):
+  sparse under the opening, something new on every `turn`, everything lets go just before the `key` line so it stands
+  nearly bare, then the full harmony opens right after it and rings out. Set `turn` (1-3 sentences) and `key` (the line
+  that matters most) for every short; `"mood"`: `"lift"` (hopeful, default), `"tension"` (a question left open),
+  `"tender"` (personal, quiet). It sits 9 dB under his voice while he talks, measured. `"music_db"`: +/- nudge.
+  `"music": "none"` only when the team asks. The gate fails music closer than 6 dB and turns it down.
+- **Ending**: the last word always lands: the picture runs until his next word, then holds on the last frame while the
+  music rings out (1.9 s in all; 0.8 s with no music). The gate fails an ending under 0.6 s.
 - **Look** (`look`): "phone" = a touch of contrast and warmth, and a calmer wall (outside a soft head-and-shoulders
   matte from the face box, the background is desaturated to 50% and dimmed 14%; `"calm_wall": false` turns it off).
   "studio" (default with two phones) = tuned for the basement at 3300K: deep but not crushed blacks, orange left alone,
@@ -125,8 +149,6 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
 - **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
   or AI illustrations: they read as fake. A sharp website scroll = full-page Playwright screenshot + an eased crop.
-- `pieces` only to start a range just after a filler ("Like,", "And", "But") inside the same thought, in order; the
-  0.07 s lead pulls a filler in otherwise.
 - **Best line last** (Jefferson Fisher's rule), and the **first second must show him looking into the lens**: check the
   first frames; a look-away in the opening is a reason to start elsewhere or drop the short.
 - Only the best: cut any short that wouldn't stop a stranger's scroll. Score each round 1-10 honestly against "Jeremy's
@@ -136,7 +158,7 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 
 `clipengine/quality.py` runs automatically on every house-style short (render.py). It measures the finished
-file: hook on frame 1 / talking at once / no warm-up word / hook words said in the first 2 s; looking at the lens
+file: talking at once / no warm-up word; stands alone (opens on its subject, a context line on screen); looking at the lens
 in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
 frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
 in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,

@@ -3,20 +3,20 @@
 the house bar (2026-12-10/11): keep it them, human and real, at the standard of the great creators
 (Wes Huff, Riley Brown, Jefferson Fisher, Diary of a CEO). His notes on earlier rounds turned into checks:
 
-  hook        his claim is on screen from the first frame, he starts talking at once, no warm-up word
-              ("So", "Um", "And"), and the first thing he says carries the hook's words
+  hook        talking starts at once, with no warm-up word ("So", "Um", "And")
+  alone       it opens on its subject and a plain line on screen says where we are (SH-STAND-ALONE)
   opening     he is looking at the lens in the first second (a short that opens looking down or away dies)
   framing     no odd close-ups, nothing of the face or head cut off, the badge never sits on the speaker's face
   captions    every caption page fits the frame, sits in the apps' safe zone, stays long enough to read,
-              never covers the speaker's face; the hook headline never covers the speaker's face
+              never covers the speaker's face
   audio       -14 LUFS (+-1), peaks under -1 dBTP, an even level (no loud/quiet swings), no long dead air
   badge       the full show badge is in the top-right corner at the start, middle and end
   calm        no flashing (big brightness jumps), no black frames: no gizmos and gadgets
   length      one whole thought: any length from 6 to 90 s
   ending      at least 0.6 s after the last word (cut off sooner = a fail, fixed by holding longer),
               ending on a finished sentence
-  music       the show's own music sits about 12 dB under the voice while they talk (felt, never over
-              the words); closer than 6 dB, or 4 dB louder than planned, is a fail (turned down and re-made)
+  music       the show's own music sits about 9 dB under the voice while they talk (felt, never over the
+              words); closer than 6 dB, or 3 dB louder than planned, is a fail (turned down and re-made)
 
 What a machine can and can't know (truth first): these checks MEASURE the finished file. They catch every
 mistake the host has called out so far. They can't feel whether a line is moving or funny; that part of the
@@ -33,7 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .playbook import rule
+from .playbook import SHORT_QUESTIONS, rule, stand_alone
 
 
 import numpy as np
@@ -222,8 +222,9 @@ def _text_width(text: str, font: Path, size: int, spacing: float = 0.0) -> float
 # style -> (font file, size, letter spacing, box padding each side, line height)
 def _styles():
     from .brand import FONTS_DIR, DISPLAY_FILE
-    return {"Cap": (FONTS_DIR / "Inter-Bold.otf", 90, 0, 6, 100),
-            "Hook": (DISPLAY_FILE, 118, 1, 22, 150),
+    from .shorts import CAP_SIZE, CONTEXT_SIZE
+    return {"Cap": (FONTS_DIR / "Inter-Bold.otf", CAP_SIZE, 0, 6, round(CAP_SIZE * 1.1)),
+            "Context": (FONTS_DIR / "Inter-Bold.otf", CONTEXT_SIZE, 0, 18, round(CONTEXT_SIZE * 1.1)),
             "TagName": (DISPLAY_FILE, 84, 1.5, 16, 110),
             "Tag": (FONTS_DIR / "Inter-Bold.otf", 40, 1.5, 16, 48)}
 
@@ -261,13 +262,9 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     checks.append(_ck("banned_words", "No banned words", "fail" if hits else "pass",
                       f"says \"{', '.join(hits)}\" (this show's rule: never on anything it makes)" if hits else "clear"))
 
-    # hook: claim on screen from frame 0, talking at once, no warm-up word, first words carry the hook
-    hook_ev = [c for c in caps if c["style"] == "Hook"]
+    # hook: talking at once, no warm-up word
     first_w = words[0] if words else None
     issues, level = [], "pass"
-    if len(hook_ev) and caps and any(c["style"] == "Cap" and c["s"] < hook_ev[0]["e"] for c in caps):
-        issues.append("a headline sits over the captions (two layers of writing)")
-        level = "fail"
     if first_w and first_w["s"] > 0.6:
         issues.append(f"first word comes at {first_w['s']:.1f} s")
         level = "fail" if first_w["s"] > 1.2 else max(level, "warn", key=PENALTY.get)
@@ -275,17 +272,16 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     if bare in WARMUP:
         issues.append(f"opens on a warm-up word (\"{first_w['w']}\")")
         level = "fail"
-    if hook_ev and clip.get("hook") and words:
-        stop = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
-        hw = {re.sub(r"[^a-z0-9]", "", x.lower()) for x in clip["hook"].split()} - stop - {""}
-        said = {re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words if w["s"] < 2.0}
-        said |= {re.sub(r"[^a-z0-9]", "", w["w"].lower().replace(",", "")) for w in words if w["s"] < 2.0}
-        if hw and not (hw & said):
-            issues.append("the first 2 s don't say the hook's words (the headline carries it alone)")
-            level = max(level, "warn", key=PENALTY.get)
     checks.append(_ck("hook", "Hook in the first 2 seconds", level,
-                      "; ".join(issues) or f"headline on frame 1, talking starts at {first_w['s'] if first_w else 0:.1f} s",
+                      "; ".join(issues) or f"talking starts at {first_w['s'] if first_w else 0:.1f} s",
                       "warmup" if bare in WARMUP else None))
+
+    # stands alone: what the opening words and the line on screen say (the rest is judged when it's planned)
+    if words and clip.get("story"):
+        alone = stand_alone(" ".join(w["w"] for w in words), clip.get("context") or "")
+        checks.append(_ck("stand_alone", "Stands alone: a stranger gets it", "fail" if any(a == "fix" for a, _ in alone)
+                          else "warn" if alone else "pass",
+                          "; ".join(m for _, m in alone) or f"opens on its subject; \"{clip['context']}\" says where we are"))
 
     # faces: opening, framing. A box far from his usual size is a hand, a poster or the mic: left out.
     fs = faces(video)
@@ -345,7 +341,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
             if name in st:
                 font, _, sp, pad, lh = st[name]
                 st[name] = (font, size, sp, pad, round(lh * size / _styles()[name][1]))
-        wide, unsafe, fast, on_face, hook_face, buttons = [], [], [], [], [], []
+        wide, unsafe, fast, on_face, buttons = [], [], [], [], []
         right_clear = rule("SH-SAFE-ZONES")["right"]
         for c in caps:
             font, size, sp, pad, lh = st.get(c["style"], st["Cap"])
@@ -355,18 +351,18 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                     wide.append(ln)
                 elif c["style"] == "Cap" and W / 2 + tw / 2 > W - right_clear:
                     buttons.append(ln)          # centred line running under the like/comment/share column
-            top = c["y"] - lh * len(c["lines"]) / 2
-            bot = c["y"] + lh * len(c["lines"]) / 2
+            tall = lh * len(c["lines"])
+            top = c["y"] - (pad if c["style"] == "Context" else tall / 2)       # the context line hangs from its top
+            bot = top + tall + (2 * pad if c["style"] == "Context" else 0)
             if top < SAFE_TOP or bot > SAFE_BOTTOM:
                 unsafe.append(" ".join(c["lines"]))
-            if c["style"] in ("Cap", "Hook"):
-                during = [f for f in fs if f and c["s"] <= f["t"] <= c["e"]]
-                chin = max((f["y1"] for f in during), default=0)
-                # covering his mouth or chin, not just touching the bottom of the face box
-                if len(during) >= 2 or (during and c["e"] - c["s"] < 0.5):
-                    chin = float(np.median([f["y1"] for f in during]))
-                if during and top < chin - 0.2 * float(np.median([f["h"] for f in during])):
-                    (on_face if c["style"] == "Cap" else hook_face).append(" ".join(c["lines"]))
+            during = [f for f in fs if f and c["s"] <= f["t"] <= c["e"]]
+            if during and c["style"] in ("Cap", "Context"):
+                tall = float(np.median([f["h"] for f in during]))
+                eyes, chin = (float(np.median([f[k] for f in during])) for k in ("y0", "y1"))
+                # over the mouth or chin (captions), or over the forehead and eyes (the context line)
+                if top < chin - 0.2 * tall if c["style"] == "Cap" else bot > eyes + 0.1 * tall:
+                    on_face.append(" ".join(c["lines"]))
             if c["style"] == "Cap":
                 n = len(" ".join(c["lines"]).split())
                 if c["e"] - c["s"] < (0.3 if n == 1 else 0.45) or n / max(0.01, c["e"] - c["s"]) > 6.5:
@@ -378,11 +374,9 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         if unsafe:
             issues.append(f"{len(unsafe)} outside the apps' safe zone")
             lvl = "fail"
-        if on_face or hook_face:
-            issues.append(f"{len(on_face) + len(hook_face)} cover the speaker's face"
-                          + (" (the hook headline)" if hook_face else ""))
+        if on_face:
+            issues.append(f"{len(on_face)} cover the speaker's face (\"{on_face[0]}\")")
             lvl = "fail"
-            fix = fix or ("hook_lower" if hook_face else None)
         if buttons:
             issues.append(f"{len(buttons)} line(s) run under the apps' like/comment buttons (\"{buttons[0]}\")")
             lvl = max(lvl, "warn", key=PENALTY.get)
@@ -466,14 +460,14 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # music: there to be felt and moving the story along, never over the words
     mu = clip.get("_music") or {}
     if mu.get("music_stem") and mu.get("voice_stem"):
-        upto = mu.get("talk_end")
+        upto, point = mu.get("talk_end"), rule("SH-MUSIC-POINT")
         v, m = _lufs(Path(mu["voice_stem"]), upto), _lufs(Path(mu["music_stem"]), upto)
         if v is None or m is None:
             checks.append(_ck("music", "Music under the words, never over them", "warn", "couldn't measure the music"))
         else:
-            gap, want = v - (m + float(mu.get("music_gain_db") or 0)), float(mu.get("music_gap") or 12)
+            gap, want = v - (m + float(mu.get("music_gain_db") or 0)), float(mu.get("music_gap") or point["gap"])
             lvl, fix, why = "pass", None, f"{gap:.0f} dB under the voice while they talk (aim {want:.0f})"
-            if gap < want - 4 or gap < 6:
+            if gap < want - 3 or gap < point["too_loud"]:
                 lvl, fix, why = "fail", "music_down", f"music only {gap:.0f} dB under the voice: it competes with the words"
             elif gap > want + 5:
                 lvl, why = "warn", f"music {gap:.0f} dB under the voice: too quiet to feel"
@@ -555,14 +549,11 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
                 continue
             c["cap_min_page"] = 0.5
             done.append("joined caption pages that flashed by too fast")
-        elif fx == "hook_lower":
-            c["hook_y"] = int(c.get("hook_y") or 1150) + 70
-            done.append("moved the headline lower, off the speaker's face")
         elif fx == "narrow_captions":
-            c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
+            c["cap_chars"] = max(20, int(c.get("cap_chars") or 38) - 6)
             done.append("shorter caption lines")
         elif fx == "longer_end":
-            if float(c.get("end_beat") or 0.8) >= 1.2:
+            if float(c.get("end_beat") or 0) >= 1.2:
                 continue
             c["end_beat"] = 1.2
             done.append("held longer after the last word, so it lands")
@@ -694,6 +685,9 @@ def readme_section(name: str, res: dict) -> str:
         lines.append(f"- {ICON[c['level']]} {c['label']}: {c['detail']}")
     if q.get("fixed"):
         lines += ["", "Fixed automatically before you saw it: " + "; ".join(q["fixed"]) + "."]
+    if res.get("ask"):
+        lines += ["", "Your five questions, answered when it was planned:"]
+        lines += [f"- {question} {res['ask'].get(key, '')}" for key, question in SHORT_QUESTIONS.items()]
     lines += ["", f"Why not higher: {'; '.join(q['ceiling_why'])}"
               + (f"; checks cost {q['lost']:g}." if q["lost"] else "."), ""]
     return "\n".join(lines)
