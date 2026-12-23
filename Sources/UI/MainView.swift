@@ -272,6 +272,16 @@ struct RecordControls: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            buttons
+            if let err = model.errorMessage {
+                Text(err).font(.caption).foregroundStyle(.red).lineLimit(6).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var buttons: some View {
         HStack(spacing: 10) {
             Button {
                 model.toggleRecording()
@@ -295,12 +305,6 @@ struct RecordControls: View {
             }
             Spacer()
         }
-        .overlay(alignment: .bottomLeading) {
-            if let err = model.errorMessage {
-                Text(err).font(.caption).foregroundStyle(.red).offset(y: 22).lineLimit(2)
-            }
-        }
-        .padding(.bottom, model.errorMessage == nil ? 0 : 18)
     }
 
     private var buttonTitle: String {
