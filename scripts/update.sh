@@ -75,10 +75,19 @@ sign() {  # sign APP with this Mac's key
   codesign --verify --strict "$app"
 }
 
+# Leftovers from earlier updates: an old copy kept aside during a swap that didn't finish, and the copies of
+# this script Take One runs from the temporary folder. Nothing of the current app or its settings is touched.
+tidy() {
+  local app="${1:-/Applications/Take One.app}" tmp="${TMPDIR:-/tmp}"
+  local d; for d in "$app".old-*; do [[ -d "$d" && -d "$app" ]] && rm -rf "$d"; done
+  find "$tmp" -maxdepth 1 -name 'take-one-update-*.sh' -mtime +1 -delete 2>/dev/null || true
+}
+
 stage() {
   local zip="" t
   [[ "${1:-}" == "--zip" ]] && zip="$2"
-  t="$(mktemp -d)"
+  t="$(mktemp -d)"; STAGE_TMP="$t"
+  trap 'rm -rf "${STAGE_TMP:-}"' EXIT          # a failed download never leaves a half copy behind
   if [[ -z "$zip" ]]; then
     log "Downloading the latest Take One…"
     curl -fsSL --retry 3 -o "$t/TakeOne.zip" "$BASE/TakeOne.zip"
@@ -125,6 +134,9 @@ swap() {
     front) open "$app" ;;
     back) open -g "$app" ;;
   esac
+  tidy "$app"
+  # Take One runs this from a copy in the temporary folder: remove that copy too.
+  case "$(basename "$0")" in take-one-update-*.sh) rm -f "$0" ;; esac
 }
 
 cmd="${1:-install}"; shift || true
