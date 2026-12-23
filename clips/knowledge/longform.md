@@ -83,9 +83,21 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
   talking; the wide shot is used when nobody leads. https://www.usepodswitch.com/how-it-works
 - "Two seconds is a common floor" for a shot (B, weak, a competitor's blog).
   https://editbuddy.app/blog/autopod-multicam-alternative-premiere-pro
-- For Pastor Builds Apps (C): a calm, human show sits between Calm and Balanced: our LF-MAX-HOLD 30 s stays.
-  For guest episodes (Ep5 with Matt): follow the talker with a short hold before switching, cut to the
-  listener on real reactions and after pauses, never to someone saying "yeah". Not built yet in the long form.
+- For this show (C): a calm, human show sits between Calm and Balanced: our LF-MAX-HOLD 30 s stays.
+- Day 6 [Dec 23], documented tool settings (A, vendor docs):
+  - DaVinci Resolve 20 Multicam SmartSwitch: finds the active speaker from audio plus video cues such as lip
+    movement; settings Minimum Edit Duration, Edit Change Delay, Wide Angle Frequency (low/medium/high),
+    optional wide shot for intro/outro and silences; meant as a first pass. No defaults published.
+    https://documents.blackmagicdesign.com/SupportNotes/DaVinci_Resolve_20_New_Features_Guide.pdf
+  - FireCut defaults: minimum shot 2 s (range 0.5-5), cut offset 0 s, wide shots 0%, cutaways on: max shot 60 s,
+    cutaway 2-4 s; optional mute of off-screen speakers. https://learn.firecut.ai/features/multi-track/multi-track-video-editing
+  - Descript users (B): automatic multicam makes "split-second scenes" when someone says "yes" or "mm-hmm";
+    350+ scenes in an hour. https://feedback.descript.com/feature-requests/p/automatic-multicam-force-minimum-scene-cut-length
+  - Built: clipengine/switcher.py (rule LF-SWITCH): cut on the change, ignore interjections under 1 s (C),
+    2 s minimum shot, 3 s cutaway inside answers over 30 s, wide for crosstalk and silences over 1.5 s (C).
+    Speaker turns from one mic per person (each mic louder by 6 dB for its own person).
+    NOT TESTED on real footage: needs a two-mic, two-camera recording. Not yet wired into the episode
+    render; try it on real files with `python -m clipengine.switcher host.wav guest.wav [--wide]`.
 
 ## Music under the talk [Dec 21]
 - No top show publishes whether it plays a bed under the conversation (Lex: none audible, B weak; DOAC uses

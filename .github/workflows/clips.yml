@@ -28,6 +28,9 @@ jobs:
       - name: Editing playbook self-test
         run: python3 clips/tests/playbook_selftest.py
 
+      - name: Guest-episode camera switching self-test
+        run: python3 clips/tests/switcher_selftest.py
+
       - name: Shorts (house style) self-test
         run: python3 clips/tests/shorts_selftest.py
 

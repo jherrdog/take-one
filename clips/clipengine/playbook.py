@@ -57,6 +57,16 @@ RULES: dict[str, dict] = {
                              "1.6-3 s shortest shot; 30 s sits between, fitting a calm, human show",
                         source="https://www.usepodswitch.com/how-it-works (vendor presets, read 2026-12-20); "
                                "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
+    "LF-SWITCH": dict(label="B", value={"min_shot": 2.0, "min_turn": 1.0, "cutaway": 3.0, "silence_wide": 1.5},
+                      rule="Guest episodes: cut to whoever starts talking, on the change; a listener's short 'yeah' "
+                           "(under 1 s) never cuts; no shot under 2 s; a 3 s cutaway to the listener or the wide "
+                           "inside a long answer (see LF-MAX-HOLD); both talking or a long silence goes wide. "
+                           "Tool defaults are documented (A: FireCut min shot 2 s, offset 0, cutaways 2-4 s; "
+                           "Resolve SmartSwitch: active speaker by audio + lip movement, wide on silences); the 1 s "
+                           "interjection and 1.5 s silence thresholds are ours (C), from users' complaints (B)",
+                      source="https://learn.firecut.ai/features/multi-track/multi-track-video-editing ; "
+                             "https://documents.blackmagicdesign.com/SupportNotes/DaVinci_Resolve_20_New_Features_Guide.pdf ; "
+                             "https://feedback.descript.com/feature-requests/p/automatic-multicam-force-minimum-scene-cut-length"),
     "LF-COLDOPEN-SHAPE": dict(label="B", value={"bites": (4, 9), "first_max": 10.0},
                               rule="Cold open built from 4-9 bites, the first one short (<= 10 s, open mid-thought on "
                                    "the surprising line), ending on an open question, never the answer (DOAC: hook -> "

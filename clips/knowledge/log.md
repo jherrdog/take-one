@@ -27,7 +27,7 @@ Open questions for the next days (not acted on, evidence too weak):
   height. Find Meta's and YouTube's official organic safe zones before moving anything.
 - Music bed under the long-form talk: top shows seem to use none in the body (C, not verified). the first studio asked
   for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
-- Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
+- Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for the first guest episode.
 - Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
 
 ## Day 2 - 2026-12-19, 10 AM ET (long form)
@@ -117,3 +117,12 @@ Changed in the code: rule SH-CAPTION-SIZE; quality.py reads the caption sizes th
 (was a fixed 90) and warns when captions fall under 75 px. Report labels in episode.graphics_boxes cut at a
 word (product thread's note).
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.
+
+## Day 6 - 2026-12-23, 10 AM ET (long form)
+Question (open since day 1): guest episodes, two people on two cameras. The engine had nothing for this
+(its second camera is a side angle of the host). Researched documented auto-switch settings (Resolve
+SmartSwitch, FireCut defaults, A) and users' complaints (Descript, B). Details in longform.md.
+Changed in the code: new clipengine/switcher.py (speaker turns from one mic per person, camera plan) and
+rule LF-SWITCH; tests/switcher_selftest.py in CI. Removed a guest's name from the knowledge notes.
+Not tested on real footage. Still open: wire the switcher into the episode render once a two-mic,
+two-camera recording exists; real-episode measurements.
