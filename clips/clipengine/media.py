@@ -5,7 +5,9 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,6 +53,24 @@ def run(cmd: list[str], quiet: bool = True) -> subprocess.CompletedProcess:
                      "Fix: brew install ffmpeg-full (make-clips.sh does it for you).")
         raise RuntimeError(f"command failed: {' '.join(map(str, cmd[:6]))} ...\n{tail}")
     return res
+
+
+def at_once(jobs: list) -> None:
+    """Run these no-argument jobs a few at a time (each is one ffmpeg render). Three at once was the fastest on a
+    15-core Mac; small computers do one at a time. The first error stops the rest and is raised."""
+    with ThreadPoolExecutor(max(1, min(3, (os.cpu_count() or 1) // 4))) as pool:
+        running = [pool.submit(j) for j in jobs]
+        try:
+            for f in running:
+                f.result()
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+
+
+def decode_args(v: "VideoInfo") -> list[str]:
+    """Read 4K on a Mac's video chip: same pixels, sooner. Smaller video is no faster that way."""
+    return ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" and max(v.width, v.height) >= 2560 else []
 
 
 @dataclass

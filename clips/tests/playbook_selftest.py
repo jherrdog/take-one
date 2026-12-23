@@ -60,8 +60,8 @@ print("playbook selftest ok")
 ws = []
 t = 0.0
 for i, w in enumerate("This is the first thought. Here is a second one that lands. And a third line here.".split()):
-    ws.append({"w": w, "s": round(t, 2), "e": round(t + 0.4, 2)})
-    t += 0.5 + (0.8 if w.endswith(".") else 0)
+    ws.append({"w": w, "s": round(t, 2), "e": round(t + 0.6, 2)})
+    t += 0.7 + (0.8 if w.endswith(".") else 0)
 ends = [w["e"] for w in ws if w["w"].endswith(".")]
 starts = [ws[0]["s"]] + [ws[i + 1]["s"] for i, w in enumerate(ws[:-1]) if w["w"].endswith(".")]
 sents = [{"id": i, "s": a, "e": b} for i, (a, b) in enumerate(zip(starts, ends))]
@@ -71,14 +71,43 @@ assert "out of recording order" in msgs({"start": S2, "end": E3, "pieces": [[S3,
 assert "skips a stretch" in msgs({"start": 0.0, "end": E3, "pieces": [[0.0, E1], [S3, E3]]})
 assert "hook_box" in msgs({"start": 0.0, "end": E2, "hook_box": True})
 assert "mid-sentence" in msgs({"start": 0.0, "end": S2 + 1.2})
-assert not msgs({"start": 0.0, "end": E2}), msgs({"start": 0.0, "end": E2})
 print("one thought: ok")
+
+# it stands alone (the host, 2026-12-23), and the five questions are answered
+from clipengine import moments  # noqa: E402
+n = 0
+for x in sents:
+    x["w0"] = n
+    n = next(i for i, w in enumerate(ws) if i >= n and w["w"].endswith(".")) + 1
+    x["w1"] = n - 1
+ask = {"stranger": "Yes, it names the thing.", "stop": "the first thought", "repeat": "a third line here",
+       "music": "Yes, it opens up on the last line.", "send": "Yes."}
+story = {"story": [{"s": 0, "from": "the first"}, {"s": 2, "from": "a third"}], "context": "Testing a story",
+         "turn": [2], "key": 2, "ask": ask}
+plan = lambda **k: moments.normalize({"clips": [{**story, **k}]}, {"words": ws, "sentences": sents})["clips"][0]  # noqa: E731
+good = plan()
+assert good["text"] == "the first thought. a third line here." and len(good["pieces"]) == 2, good
+assert good["turn_at"] == [S3] and good["key_at"] == [S3, E3], good
+assert not msgs(good), msgs(good)
+assert "\"context\" line" in msgs(plan(context=""))
+assert "too long" in msgs(plan(context="one two three four five six seven eight nine ten eleven"))
+assert "doesn't know who" in msgs(plan(story=[{"s": 0}], context="")), "\"This is the...\" needs its subject"
+assert "out of recording order" in msgs(plan(story=[2, 0]))
+assert "answer" in msgs(plan(ask={}))
+assert "isn't how it opens" in msgs(plan(ask={**ask, "stop": "a second one"}))
+assert "isn't said" in msgs(plan(ask={**ask, "repeat": "something never said"}))
+try:
+    plan(story=[{"s": 0, "from": "not in there"}])
+    raise SystemExit("a line that was never said must be refused")
+except ValueError:
+    pass
+print("stands alone + five questions: ok")
 
 # shorts captions stay clear of the apps' like/comment column (SH-SAFE-ZONES)
 from clipengine import shorts  # noqa: E402
 assert 1080 / 2 + shorts.CAP_MAX_PX / 2 <= 1080 - playbook.rule("SH-SAFE-ZONES")["right"]
 ass = shorts.caption_ass([{"w": w, "s": i * 0.3, "e": i * 0.3 + 0.25} for i, w in
-                          enumerate("someone just paid me".split())], 3.0)
+                          enumerate("someone just paid me seven thousand".split())], 3.0)
 assert "\\N" in ass, "a page wider than the safe width goes on two lines"
 print("safe zones: ok")
 
@@ -144,7 +173,7 @@ print("tv safe: ok")
 # caption size: the shorts captions file is read back at its real size, inside BBC's vertical floor
 from clipengine import quality, shorts  # noqa: E402
 words = [{"w": w, "s": i * 0.4, "e": i * 0.4 + 0.35} for i, w in enumerate("this is how we build it".split())]
-sizes = quality.style_sizes(shorts.caption_ass(words, 4.0, hook_len=0))
+sizes = quality.style_sizes(shorts.caption_ass(words, 4.0))
 lo, hi = playbook.rule("SH-CAPTION-SIZE")
 assert sizes["Cap"] >= lo * shorts.H, sizes
 assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."

@@ -25,7 +25,9 @@ assert abs(c["pieces"][0][0] - (0.4 - 0.04)) < 1e-6 and done, (c, done)
 c, done = quality.apply_fixes({"start": 0.0, "end": 5.0}, ["skip_first_line"], words, None)
 assert abs(c["pieces"][0][0] - (2.0 - 0.05)) < 1e-6, c          # starts on "I built..."
 c, done = quality.apply_fixes({"start": 0.0, "end": 5.0, "emphasis": [1]}, ["wider", "headroom", "narrow_captions"], words, None)
-assert c["emph_zoom"] == 1.05 and c["headroom"] > shorts.HEADROOM and c["cap_chars"] < 19, c
+assert c["emph_zoom"] == 1.05 and c["headroom"] > shorts.HEADROOM and c["cap_chars"] < shorts.CAP_CHARS, c
+c, done = quality.apply_fixes({"start": 0.0, "end": 5.0}, ["wider"], words, None)
+assert not done, done                                           # nothing tighter to undo: no wasted re-render
 print("fixes: ok")
 
 # 3. a short with no face, a warm-up word and quiet sound is caught and held back

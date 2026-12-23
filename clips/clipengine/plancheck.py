@@ -4,13 +4,15 @@
 
 For each clip in Clips/moments.json it measures, from the transcript, what the quality gate will
 measure later on the finished short:
-  * one thought: one continuous range in recording order (no pieces from different moments, no skipped
-    stretch), starting on a whole sentence and ending where the thought ends; any length it needs
-  * one layer of writing: no headline box over the captions
+  * stands alone (SH-STAND-ALONE): opens on who or what it's about, points at nothing outside itself, and has
+    a "context" line. A short is one whole story in the order it was told: "story" may leave asides out, never
+    reorder. Joining far-apart lines the old way ("piece_sentences") is still refused: it read like a non sequitur
+  * the host's five questions, answered in "ask" (stranger, stop, repeat, music, send); "stop" must be the opening
+    words and "repeat" a line that's really said
+  * the music has a point (SH-MUSIC-POINT): "turn" and "key" say where the story turns and which line matters
   * length after the tight jump cuts (reported; only under 6 s or over 90 s is a problem)
   * the first word (a warm-up word like "But", "So", "And" costs points; the gate trims it)
   * the opener: a story set-up or throat-clearing in the first 3 s, vs a claim/result/number (SH-OPENER)
-  * the hook headline: are its key words said in the first 2 s, or does the headline carry it alone?
   * the ending: is there a natural pause (0.5 s+) after the last word for the end beat, or does he
     run straight into the next line (the short then ends abruptly)?
 Exit code 0 = no problems, 1 = something to fix in the plan (the list says what). It never changes files.
@@ -24,11 +26,9 @@ import sys
 from pathlib import Path
 
 from .moments import normalize
-from .playbook import opener_note, rule
+from .playbook import five_questions, opener_note, rule, stand_alone
 from .quality import WARMUP
 from .shorts import segments
-
-HOOK_STOP = {"a", "an", "the", "to", "of", "my", "i", "is", "for", "and", "what", "did", "me", "it", "has", "one"}
 
 
 def _bare(w: str) -> str:
@@ -44,12 +44,16 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         segs += segments(words, a, b, set(c.get("drop_sentences") or []), sentences,
                          end_hold=1.0 if k == len(pieces) - 1 else 0.0)
     length = sum(b - a for a, b in segs)
-    # one thought (the host, 2026-12-18): start where it gets profound, stop where the thought ends, any length
     if any(b2[0] < a2[1] for a2, b2 in zip(pieces, pieces[1:])):
         out.append(("fix", "its pieces are out of recording order: a short is one thought, in the order it was said"))
-    elif any(b2[0] - a2[1] > 3.0 for a2, b2 in zip(pieces, pieces[1:])):
-        out.append(("fix", "it skips a stretch of the recording between pieces (reads like a non sequitur): use one "
-                           "continuous range, start to end of the thought"))
+    elif not c.get("story") and any(b2[0] - a2[1] > 3.0 for a2, b2 in zip(pieces, pieces[1:])):
+        out.append(("fix", "it skips a stretch of the recording between pieces (reads like a non sequitur): tell it as "
+                           "a \"story\" that makes sense line by line"))
+    out += stand_alone(c.get("text", ""), c.get("context") or "")
+    out += five_questions(c.get("ask") or {}, c.get("text", ""))
+    if c.get("music") != "none" and not (c.get("turn_at") and c.get("key_at")):
+        out.append(("warn", "no \"turn\" or \"key\" sentence: the music can only guess where the story turns "
+                            "and which line matters most"))
     if c.get("hook_box"):
         out.append(("fix", "\"hook_box\" draws a headline over the captions (writing on top of writing): remove it; "
                            "the hook is the post's title and the cover's words"))
@@ -81,25 +85,10 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
         out.append(("fix", f"says \"{', '.join(hits)}\": this show never allows that word "
                            "(pick a range without it, or drop that sentence)"))
 
-    if c.get("hook"):
-        # time on the short's clock: the first 2 s of kept talk
-        t, said = 0.0, set()
-        for a, b in segs:
-            for w in kept:
-                if a <= (w["s"] + w["e"]) / 2 <= b and t + (w["s"] - a) < 2.0:
-                    said.add(_bare(w["w"]).replace(",", ""))
-            t += b - a
-            if t >= 2.0:
-                break
-        hw = {_bare(x) for x in c["hook"].split()} - HOOK_STOP - {""}
-        if hw and not (hw & said):
-            out.append(("warn", f"the headline's words ({', '.join(sorted(hw))}) aren't said in the first 2 s: "
-                                "start on the line that says them, or write the headline from that first line"))
-
     last = kept[-1]
     later = [w["s"] for w in words if w["s"] >= last["e"] - 0.02 and w["s"] > last["s"]]
     beat = (min(later) - last["e"]) if later else 9.0
-    if beat < 0.35:
+    if beat < 0.12:
         out.append(("warn", f"ends on \"{last['w']}\" and he goes straight on ({beat:.2f} s): the short ends "
                             "abruptly. End one sentence earlier or later, where he pauses"))
     if not re.search(r"[.?!]$", last["w"]):

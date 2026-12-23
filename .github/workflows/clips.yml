@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:          # a newer push to a branch replaces its older run; main's runs finish, one after another
+  group: clips-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -43,6 +47,12 @@ jobs:
         run: python3 clips/tests/publish_selftest.py
       - name: Make-everything + drop-folder helper selftest
         run: python3 clips/tests/run_selftest.py
+      - name: Full episode picture self-test (one encode per shot, only what changed is rendered)
+        run: python3 clips/tests/episode_selftest.py
+      - name: Speech to text self-test (graphics chip on Apple silicon, never a silent fallback)
+        run: python3 clips/tests/transcribe_selftest.py
+      - name: Automatic plans self-test (Claude stood in for; checked, corrected once, never silent)
+        run: python3 clips/tests/plans_selftest.py
       - name: Crash-safe resume self-test (sleep, restart, power loss mid-run)
         run: python3 clips/tests/resume_selftest.py
       - name: Title cards self-test
@@ -76,7 +86,19 @@ jobs:
       - name: End-to-end test on real footage
         run: ./clips/tests/real_footage.sh "$RUNNER_TEMP/real"
 
+      # A branch's results stay with its run. Only main writes to the release: two branches replacing the same files
+      # at once failed each other's checks (HTTP 404, 2026-12-23).
+      - name: Keep a branch's results
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: clip-engine-results
+          path: |
+            ${{ runner.temp }}/real/Clips/*.*
+          retention-days: 7
+
       - name: Publish results
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

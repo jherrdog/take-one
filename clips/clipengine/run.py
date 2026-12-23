@@ -257,9 +257,67 @@ def claude_moments(m: Path) -> bool:
         return False
 
 
-def waiting_note(root: Path, missing: list[str]) -> Path:
+def write_plans(r: Run, missing: list[str], background: bool) -> str:
+    """Claude writes the missing plans itself, where the studio has that on. Returns why it couldn't ("" = it did,
+    or it wasn't asked). A failure is told right away, once per reason."""
+    from . import plans
+    last = r.status.get("auto_plans") or {}
+    if not plans.due(r.status, background):
+        return last.get("why", "")
+    r.save("working", step="plans")
+    r.log("▸ plans (Claude is reading the transcript)")
+    t0 = time.time()
+    try:
+        plans.write(r.root, {k: plan_path(r.root, k) for k in missing}, r.log)
+    except Exception as e:             # NoPlans says why in plain words; anything else mustn't stop the helper unseen
+        why = "Claude tried to write the plans by itself and couldn't. " + (
+            str(e) if isinstance(e, plans.NoPlans) else f"Something unexpected went wrong ({type(e).__name__}: {e}).")
+        r.log(f"  ✗ {why}")
+        r.status["auto_plans"] = {"tries": last.get("tries", 0) + 1, "at": time.time(), "why": why}
+        if why != last.get("why"):
+            notify("Claude couldn't plan " + r.root.name, why)
+        return why
+    mins = round((time.time() - t0) / 60, 1)
+    r.status.pop("auto_plans", None)
+    r.status["steps"]["plans"] = {"ok": True, "minutes": mins, "at": now()}
+    r.log(f"  ✓ plans ({mins} min)")
+    return ""
+
+
+def outdated_plans(root: Path, last: dict[str, float]) -> dict[str, float]:
+    """Plans that belong to another transcript ({key: when the file was written}): they name a sentence this one
+    doesn't have, or were written before the recording was transcribed again (sentence 136 may be a different line
+    now). When one is, so are the others that don't say which transcript they're from, until each is written again
+    (`last` is what was found before)."""
+    from .plans import fingerprint, sentences_named
+    tjson = root / "Clips" / "transcript.json"
+
+    def read(p: Path) -> dict:
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    now_, before = read(tjson).get("sentences"), read(tjson.with_name("transcript-before.json")).get("sentences")
+    if not now_:
+        return {}
+    ids, again = {s["id"] for s in now_}, before is not None and before != now_
+
+    written = {k: p.stat().st_mtime for k in ("moments", "coldopen", "episode") if (p := plan_path(root, k)).exists()}
+    plans = {k: read(plan_path(root, k)) for k in written}
+    unsigned = {k for k, plan in plans.items() if not plan.get("transcript")}
+    out = {k for k in plans if k not in unsigned and plans[k]["transcript"] != fingerprint(now_)}
+    out |= {k for k in unsigned if last.get(k) == written[k] or (again and written[k] < tjson.stat().st_mtime)}
+    if not last and any(sentences_named(k, plans[k]) - ids for k in unsigned):
+        out |= unsigned
+    out |= {k for k in unsigned if sentences_named(k, plans[k]) - ids}
+    return {k: written[k] for k in plans if k in out}
+
+
+def waiting_note(root: Path, missing: list[str], why: str = "") -> Path:
     note = root / "WAITING FOR CLAUDE.md"
     lines = [f"# {root.name}: waiting for Claude's plans", "",
+             *([why, ""] if why else []),
              "The transcript is done. Claude reads it and writes these, then the rest makes itself:", ""]
     lines += [f"- `{PLANS[k][0]}/{PLANS[k][1]}`: {PLANS[k][2]}" for k in missing]
     lines += ["", "In the project, say: **make the plans for " + root.name + "**.",
@@ -356,12 +414,27 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
                or (k == "moments" and not claude_moments(plan_path(root, k)))]
     if missing == ["moments"] and os.environ.get("ANTHROPIC_API_KEY"):
         missing = []                              # the clip engine asks the API itself
+    why = ""
     if missing:
-        note = waiting_note(root, missing)
+        why = write_plans(r, missing, background=not look_elsewhere)
+        missing = [k for k in missing if not plan_path(root, k).exists()]
+    before = r.status.get("outdated_plans") or {}
+    outdated = outdated_plans(root, before)
+    if outdated:
+        why = ("These plans were written for another transcript of the recording, so their sentence numbers point at "
+               "the wrong lines: " + ", ".join(PLANS[k][1] for k in outdated) + ". They need to be written again.")
+        r.log("  ✗ " + why)
+        if not set(outdated) <= set(before):
+            notify("The plans for " + root.name + " are out of date", "They were written for another transcript. Say: "
+                   "make the plans for " + root.name)
+        missing += list(outdated)
+    r.status["outdated_plans"] = outdated
+    if missing:
+        note = waiting_note(root, missing, why)
         first_time = r.status.get("state") != "waiting" or r.status.get("waiting_for") != "plans"
         r.log("Waiting for Claude's plans: " + ", ".join(PLANS[k][1] for k in missing))
         r.save("waiting", waiting_for="plans", missing=[PLANS[k][1] for k in missing])
-        if first_time and not quiet_wait:
+        if first_time and not quiet_wait and not why:
             notify("Transcript ready: " + root.name, "Claude can make the plans now. Say: make the plans for " + root.name)
         return 3
     (root / "WAITING FOR CLAUDE.md").unlink(missing_ok=True)

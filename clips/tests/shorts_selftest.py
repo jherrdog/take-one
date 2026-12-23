@@ -25,13 +25,22 @@ print("pacing: ok")
 
 pages = [" ".join(x["w"] for x in p) for p in shorts.phrases(words)]
 assert pages[0] == "One week ago,", pages
-assert all(len(p.split()) <= 5 for p in pages), pages
+assert all(len(p.split()) <= 8 for p in pages) and len(pages) <= 6, pages     # whole phrases
 assert not any(p.split()[-1].lower() in shorts.WEAK for p in pages if not p.endswith((".", ","))), pages
 assert all("Um" not in p.split() for p in pages), pages
 ass = shorts.caption_ass(words, t, ["different"], launch=True, last_word_end=words[-1]["e"])
 from clipengine.brand import SHOW_NAME
 assert SHOW_NAME in ass and "different" in ass
 print("captions:", " | ".join(pages))
+
+# a cut between two words said in one breath lands in the quiet between them, not where the rough word time says
+talk = Path(tempfile.mkdtemp()) / "talk.wav"
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=300:d=3", "-af",
+                "volume='if(between(t,1.05,1.09),0.001,1)':eval=frame", str(talk)], check=True)
+run_on = [{"w": "ship", "s": 0.6, "e": 1.0}, {"w": "one", "s": 1.0, "e": 1.4}, {"w": "end.", "s": 2.0, "e": 2.4}]
+cut = shorts.settle([(0.55, 1.0), (1.95, 2.8)], run_on, talk, 0.0)
+assert 1.04 < cut[0][1] < 1.10 and cut[1] == (1.95, 2.8), cut
+print("cuts land between words: ok")
 
 # a tiny render: a 16:9 "camera" with a face-ish blob, audio, launch tag, badge
 tmp = Path(tempfile.mkdtemp())

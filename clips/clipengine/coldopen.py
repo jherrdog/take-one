@@ -44,7 +44,7 @@ from . import captions
 from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
-from .render import _ass_path, _encode_args, concat
+from .render import _ass_path, _encode_args, concat, finished_encode_args
 from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
 
 FPS = 30
@@ -413,58 +413,6 @@ def bed_score(length: float, swell_at: float | None = None) -> Score:
 
 
 
-# the mood a short's music follows: which chords, how fast the harmony moves, whether a pulse comes in
-MOODS = {
-    "lift":    {"prog": [["F", "C", "Dm", "Bb"], ["Bb", "F", "C", "C"]], "span": 3.0, "pulse": 0.75, "home": "F"},
-    "tension": {"prog": [["Dm", "Bb", "Gm", "A"]], "span": 2.4, "pulse": 0.375, "home": "Dm"},
-    "tender":  {"prog": [["F", "Dm", "Bb", "C"]], "span": 3.6, "pulse": None, "home": "F"},
-}
-
-
-def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift") -> Score:
-    """Music that follows a short: sparse under the first lines, building toward the best line (peak_at),
-    landing on the home chord with the last word (end_at) and breathing after it. It moves (the piano
-    doubles its pace once the story turns, a low pulse comes in) but it never plays a tune of its own
-    over the words: the voice stays the song."""
-    m = MOODS.get(mood) or MOODS["lift"]
-    sc = Score()
-    end_at = max(1.0, min(end_at, length))
-    peak_at = min(max(peak_at, 2.0), end_at)
-    t, k = 0.0, 0
-    while t < end_at - 0.1:
-        ch = CHORDS[m["prog"][(k // 4) % len(m["prog"])][k % 4]]
-        d = min(m["span"], end_at - t)
-        x = min(1.0, t / peak_at)                     # 0 -> 1 as the story builds
-        for p in ch[1:4]:
-            sc.note(t, d + 0.1, p, int(44 + 26 * x), STRINGS)
-        sc.note(t, d + 0.1, ch[0] - 12, int(40 + 24 * x), CELLO)
-        step = 0.75 if x < 0.45 else 0.375            # movement: the figure picks up once the story turns
-        fig = [ch[2] + 12, ch[4] + 12, ch[3] + 12, ch[4] + 12]
-        tt, n = t, 0
-        while tt < t + d - 0.05:
-            sc.note(tt, step * 1.8, fig[n % 4], int(48 + 16 * x) - (5 if n % 2 else 0), PIANO)
-            tt += step
-            n += 1
-        if m["pulse"] and x >= 0.5:                   # a low pulse under the build, never under the first lines
-            tt = t
-            while tt < t + d - 0.05:
-                sc.note(tt, m["pulse"] * 0.6, ch[0] - 12, int(38 + 30 * x), BASS)
-                tt += m["pulse"]
-        t += d
-        k += 1
-    sc.ramp(0, peak_at, STRINGS, 55, 100)
-    # the landing: the home chord on the last word, held and swelling, then gone
-    home, land = CHORDS[m["home"]], max(0.0, end_at - 0.05)
-    hold = max(0.6, length - land + 0.3)
-    for p in home[:4]:
-        sc.note(land, hold, p, 72, STRINGS)
-    sc.note(land, hold, home[0] - 12, 70, CELLO)
-    sc.note(land, hold, home[0] - 12, 58, BASS)
-    sc.note(land, 2.2, home[4] + 12, 64, PIANO)
-    sc.ramp(land, min(length, land + 1.0), STRINGS, 100, 118)
-    sc.ramp(max(land + 0.3, length - 0.9), length, STRINGS, 118, 0)
-    sc.ramp(max(land + 0.3, length - 0.9), length, PIANO, 100, 0)
-    return sc
 
 # ---------- picture ----------
 
@@ -710,7 +658,7 @@ def main(argv=None) -> int:
     run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(wav),
          "-filter_complex", f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
          "[1:a]loudnorm=I=-14:TP=-1.0:LRA=14,aresample=48000[a]",
-         "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
+         "-map", "[v]", "-map", "[a]", *finished_encode_args(), "-c:a", "aac", "-b:a", "192k",
          "-ar", "48000", "-movflags", "+faststart", "-t", f"{total:.3f}", str(final)])
     (clips / "coldopen-made.json").write_text(json.dumps({"length": round(total, 2), "title_at": round(card_at, 2),
                                                      "title_card": bool(title_lines),

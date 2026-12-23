@@ -67,6 +67,7 @@
     "service": "upload-post",
     "profile": "pastorbuildsapps"
   },
+  "auto_plans": true,
   "banned_words": [
     "woke"
   ]

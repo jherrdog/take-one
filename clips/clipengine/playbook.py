@@ -91,6 +91,17 @@ RULES: dict[str, dict] = {
                        source="https://tech.ebu.ch/docs/r/r095.pdf ; "
                               "https://blog.youtube/news-and-events/podcasts-living-room-in-2025/"),
     # ---------- shorts ----------
+    # The host's rule (2026-12-23): "they also need to stand alone".
+    "SH-STAND-ALONE": dict(label="B", value={"window": 6.0, "context_words": 10, "context_chars": 52},
+                           rule="A stranger gets the whole story from the short alone: who and what in the first ~6 s, "
+                                "nothing pointing at something they never heard (\"He said\", \"that game\", \"like I "
+                                "said\"), then the turn and the line that lands. One plain line at the top says where we "
+                                "are, then goes. Asides may come out, order never changes, and a cut never changes "
+                                "what the speaker meant",
+                           source="7 podcast shorts watched and measured 2026-12-23 (Jefferson Fisher, Modern Wisdom x2, "
+                                  "Steven Furtick x3, Diary of a CEO); "
+                                  "https://mediastrategylab.com/blog/podcast-clips-that-grow-your-show ; "
+                                  "https://www.kometmedia.com/blogs/tips-for-editing-podcast-clips-that-travel"),
     "SH-SWEET-LEN": dict(label="B", value=(20, 50),
                          rule="Podcast shorts land best ~20-50 s (Jefferson Fisher aims 45-50 s; OpusClip viral median "
                               "41 s, vendor data); YouTube says no length gets a boost (A)",
@@ -133,10 +144,17 @@ RULES: dict[str, dict] = {
                                 "12-20 cps equally understood",
                            source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
                                   "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
+    "SH-MUSIC-POINT": dict(label="B", value={"gap": 9.0, "too_loud": 6.0, "drop_db": 4.0},
+                           rule="Music has a job or it isn't there: something new enters on each turn of the story, it "
+                                "lets go under the key line, and the full harmony lands right after it. Measured on big "
+                                "podcast shorts: the bed sits ~6-10 dB under the voice; trailer editors put silence on "
+                                "the key line and the accent right after it",
+                           source="Modern Wisdom and Steven Furtick shorts measured 2026-12-23; "
+                                  "https://duendesounds.com/trailer-style-editing-techniques/"),
     "SH-CAPTION-SIZE": dict(label="A", value=(0.039, 0.045),
                             rule="Caption line height 3.9-4.5% of the frame height on 9:16 video (BBC subtitle "
-                                 "guidelines; 7-8% on 16:9). Ours: 90 px of 1920 = 4.7%, a touch above the range on "
-                                 "purpose: 2-4 words a page, not full subtitle lines (C). Warn below the floor.",
+                                 "guidelines; 7-8% on 16:9). Ours: 78 px of 1920 = 4.1%, whole phrases on one or two "
+                                 "lines, as Furtick, Fisher and Diary of a CEO do. Warn below the floor.",
                             source="https://bbc.github.io/subtitle-guidelines/ (read via its published copies)"),
     "SH-NO-LOOP-CHASE": dict(label="A", value=None,
                              rule="Loops don't count as engaged views: end on the payoff, don't engineer loops",
@@ -300,6 +318,63 @@ SETUP_OPENERS = (   # story set-ups and throat-clearing: the line before the poi
     "i was thinking", "so basically", "so yeah", "you know what", "one time", "a few years ago",
     "a couple years ago", "back when", "i remember when", "so i was", "before we start", "real quick",
 )
+
+
+# The host's five questions (2026-12-23, "ask these about every short"). A plan answers them in "ask", honestly:
+# a short that can't answer one gets fixed or dropped before anything renders.
+SHORT_QUESTIONS = {
+    "stranger": "Would a stranger get it with no backstory?",
+    "stop": "What would make me stop scrolling in the first 2 seconds?",
+    "repeat": "What's the one line they'd repeat to a friend?",
+    "music": "If I muted the music, would I miss it?",
+    "send": "Would I send this to someone I respect?",
+}
+
+
+def five_questions(ask: dict, text: str) -> list[tuple[str, str]]:
+    """What's missing or can't be true in a plan's answers: [(level, message)]. "stop" quotes the opening words and
+    "repeat" quotes the line, so both can be checked against what is really said."""
+    def plain(t):
+        return " ".join("".join(ch for ch in w if ch.isalnum() or ch == "'") for w in t.lower().split())
+    out = [("fix", f"\"ask\" doesn't answer \"{q}\" (key \"{k}\")") for k, q in SHORT_QUESTIONS.items()
+           if not str((ask or {}).get(k) or "").strip()]
+    said = plain(text)
+    stop, repeat = plain(str((ask or {}).get("stop") or "")), plain(str((ask or {}).get("repeat") or ""))
+    if stop and not said.startswith(stop):
+        out.append(("fix", f"what stops the scroll (\"{ask['stop']}\") isn't how it opens: start on it"))
+    if repeat and repeat not in said:
+        out.append(("fix", f"the line they'd repeat (\"{ask['repeat']}\") isn't said in this short"))
+    return out
+
+
+# Openers that lean on something the viewer never heard.
+_DANGLING = ("he", "she", "they", "him", "her", "it", "it's", "that's", "that", "this", "those", "these", "his", "their",
+             "there", "which", "then", "because", "also", "again")
+_ELSEWHERE = ("like i said", "as i said", "i mentioned", "as i mentioned", "earlier", "last week", "last episode",
+              "we talked about", "going back to")
+
+
+def stand_alone(text: str, context: str = "") -> list[tuple[str, str]]:
+    """SH-STAND-ALONE, as far as a machine can tell: [(level, message)]. It reads the opening words and the
+    line on screen; whether the story is whole is for whoever plans it to read out loud and judge."""
+    words = [w.strip(".,?!\"'").lower() for w in text.split()]
+    out, v = [], rule("SH-STAND-ALONE")
+    if words and words[0] in _DANGLING:
+        # the line on screen can name them ("Jesus' last meal with his disciples"), but only a person can judge that
+        out.append(("warn" if context.strip() else "fix",
+                    f"opens on \"{' '.join(text.split()[:4])}\": a stranger doesn't know who or what that is. Start on "
+                    "the line that says it, or make sure the context line names it"))
+    said = " ".join(words)
+    hits = [p for p in _ELSEWHERE if f" {p} " in f" {said} "]
+    if hits:
+        out.append(("warn", f"says \"{hits[0]}\", which points outside the short: leave that part out"))
+    if not context.strip():
+        out.append(("fix", "no \"context\" line: add a few plain, true words that tell a stranger where they are "
+                           "(\"223 days into posting a video every day\")"))
+    elif len(context.split()) > v["context_words"] or len(context) > v["context_chars"]:
+        out.append(("fix", f"the context line is too long to read in passing ({len(context.split())} words): "
+                           f"{v['context_words']} words at most"))
+    return out
 
 
 def opener_note(first_words: list[str]) -> tuple[str, str] | None:
