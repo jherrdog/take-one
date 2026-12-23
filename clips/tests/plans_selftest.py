@@ -146,6 +146,15 @@ check("it stops after 3 background tries", code == 3 and not asked)
 _, code, asked = episode("Signed out", says(GOOD), background=False)
 check("Make everything asks again", code == 0 and len(asked) == 1)
 
+def torn(root, *a):
+    raise FileNotFoundError("transcript.txt")
+
+
+real, P.write = P.write, torn
+ep, code, asked = episode("Unexpected", says(GOOD))
+check("anything unexpected is told too, and the helper keeps going", code == 3 and "transcript.txt" in pings[0][1])
+P.write = real
+
 ep, code, asked = episode("Good", says(GOOD))
 check("an episode that's done stays done", code == 0 and not asked and not steps)
 tj = ep / "Clips" / "transcript.json"

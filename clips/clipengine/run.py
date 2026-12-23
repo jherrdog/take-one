@@ -269,8 +269,9 @@ def write_plans(r: Run, missing: list[str], background: bool) -> str:
     t0 = time.time()
     try:
         plans.write(r.root, {k: plan_path(r.root, k) for k in missing}, r.log)
-    except plans.NoPlans as e:
-        why = f"Claude tried to write the plans by itself and couldn't. {e}"
+    except Exception as e:             # NoPlans says why in plain words; anything else mustn't stop the helper unseen
+        why = "Claude tried to write the plans by itself and couldn't. " + (
+            str(e) if isinstance(e, plans.NoPlans) else f"Something unexpected went wrong ({type(e).__name__}: {e}).")
         r.log(f"  ✗ {why}")
         r.status["auto_plans"] = {"tries": last.get("tries", 0) + 1, "at": time.time(), "why": why}
         if why != last.get("why"):

@@ -11,7 +11,9 @@ home = Path(tempfile.mkdtemp())
 os.environ["HOME"] = str(home)
 os.environ["CLIPENGINE_NO_NOTIFY"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from clipengine import run as R, watch as W   # noqa: E402
+from clipengine import plans as P, run as R, watch as W   # noqa: E402
+
+P.STUDIO.auto_plans = False      # the plans come from outside here; plans_selftest.py covers Claude writing them
 
 pings, steps = [], []
 R.notify = lambda t, x: pings.append(t)
