@@ -142,3 +142,10 @@ LF-CHAPTER-DENSITY allows chapter names up to 11 words (was 6). Runbook line upd
 Not built (on purpose): wiring the guest switcher into the render waits for a real two-person recording
 (we don't know its file layout yet; building blind would be guessing).
 Still open: real-episode audio/shot measurements (needs Jeremy's Mac).
+
+## Day 7 - 2026-12-24, 11 AM ET (shorts)
+Checked platform length limits (A: YouTube help). Shorts can run 3 min, but over 1 min any copyright claim
+blocks the Short worldwide. Our 6-90 s one-thought range stays; the quality report now notes the claim risk
+on shorts over 60 s (rule SH-OVER-60, a note, not a fail). Details in shorts.md.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).

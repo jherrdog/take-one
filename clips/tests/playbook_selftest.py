@@ -149,3 +149,13 @@ lo, hi = playbook.rule("SH-CAPTION-SIZE")
 assert sizes["Cap"] >= lo * shorts.H, sizes
 assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."
 print("caption size: ok")
+
+# over 1 min: the length check passes but warns about YouTube's copyright-claim block
+import subprocess, tempfile  # noqa: E402,E401
+with tempfile.TemporaryDirectory() as d:
+    v = Path(d) / "long.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=270x480:d=70:r=10",
+                    "-f", "lavfi", "-i", "sine=d=70", "-shortest", str(v)], check=True)
+    ln = [c for c in quality.check(v)["checks"] if c["id"] == "length"][0]
+    assert ln["level"] == "pass" and "copyright claim" in ln["detail"], ln
+print("over 1 min: ok")

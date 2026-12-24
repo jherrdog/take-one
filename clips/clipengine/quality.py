@@ -252,6 +252,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     # one whole thought, any length (the host, 2026-12-18: "don't force the time"); only a fragment or a ramble
     if dur < 6 or dur > 90:
         checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (held back under 6 s or over 90 s)"))
+    elif dur > rule("SH-OVER-60"):
+        checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s. Over 1 min: YouTube blocks a Short this long "
+                          "worldwide if any copyright claim lands on it (the music is made here, so none is expected): "
+                          "check it plays after posting"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
 

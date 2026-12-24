@@ -143,6 +143,16 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
 - Not covered here on purpose: the five questions for every short (stranger gets it, stop in 2 s, a line
   they'd repeat, music missed if muted, send it to someone you respect): built in PR 37.
 
+## Length limits and the 1-minute line (day 7, 2026-12-24)
+- YouTube Shorts: up to 3 min, square or vertical (A, since Oct 2024). A Short over 1 min with any active
+  copyright claim is blocked worldwide and not monetized until resolved; 1 min or less: unchanged.
+  Songs: most usable up to 90 s in a 3-min Short. https://support.google.com/youtube/answer/15424877
+- Instagram Reels 3 min (Jan 2025, reported); Bluesky 3 min (Mar 2025), later 10 min (B, tech press).
+  https://techcrunch.com/2025/03/10/bluesky-now-lets-users-upload-videos-that-are-up-to-3-minutes-long/embed/
+- Ours: one whole thought, 6-90 s (held back outside). 90 s fits every platform we post to (C: X's free-account
+  limit is longer; not re-checked today). Changed: over 60 s the quality report adds a plain note about the
+  claim block (rule SH-OVER-60). Not a fail: our music is generated, so a claim would be a false match.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

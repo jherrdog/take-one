@@ -146,6 +146,13 @@ RULES: dict[str, dict] = {
                                 "12-20 cps equally understood",
                            source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
                                   "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
+    "SH-OVER-60": dict(label="A", value=60,
+                       rule="Shorts may run 3 min (YouTube since Oct 2024; Reels 3 min; Bluesky 3 min, later 10). But "
+                            "a Short over 1 min with ANY active copyright claim is blocked worldwide and not monetized "
+                            "until the claim is resolved; 1 min or less: no change. Over 60 s the quality report says "
+                            "so (pass, a note): our music is generated, so a claim would be a false match",
+                       source="https://support.google.com/youtube/answer/15424877 ; "
+                              "https://techcrunch.com/2025/03/10/bluesky-now-lets-users-upload-videos-that-are-up-to-3-minutes-long/embed/"),
     "SH-CAPTION-SIZE": dict(label="A", value=(0.039, 0.045),
                             rule="Caption line height 3.9-4.5% of the frame height on 9:16 video (BBC subtitle "
                                  "guidelines; 7-8% on 16:9). Ours: 90 px of 1920 = 4.7%, a touch above the range on "
