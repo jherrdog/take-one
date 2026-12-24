@@ -31,15 +31,18 @@ RULES: dict[str, dict] = {
                             rule="Cold open 45-90 s (DOAC hooks ~60 s, trailers ~90 s, Lex ~36 s); never over 2 min",
                             source="https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/ ; "
                                    "https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
-    "LF-TALK-BY-2MIN": dict(label="A", value=120,
-                            rule="The real conversation starts by about 2:00 (DOAC 2:00; 6 Lex episodes measured "
-                                 "0:33-3:33, median ~1:40); the first 30 s is a named YouTube retention metric",
+    "LF-TALK-BY-2MIN": dict(label="A", value=160,
+                            rule="The real conversation starts by about 2:00-2:30 (measured: 6 Lex episodes 0:33-3:33, "
+                                 "median ~1:40; 3 DOAC episodes' first topic chapter at 2:20, 2:26, 2:35); warn past "
+                                 "2:40. The first 30 s is a named YouTube retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
-                                   "https://lexfridman.com/andrew-callaghan-transcript/"),
-    "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 6, "from_min": 20},
-                               rule="Over 20 min, a chapter every ~6-12 min with short plain topic names (measured: 5 Lex "
-                                    "Fridman episodes, 20-24 chapters each, median one per 6.9 min, titles 1-6 words; "
-                                    "YouTube calls chapters non-negotiable over 20 min)",
+                                   "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC episode chapters on "
+                                   "podimo.com and castbox.fm, read 2026-12-24"),
+    "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 11, "from_min": 20},
+                               rule="Over 20 min, a chapter every ~4-12 min. Two measured title styles: Lex Fridman short "
+                                    "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words) and DOAC full "
+                                    "questions (3 episodes, one per 4.2-4.8 min, 36 titles 6-11 words, median 9). Warn "
+                                    "over 11 words. YouTube calls chapters non-negotiable over 20 min",
                                source="lexfridman.com transcripts (Jensen Huang, Demis Hassabis 2, Sundar Pichai, "
                                       "Marc Andreessen 2, DeepSeek) read 2026-12-19; "
                                       "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
@@ -220,7 +223,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     lim = rule("LF-TALK-BY-2MIN")
     out.append(("warn" if talk_at > lim else "ok", "LF-TALK-BY-2MIN",
                 f"conversation starts at {int(talk_at // 60)}:{int(talk_at % 60):02d}"
-                + (" (top shows start by 2:00)" if talk_at > lim else "")))
+                + (" (top shows start by 2:00-2:30)" if talk_at > lim else "")))
 
     ch = meta.get("chapters") or []
     if len(ch) < rule("LF-CHAPTERS")["min_count"]:
@@ -241,12 +244,12 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     if length >= d["from_min"] * 60 and times:
         spacing = length / 60 / len(times)
         out.append(("warn" if spacing > d["spacing_max_min"] else "ok", "LF-CHAPTER-DENSITY",
-                    f"a chapter every {spacing:.1f} min" + (f" (top shows: every ~6-{d['spacing_max_min']} min; "
+                    f"a chapter every {spacing:.1f} min" + (f" (top shows: every ~4-{d['spacing_max_min']} min; "
                                                             "add beats to episode.json)" if spacing > d["spacing_max_min"] else "")))
     wordy = [n for n in titles if len(n.split()) > d["title_words_max"]]
     if wordy:
         out.append(("warn", "LF-CHAPTER-DENSITY", f"chapter names over {d['title_words_max']} words: "
-                    + "; ".join(wordy[:3]) + " (top shows use short plain topics, e.g. \"Scaling laws\")"))
+                    + "; ".join(wordy[:3]) + " (top shows use a short topic or one plain question)"))
 
     lens = [float(x) for x in meta.get("shot_lengths") or [] if x > 0]
     if len(lens) >= 8:

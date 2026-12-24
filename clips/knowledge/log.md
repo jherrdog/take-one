@@ -133,3 +133,12 @@ slower teachers liked slightly more. Verdict: no code change, evidence too weak 
 Left to PR 37 (another thread): the five questions for every short, incl. music.
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
 channels (both need Jeremy's Mac or phone).
+
+## Day 7 - 2026-12-24, 10 AM ET (long form)
+Measured 3 recent DOAC episodes' published chapters (A): talk starts 2:20-2:35; a chapter every ~4.5 min;
+titles are 6-11 word questions (median 9). Corrected our rules, which were built on Lex alone:
+LF-TALK-BY-2MIN now warns past 2:40 (was 2:00, which would have flagged DOAC itself) and
+LF-CHAPTER-DENSITY allows chapter names up to 11 words (was 6). Runbook line updated.
+Not built (on purpose): wiring the guest switcher into the render waits for a real two-person recording
+(we don't know its file layout yet; building blind would be guessing).
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac).

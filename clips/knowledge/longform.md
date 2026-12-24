@@ -63,6 +63,16 @@ Sundar Pichai, Marc Andreessen 2, DeepSeek/Dylan Patel + Nathan Lambert, Andrew 
 - Sponsor reads: Lex's pages show none in the conversation; his intro says "check out our sponsors in the
   description". One page puts a read near 1:24 (Jensen); unclear. (A, measured, partly unclear)
 
+**DOAC measured from published chapter lists** (day 7, 2026-12-24; A, measured, 3 episodes from early 2026:
+Ray Dalio, a vitamin D expert, an aging expert; read on podimo.com and castbox.fm, YouTube is blocked here):
+- First topic chapter after "Intro": 2:35, 2:20, 2:26. So DOAC talk starts ~2:20-2:35, not by 2:00 as our
+  day-1 note said (corrected; LF-TALK-BY-2MIN now warns past 2:40).
+- Chapters: 17, 26 (incl. 2 "Ads"), 14; median gap 4.8, 4.2, 4.7 min; longest 10.5, 15.7, 7.8 min.
+- Titles are full plain questions or claims, 6-11 words, median 9 (36 titles), e.g. "Why Vitamin D Isn't
+  Actually A Vitamin", "Are Sleep Chronotypes Actually Real Or Just A Myth?". Lex uses 1-6 word topics.
+  Both work at the top, so LF-CHAPTER-DENSITY now allows up to 11 words (was 6).
+- For us (C): either style fits; question titles suit a faith-and-AI show that asks real questions.
+
 **DOAC from its own team** (Georgie Holt, Flight Story, "How I Work" podcast, 2025-08-20; A, first-party):
 - Conversations are recorded for 6-8 hours, then edited down to 2-2.5 hours.
 - "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;
