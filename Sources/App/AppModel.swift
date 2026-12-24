@@ -129,10 +129,17 @@ final class AppModel: ObservableObject {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [script.path]
+            let err = Pipe()
             p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            try? p.run()
-            p.waitUntilExit()
+            p.standardError = err
+            var ok = (try? p.run()) != nil
+            let said = err.fileHandleForReading.readDataToEndOfFile()
+            if ok { p.waitUntilExit(); ok = p.terminationStatus == 0 }
+            guard !ok else { return }
+            let why = Self.lastLine(of: said).map { " (\($0))" } ?? ""
+            Task { @MainActor in
+                self.report("Take One couldn't switch on its background helper\(why), so AirDropped phone videos won't be filed by themselves. Quit and reopen Take One; if it keeps happening, tell Claude.")
+            }
         }
     }
 
@@ -255,7 +262,10 @@ final class AppModel: ObservableObject {
         guard !isBusy else { return }
         let cam = (cameraID == Self.none || cameraID.isEmpty) ? nil : cameraID
         let mic = (micID == Self.none || micID.isEmpty) ? nil : micID
-        capture.configure(cameraID: cam, micID: mic) {}
+        capture.configure(cameraID: cam, micID: mic) { [weak self] problems in
+            guard !problems.isEmpty else { return }
+            Task { @MainActor in self?.report(problems.joined(separator: " ")) }
+        }
     }
 
     private func refreshStillPreview() {
@@ -280,6 +290,11 @@ final class AppModel: ObservableObject {
         case .window:
             return ScreenSources.filter(display: nil, window: windows.first { $0.windowID == windowID }, content: content)
         }
+    }
+
+    /// Shows a problem without hiding one already on screen.
+    func report(_ message: String) {
+        errorMessage = [errorMessage, message].compactMap { $0 }.joined(separator: "\n")
     }
 
     // MARK: Recording
@@ -310,6 +325,12 @@ final class AppModel: ObservableObject {
                 ? "Pick a screen or window to record first."
                 : "Take One needs Screen Recording permission. Turn it on in System Settings, then quit and reopen Take One."
             return
+        }
+        if cameraID != Self.none, !cameraID.isEmpty, capture.cameraSize == nil {
+            report("Recording without the camera: it isn't connected, or another app is using it.")
+        }
+        if micID != Self.none, !micID.isEmpty, !capture.hasMic {
+            report("Recording without the microphone: it isn't connected, or another app is using it.")
         }
         let size = ScreenSources.pixelSize(for: filter)
         activeDisplayID = sourceKind == .display ? displayID : nil
@@ -419,7 +440,7 @@ final class AppModel: ObservableObject {
         do {
             try TakeStore.writeSidecars(info: info, folder: folder)
         } catch {
-            errorMessage = "Saved the recording, but couldn't write the editor files: \(error.localizedDescription)"
+            report("Saved the recording, but couldn't write the editor files: \(error.localizedDescription)")
         }
 
         if makePreview {
@@ -433,14 +454,14 @@ final class AppModel: ObservableObject {
                     camera: info.cameraFile.map { folder.appendingPathComponent($0) },
                     audio: audio, to: folder.appendingPathComponent("preview.mp4"), fps: info.fps)
                 info.previewFile = "preview.mp4"
-                try? TakeStore.save(info, in: folder)
+                try TakeStore.save(info, in: folder)
             } catch {
-                errorMessage = error.localizedDescription
+                report("Saved the recording, but preview.mp4 didn't finish: \(error.localizedDescription)")
             }
         }
 
         if !problems.isEmpty {
-            errorMessage = "Some tracks had trouble: " + problems.joined(separator: "; ")
+            report("Some tracks had trouble: " + problems.joined(separator: "; "))
         }
         status = "Saved \(takeTitle) (\(Timecode.short(duration)), \(markers.count) marker\(markers.count == 1 ? "" : "s"))"
         phase = .idle
@@ -633,6 +654,9 @@ final class AppModel: ObservableObject {
                 if (try? rsync.run()) != nil {
                     rsync.waitUntilExit()
                     if rsync.terminationStatus == 0 { show = into }
+                }
+                if show != into {
+                    report("The clips are made, but copying them into the episode's Clips folder failed, so the PBA app won't show them yet. They're in \(made.path).")
                 }
             }
             NSWorkspace.shared.open(show)

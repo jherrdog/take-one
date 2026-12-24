@@ -10,6 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SUPPORT="$HOME/Library/Application Support/Take One"
 ENV="$SUPPORT/clip-engine-env"
 export PATH="/opt/homebrew/opt/ffmpeg-full/bin:/usr/local/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+export PYTHONPYCACHEPREFIX="$HOME/Library/Caches/Take One/pycache"   # Python never writes inside the signed app
 
 say_step() { printf "\n\033[1;31m▸\033[0m \033[1m%s\033[0m\n" "$1"; }
 
