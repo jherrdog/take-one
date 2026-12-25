@@ -277,7 +277,7 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
     # zoompan moves in whole input pixels: give it ~1.6x the output size so a slow push is smooth
     k = max(1.0, 1.6 * W / win["w"])
     up_w, up_h = int(win["w"] * k) // 2 * 2, int(win["h"] * k) // 2 * 2
-    vf = (f"fps={FPS},crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f},"
+    vf = (f"{vid.look + ',' if vid.look else ''}fps={FPS},crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f},"
           f"scale={up_w}:{up_h}:flags=bicubic,"
           f"zoompan=z='{zexpr}':x='{px:.4f}*(iw-iw/zoom)':y='{py:.4f}*(ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},"
           f"setsar=1{grade}")

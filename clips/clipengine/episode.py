@@ -29,7 +29,7 @@ import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import movavg, probe, run
+from .media import color_match, movavg, probe, run
 from .reframe import track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
@@ -754,6 +754,7 @@ def main(argv=None) -> int:
         b_off, conf = find_offset(Path(args.video), a2, work)
         if conf >= 4:
             b_src = probe(a2)
+            b_src.look = color_match(Path(args.video), a2, b_off)
         else:
             print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
             b_off = None
@@ -805,8 +806,9 @@ def main(argv=None) -> int:
         if not p.exists():
             cw, ch, x, y = sh["crop"]
             vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
+            look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
+                 "-vf", f"{look}fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
         if i % 40 == 0:
