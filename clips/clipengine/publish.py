@@ -47,7 +47,7 @@ PLATFORMS = {
     # limits below are the platforms' published caps as of late 2026 (check before relying on an edge case)
     "linkedin":  {"name": "LinkedIn", "kind": "clip", "max_s": 600, "text_max": 3000},
     "threads":   {"name": "Threads", "kind": "clip", "max_s": 300, "text_max": 500},
-    "bluesky":   {"name": "Bluesky", "kind": "clip", "max_s": 180, "text_max": 300},
+    "bluesky":   {"name": "Bluesky", "kind": "clip", "max_s": 600, "max_mb": 300, "text_max": 300},  # 10 min since Aug 2026
 }
 from .studio import CURRENT as _STUDIO
 DEFAULT_PLATFORMS = [p for p in (_STUDIO.posting.get("publish_to") or
@@ -243,6 +243,9 @@ def clip_posts(c: dict, n: int, plan: dict, platforms: list[str], yt_title: str)
         issues = []
         if c.get("length", 0) > spec["max_s"]:
             issues.append(f"{c['length']:.0f}s is longer than {spec['name']} allows ({spec['max_s']}s)")
+        f = Path(c.get("path") or c.get("file") or "")
+        if spec.get("max_mb") and f.is_file() and f.stat().st_size > spec["max_mb"] * 1e6:
+            issues.append(f"{f.stat().st_size / 1e6:.0f} MB is bigger than {spec['name']} allows ({spec['max_mb']} MB)")
         if p == "shorts":
             more = soon_line if soon else f"Full episode: {yt_title}"
             text = f"{cap}\n\n{more}\n{hashtags(tags)} #Shorts".strip()
@@ -395,7 +398,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
                 continue
             entry = {"n": n, "file": str(f), "cover": str(cdir / c["thumbnail"]) if c.get("thumbnail") else None,
                      "length": c.get("length"), "from": hms(c.get("start", 0)),
-                     **clip_posts(c, n, plan, platforms, title)}
+                     **clip_posts({**c, "path": str(f)}, n, plan, platforms, title)}
             ready = pub / "clips" / f.name
             if not ready.exists() or ready.stat().st_mtime < f.stat().st_mtime:
                 log(f"post-ready copy of clip {n}")

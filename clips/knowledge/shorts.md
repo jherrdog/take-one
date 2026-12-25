@@ -153,6 +153,14 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   limit is longer; not re-checked today). Changed: over 60 s the quality report adds a plain note about the
   claim block (rule SH-OVER-60). Not a fail: our music is generated, so a claim would be a false match.
 
+## Platform caps re-checked (day 8, 2026-12-25)
+- X: 140 s without Premium (A: help.x.com/en/using-x/premium-longer-videos). Our 90 s max fits.
+- Bluesky: 10 min and 300 MB since late Aug 2026 (B: AndroidHeadlines, 2026-08-27, quoting Bluesky's post).
+  https://www.androidheadlines.com/2026/08/blueskys-new-10-minute-video-limit-is-a-direct-shot-at-tiktok.html
+- The posting kit already flagged a clip longer than a platform allows (publish.PLATFORMS max_s). Changed:
+  Bluesky's cap 180 -> 600 s, and a file-size cap (Bluesky 300 MB) is now checked too, so an upload that
+  would fail is flagged in the kit first instead of failing at post time.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

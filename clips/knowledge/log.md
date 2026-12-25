@@ -157,3 +157,10 @@ Changed: LF-TALK-BY-2MIN warns past 3:00 (the data, not a guess); chapter rule c
 threshold change needed). Runbook line updated.
 Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring (needs a real
 two-person recording).
+
+## Day 8 - 2026-12-25, 11 AM ET (shorts)
+Re-checked every posting platform's caps. X 140 s (A) fits our 90 s max. Bluesky now 10 min / 300 MB (B).
+Changed: publish.py Bluesky cap updated; file-size caps checked in the kit (an upload that would fail is
+flagged before posting, not at post time). Test added to publish_selftest.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).

@@ -45,3 +45,17 @@ for p in c["posts"]:
 assert not kit["episode_posts"]["youtube"]["issues"], kit["episode_posts"]["youtube"]
 assert (root / "Publish" / "APPROVE AND POST.md").exists()
 print("publish selftest ok:", [(x["name"], x["ok"]) for x in kit["checks"] if not x["ok"]])
+
+# platform limits: a clip over a platform's length or file-size cap is flagged before upload, never silently
+import tempfile as _tf  # noqa: E402
+from clipengine import publish as _pub  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _big = Path(_d) / "big.mp4"
+    with open(_big, "wb") as _fh:
+        _fh.truncate(310 * 1000 * 1000)            # sparse: 310 MB on paper, nothing on disk
+    _posts = _pub.clip_posts({"length": 150, "path": str(_big), "caption": "c", "title": "t"}, 1, {},
+                             ["x", "bluesky", "shorts"], "Ep")["posts"]
+    assert any("140s" in i for i in _posts["x"]["issues"]), _posts["x"]
+    assert any("MB" in i for i in _posts["bluesky"]["issues"]), _posts["bluesky"]
+    assert not any("longer" in i for i in _posts["bluesky"]["issues"] + _posts["shorts"]["issues"])
+print("platform limits: ok")
