@@ -34,17 +34,35 @@ final class CameraMicCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         ).devices
     }
 
-    /// Reconfigure inputs. Pass nil to turn a device off.
-    func configure(cameraID: String?, micID: String?, completion: @escaping () -> Void) {
+    /// Reconfigure inputs. Pass nil to turn a device off. The completion gets, in plain words,
+    /// any chosen device that couldn't be turned on (empty when all is well).
+    func configure(cameraID: String?, micID: String?, completion: @escaping ([String]) -> Void) {
         sessionQueue.async {
             self.session.beginConfiguration()
             for input in self.session.inputs { self.session.removeInput(input) }
             for output in self.session.outputs { self.session.removeOutput(output) }
             self.cameraSize = nil
             self.hasMic = false
+            var problems: [String] = []
 
-            if let id = cameraID, let cam = AVCaptureDevice(uniqueID: id),
-               let input = try? AVCaptureDeviceInput(device: cam), self.session.canAddInput(input) {
+            /// The chosen device's input, or nil with the reason added to problems.
+            func openInput(_ id: String?, _ what: String) -> (AVCaptureDevice, AVCaptureDeviceInput)? {
+                guard let id else { return nil }
+                guard let device = AVCaptureDevice(uniqueID: id) else {
+                    problems.append("The \(what) isn't connected, so Take One will record without it.")
+                    return nil
+                }
+                do {
+                    let input = try AVCaptureDeviceInput(device: device)
+                    if self.session.canAddInput(input) { return (device, input) }
+                    problems.append("The \(what) (\(device.localizedName)) couldn't be turned on, so Take One will record without it.")
+                } catch {
+                    problems.append("The \(what) (\(device.localizedName)) couldn't be turned on: \(error.localizedDescription) Take One will record without it.")
+                }
+                return nil
+            }
+
+            if case let (cam, input)? = openInput(cameraID, "camera") {
                 self.session.addInput(input)
                 self.pickBestFormat(cam)
                 self.videoOut.videoSettings = [
@@ -59,8 +77,7 @@ final class CameraMicCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 }
             }
 
-            if let id = micID, let mic = AVCaptureDevice(uniqueID: id),
-               let input = try? AVCaptureDeviceInput(device: mic), self.session.canAddInput(input) {
+            if case let (_, input)? = openInput(micID, "microphone") {
                 self.session.addInput(input)
                 var layout = AudioChannelLayout()
                 layout.mChannelLayoutTag = kAudioChannelLayoutTag_Mono
@@ -85,7 +102,7 @@ final class CameraMicCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             let wantsRunning = !self.session.inputs.isEmpty
             if wantsRunning && !self.session.isRunning { self.session.startRunning() }
             if !wantsRunning && self.session.isRunning { self.session.stopRunning() }
-            DispatchQueue.main.async(execute: completion)
+            DispatchQueue.main.async { completion(problems) }
         }
     }
 
