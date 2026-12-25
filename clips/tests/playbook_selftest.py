@@ -20,7 +20,7 @@ assert ch[0][0] == 0 and any("YouTube needs 3" in n for n in notes)
 print("chapters: ok")
 
 # episode check flags a long cold open, late talk, even shots, a long hold, a missing promise
-m = {"hook_length": 150, "offset": 175, "chapters": ["a", "b"], "shot_lengths": [8.5] * 12,
+m = {"hook_length": 150, "offset": 200, "chapters": ["a", "b"], "shot_lengths": [8.5] * 12,
      "angle_holds": [45], "two_cameras": True}
 res = {rid: lvl for lvl, rid, _ in playbook.check_episode(m, "Humanity and AI", "we build apps")}
 assert all(res[r] == "warn" for r in ("LF-COLDOPEN-LEN", "LF-TALK-BY-2MIN", "LF-CHAPTERS", "LF-PACE-VARY",

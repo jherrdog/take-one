@@ -149,3 +149,11 @@ blocks the Short worldwide. Our 6-90 s one-thought range stays; the quality repo
 on shorts over 60 s (rule SH-OVER-60, a note, not a fail). Details in shorts.md.
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
 channels (both need Jeremy's Mac or phone).
+
+## Day 8 - 2026-12-25, 10 AM ET (long form)
+Measured 3 Huberman Lab episodes' published chapters (A): talk starts 2:40-3:48, a chapter every ~5 min,
+keyword-list titles (median 5 words). With Lex and DOAC: 12 episodes, 3 shows, talk starts median 2:23.
+Changed: LF-TALK-BY-2MIN warns past 3:00 (the data, not a guess); chapter rule cites all 3 shows (no
+threshold change needed). Runbook line updated.
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring (needs a real
+two-person recording).

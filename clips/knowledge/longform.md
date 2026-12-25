@@ -73,6 +73,15 @@ Ray Dalio, a vitamin D expert, an aging expert; read on podimo.com and castbox.f
   Both work at the top, so LF-CHAPTER-DENSITY now allows up to 11 words (was 6).
 - For us (C): either style fits; question titles suit a faith-and-AI show that asks real questions.
 
+**Huberman Lab measured from published chapter lists** (day 8, 2026-12-25; A, measured, 3 recent guest
+episodes, 2h15-2h37, read on podcasts.apple.com):
+- First topic after the host's intro: 2:40, 3:48, 2:43.
+- 26-30 chapters each, sponsor reads as their own chapters (3-4 per episode); one per 4.9-5.8 min; longest
+  gap 8.5-11.8 min.
+- Titles are keyword lists ("Attention, Personal Relevance, Salience Network"), median 5 words (sample 15).
+- Across 3 shows (12 episodes) the talk starts 0:33-3:48, median 2:23. LF-TALK-BY-2MIN now warns past 3:00
+  (was 2:40 yesterday, 2:00 before): only the slowest 2 of 12 started later. The id keeps its old name.
+
 **DOAC from its own team** (Georgie Holt, Flight Story, "How I Work" podcast, 2025-08-20; A, first-party):
 - Conversations are recorded for 6-8 hours, then edited down to 2-2.5 hours.
 - "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;

@@ -31,16 +31,18 @@ RULES: dict[str, dict] = {
                             rule="Cold open 45-90 s (DOAC hooks ~60 s, trailers ~90 s, Lex ~36 s); never over 2 min",
                             source="https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/ ; "
                                    "https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
-    "LF-TALK-BY-2MIN": dict(label="A", value=160,
-                            rule="The real conversation starts by about 2:00-2:30 (measured: 6 Lex episodes 0:33-3:33, "
-                                 "median ~1:40; 3 DOAC episodes' first topic chapter at 2:20, 2:26, 2:35); warn past "
-                                 "2:40. The first 30 s is a named YouTube retention metric",
+    "LF-TALK-BY-2MIN": dict(label="A", value=180,
+                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 12 episodes "
+                                 "of 3 shows: Lex Fridman 0:33-3:33, DOAC 2:20-2:35, Huberman Lab 2:40-3:48; median "
+                                 "2:23. Warn past 3:00 (only the slowest 2 of 12 were later). The first 30 s is a named "
+                                 "YouTube retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
-                                   "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC episode chapters on "
-                                   "podimo.com and castbox.fm, read 2026-12-24"),
+                                   "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC chapters on podimo.com/"
+                                   "castbox.fm (2026-12-24); Huberman Lab chapters on podcasts.apple.com (2026-12-25)"),
     "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 11, "from_min": 20},
                                rule="Over 20 min, a chapter every ~4-12 min. Two measured title styles: Lex Fridman short "
-                                    "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words) and DOAC full "
+                                    "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words; Huberman Lab keyword lists, "
+                                    "3 episodes, one per ~5 min, median 5 words) and DOAC full "
                                     "questions (3 episodes, one per 4.2-4.8 min, 36 titles 6-11 words, median 9). Warn "
                                     "over 11 words. YouTube calls chapters non-negotiable over 20 min",
                                source="lexfridman.com transcripts (Jensen Huang, Demis Hassabis 2, Sundar Pichai, "
@@ -230,7 +232,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     lim = rule("LF-TALK-BY-2MIN")
     out.append(("warn" if talk_at > lim else "ok", "LF-TALK-BY-2MIN",
                 f"conversation starts at {int(talk_at // 60)}:{int(talk_at % 60):02d}"
-                + (" (top shows start by 2:00-2:30)" if talk_at > lim else "")))
+                + (" (top shows: median 2:23, nearly all by 3:00)" if talk_at > lim else "")))
 
     ch = meta.get("chapters") or []
     if len(ch) < rule("LF-CHAPTERS")["min_count"]:
