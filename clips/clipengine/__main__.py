@@ -122,8 +122,15 @@ def resolve_inputs(args) -> tuple[Path, Path | None, Path | None, list[dict], st
                 return re.sub(r"[^a-z0-9]", "", p.stem.lower())
             named = [p for p in vids if any(k in p.stem.lower() for k in ("main", "front", "cam1", "camera1", "a-cam", "acam"))
                      or any(k in tag(p) for k in ("cama", "cameraa", "acam"))]
-            main = named[0] if named else vids[0]
-            extra = [p for p in vids if p != main]
+            from .media import camera_make
+            makes = {p: camera_make(p) for p in vids} if not named else {}
+            sony = [p for p in vids if makes.get(p) == "sony"]   # a Sony (FX30, Alpha) is the main camera
+            main = named[0] if named else (sony[0] if sony else vids[0])
+            extra = [p for p in vids if p != main and not (main in sony and p in sony)]   # not A's other clips
+            if len(sony) > 1 and main in sony:
+                log(f"  ! camera A has {len(sony)} clips (recording was stopped and started): using the biggest, "
+                    f"{main.name}. The others aren't joined in; keep camera A rolling for the whole episode.")
+            extra.sort(key=lambda p: makes.get(p) != "apple")   # then the iPhone is camera B
             if audio is None:
                 auds = [p for p in src.iterdir() if p.suffix.lower() in AUDIO_EXT]
                 audio = auds[0] if len(auds) == 1 else None
@@ -218,6 +225,9 @@ def main(argv=None) -> int:
         if conf < 4:
             log("  ! weak match between the two cameras; using one camera. (Clap once on camera at the start.)")
             a2_v = None
+        else:
+            from .media import color_match
+            a2_v.look = color_match(main_path, angle2_path, a2_off, log)
     if audio_path and not getattr(args, "audio_in_sync", False) and audio_path.suffix.lower() in AUDIO_EXT | VIDEO_EXT:
         # a separate recorder: line it up the same way
         audio_offset, conf = find_offset(main_path, audio_path, work)

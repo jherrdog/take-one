@@ -62,6 +62,7 @@ class VideoInfo:
     duration: float
     has_audio: bool
     has_video: bool
+    look: str = ""      # a filter that matches this camera's colour to camera A ("" = as filmed)
 
     @property
     def aspect(self) -> float:
@@ -165,6 +166,84 @@ def movavg(x, k: int):
     lo = np.clip(idx - half, 0, len(x))
     hi = np.clip(idx - half + k, 0, len(x))
     return ((c[hi] - c[lo]) / k).astype(np.float32)
+
+
+# ---------------------------------------------------------------- which camera made a file
+
+def camera_make(path: Path) -> str:
+    """"sony" (XAVC files from an Alpha/FX camera), "apple" (iPhone) or "" when the file doesn't say.
+
+    A Sony clip says so in its sidecar (C0001M01.XML next to C0001.MP4, on the card) or in its file brand
+    (XAVC); an iPhone video carries Apple's make tag. Used to tell camera A from camera B without names."""
+    side = path.with_name(path.stem + "M01.XML")
+    try:
+        if side.exists() and "sony" in side.read_text(errors="ignore")[:4000].lower():
+            return "sony"
+        out = run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(path)]).stdout
+        tags = {k.lower(): str(v).lower() for k, v in ((json.loads(out).get("format") or {}).get("tags") or {}).items()}
+    except (OSError, ValueError, RuntimeError):
+        return ""
+    if tags.get("major_brand", "").startswith("xavc") or "sony" in tags.get("make", "") + tags.get("encoder", ""):
+        return "sony"
+    if tags.get("com.apple.quicktime.make") == "apple" or "iphone" in tags.get("com.apple.quicktime.model", ""):
+        return "apple"
+    return ""
+
+
+# ---------------------------------------------------------------- matching camera B's colour to camera A
+
+def _frame(path: Path, t: float, w: int = 640):
+    import numpy as np
+    v = probe(path)
+    h = max(2, round(w * v.height / max(1, v.width) / 2) * 2)
+    out = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t):.3f}", "-i", str(path), "-frames:v", "1",
+                          "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    return np.frombuffer(out, np.uint8).reshape(h, w, 3) if len(out) == w * h * 3 else None
+
+
+def _skin(rgb) -> "np.ndarray | None":
+    """Mean R, G, B of the middle of the face (cheeks, nose), or None when no face is found."""
+    import numpy as np
+    from .reframe import detect
+    gray = (rgb @ np.array([0.299, 0.587, 0.114])).astype(np.uint8)
+    f = detect(gray, None)
+    if not f:
+        return None
+    cx, cy, fh = f
+    h, w = gray.shape
+    half = max(2, int(fh * h * 0.18))
+    x, y = int(cx * w), int(cy * h)
+    patch = rgb[max(0, y - half):y + half, max(0, x - half):x + half].reshape(-1, 3).astype(np.float32)
+    patch = patch[(patch.max(1) < 250) & (patch.min(1) > 8)]      # no clipped highlights or black
+    return patch.mean(0) if len(patch) > 50 else None
+
+
+def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) -> str:
+    """A filter that brings camera B's colour (white balance and brightness) to camera A's.
+
+    Two different cameras (a Sony and an iPhone, say) see the same face in different colours, and a cut
+    between them shows it. This compares the host's face on both cameras at the same moments (B time = A time
+    + offset) and returns per-channel gains for B, or "" when they already match or no face is found."""
+    import numpy as np
+    va, vb = probe(a), probe(b)
+    lo, hi = max(0.0, -offset) + 5, min(va.duration, vb.duration - offset) - 5
+    if hi - lo < 10:
+        return ""
+    ratios = []
+    for t in np.linspace(lo, hi, samples + 2)[1:-1]:
+        fa, fb = _frame(a, t), _frame(b, t + offset)
+        sa, sb = (_skin(fa) if fa is not None else None), (_skin(fb) if fb is not None else None)
+        if sa is not None and sb is not None and sb.min() > 1:
+            ratios.append(sa / sb)
+    if len(ratios) < 3:
+        log("  ! couldn't compare the two cameras' colour (the face wasn't found on both): camera B is as filmed")
+        return ""
+    g = np.clip(np.median(np.array(ratios), 0), 0.8, 1.25)
+    if np.abs(g - 1).max() < 0.03:
+        log("  camera B's colour already matches camera A")
+        return ""
+    log(f"  camera B's colour matched to camera A (red x{g[0]:.2f}, green x{g[1]:.2f}, blue x{g[2]:.2f})")
+    return f"colorchannelmixer=rr={g[0]:.3f}:gg={g[1]:.3f}:bb={g[2]:.3f}"
 
 
 # ---------------------------------------------------------------- HDR / log footage

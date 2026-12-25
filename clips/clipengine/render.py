@@ -329,7 +329,7 @@ def render_hook(bites: list[dict], src: Sources, words: list[dict], work: Path, 
         p = hdir / f"bite{i:02d}.mp4"
         run(["ffmpeg", "-y", "-v", "error", "-ss", f"{b['start'] + off:.3f}", "-i", str(vid.path),
              "-ss", f"{b['start'] + src.audio_offset:.3f}", "-i", str(src.audio),
-             "-map", "0:v", "-map", "1:a", "-vf", f"fps={FPS},{_fit_16x9(vid, zoom)}", "-frames:v", str(f),
+             "-map", "0:v", "-map", "1:a", "-vf", f"{vid.look + ',' if vid.look else ''}fps={FPS},{_fit_16x9(vid, zoom)}", "-frames:v", str(f),
              "-t", f"{d:.3f}", *_encode_args(), "-c:a", "aac", "-ar", "48000", "-ac", "2", str(p)])
         parts.append(p)
         timeline.append((pos, b))

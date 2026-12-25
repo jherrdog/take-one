@@ -224,6 +224,12 @@ def check_episode(ep: Path) -> list[dict]:
     files = sorted(p for p in raw.iterdir() if p.is_file() and not p.name.startswith(".")) if raw.is_dir() else []
     vids = [p for p in files if p.suffix.lower() in VIDEO_EXT]
     auds = [p for p in files if p.suffix.lower() in AUDIO_EXT]
+    from . import card
+    if card.cards() and not card.has_sony(raw if raw.is_dir() else ep):
+        add("Sony memory card", True, "it's in: camera A's clips are copied from it into Raw when you make the "
+            "episode (the card isn't changed)", must=False)
+        if not vids:
+            return out
     if not vids:
         add("Recording in Raw", False, "no video yet" if not files else "no .mov/.mp4/.m4v here: " +
             ", ".join(p.name for p in files[:4]), f"copy the camera file(s) into {raw}")
@@ -241,9 +247,11 @@ def check_episode(ep: Path) -> list[dict]:
     except SystemExit as e:
         add("Cameras", False, str(e), "name the main camera CamA and the second CamB")
         return out
-    named = any(k in main.stem.lower().replace(" ", "").replace("-", "") for k in ("cama", "main", "cam1", "camera1", "acam"))
-    add("Camera A (main)", True, main.name + ("" if named or len(vids) == 1 else ": picked because it's the biggest file"),
-        must=False)
+    from .media import camera_make
+    sony = camera_make(main) == "sony"
+    named = sony or any(k in main.stem.lower().replace(" ", "").replace("-", "") for k in ("cama", "main", "cam1", "camera1", "acam"))
+    add("Camera A (main)", True, main.name + (" (the Sony camera)" if sony else "" if named or len(vids) == 1
+                                              else ": picked because it's the biggest file"), must=False)
     if len(vids) > 1 and not named:
         add("Camera names", False, "no file is named CamA", "rename the main camera file CamA.mov and the second CamB.mov "
             "(so the right one is used as the main camera)", must=False)
