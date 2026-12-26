@@ -54,6 +54,8 @@ jobs:
         run: python3 clips/tests/report_selftest.py
       - name: Take-down self-test (cancel scheduled, delete live, never without --yes)
         run: python3 clips/tests/takedown_selftest.py
+      - name: Cameras self-test (Sony is camera A, clips in from the card, camera B colour matched)
+        run: python3 clips/tests/cameras_selftest.py
       - name: Story thumbnail self-test (3 words max, problem/answer split, measured)
         run: python3 clips/tests/thumbnail_selftest.py
       - name: Banned words self-test (never shown, said or posted)

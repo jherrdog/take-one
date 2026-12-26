@@ -223,6 +223,13 @@ def find_recording(root: Path, log=print, look_elsewhere: bool = True) -> Path |
                    key=lambda d: d.stat().st_mtime)
     if takes:
         return takes[-1]                      # the clip engine finds the phone videos for a take
+    if look_elsewhere:                        # camera A on a Sony card that's in this computer: copy it in
+        from . import card
+        try:
+            card.bring_in(raw, log)
+        except OSError as e:
+            raise SystemExit(f"Copying camera A's clips from the card stopped ({e.strerror or e}). Fix: leave the "
+                             "card in, then run it again: it picks up where it stopped, and the card is untouched.")
     vids = [p for p in _videos(raw) if _duration(p) >= 20]
     auds = [p for p in raw.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXT and not p.name.startswith(".")]
     if len(vids) > 1 or (vids and len(auds) == 1):
