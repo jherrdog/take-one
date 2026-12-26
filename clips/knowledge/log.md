@@ -27,7 +27,7 @@ Open questions for the next days (not acted on, evidence too weak):
   height. Find Meta's and YouTube's official organic safe zones before moving anything.
 - Music bed under the long-form talk: top shows seem to use none in the body (C, not verified). the first studio asked
   for audible music earlier (Dec 6). Measure real DOAC/Lex episodes before suggesting a change.
-- Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for Ep5 with Matt.
+- Reaction cuts to the listener (DOAC, JRE): needs a second person on camera; design for the first guest episode.
 - Real measured shot lengths from top episodes (none published): measure from public videos ourselves.
 
 ## Day 2 - 2026-12-19, 10 AM ET (long form)
@@ -117,3 +117,62 @@ Changed in the code: rule SH-CAPTION-SIZE; quality.py reads the caption sizes th
 (was a fixed 90) and warns when captions fall under 75 px. Report labels in episode.graphics_boxes cut at a
 word (product thread's note).
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top channels.
+
+## Day 6 - 2026-12-23, 10 AM ET (long form)
+Question (open since day 1): guest episodes, two people on two cameras. The engine had nothing for this
+(its second camera is a side angle of the host). Researched documented auto-switch settings (Resolve
+SmartSwitch, FireCut defaults, A) and users' complaints (Descript, B). Details in longform.md.
+Changed in the code: new clipengine/switcher.py (speaker turns from one mic per person, camera plan) and
+rule LF-SWITCH; tests/switcher_selftest.py in CI. Removed a guest's name from the knowledge notes.
+Not tested on real footage. Still open: wire the switcher into the episode render once a two-mic,
+two-camera recording exists; real-episode measurements.
+
+## Day 6 - 2026-12-23, 11 AM ET (shorts)
+Question: is our pause-cut pace ever too fast? Two 2024 studies (A): comprehension holds to 2x speed;
+slower teachers liked slightly more. Verdict: no code change, evidence too weak for a rule (shorts.md).
+Left to PR 37 (another thread): the five questions for every short, incl. music.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).
+
+## Day 7 - 2026-12-24, 10 AM ET (long form)
+Measured 3 recent DOAC episodes' published chapters (A): talk starts 2:20-2:35; a chapter every ~4.5 min;
+titles are 6-11 word questions (median 9). Corrected our rules, which were built on Lex alone:
+LF-TALK-BY-2MIN now warns past 2:40 (was 2:00, which would have flagged DOAC itself) and
+LF-CHAPTER-DENSITY allows chapter names up to 11 words (was 6). Runbook line updated.
+Not built (on purpose): wiring the guest switcher into the render waits for a real two-person recording
+(we don't know its file layout yet; building blind would be guessing).
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac).
+
+## Day 7 - 2026-12-24, 11 AM ET (shorts)
+Checked platform length limits (A: YouTube help). Shorts can run 3 min, but over 1 min any copyright claim
+blocks the Short worldwide. Our 6-90 s one-thought range stays; the quality report now notes the claim risk
+on shorts over 60 s (rule SH-OVER-60, a note, not a fail). Details in shorts.md.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).
+
+## Day 8 - 2026-12-25, 10 AM ET (long form)
+Measured 3 Huberman Lab episodes' published chapters (A): talk starts 2:40-3:48, a chapter every ~5 min,
+keyword-list titles (median 5 words). With Lex and DOAC: 12 episodes, 3 shows, talk starts median 2:23.
+Changed: LF-TALK-BY-2MIN warns past 3:00 (the data, not a guess); chapter rule cites all 3 shows (no
+threshold change needed). Runbook line updated.
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring (needs a real
+two-person recording).
+
+## Day 8 - 2026-12-25, 11 AM ET (shorts)
+Re-checked every posting platform's caps. X 140 s (A) fits our 90 s max. Bluesky now 10 min / 300 MB (B).
+Changed: publish.py Bluesky cap updated; file-size caps checked in the kit (an upload that would fail is
+flagged before posting, not at post time). Test added to publish_selftest.
+Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
+channels (both need Jeremy's Mac or phone).
+
+## Day 9 - 2026-12-26, 10 AM ET (long form)
+Measured 3 Lenny's Podcast episodes (A): teaser/cold open 73-113 s, first topic 1:13-2:30, a chapter every
+3-5.6 min, a recurring named closer ("Lightning round"). Changed: LF-COLDOPEN-LEN ok range 35-120 s
+(was 45-90: it flagged half of the measured top-show cold opens), hard warn over 150 s. Talk-start rule
+now cites 15 episodes of 4 shows (median 2:20); its 3:00 warning holds. Merged latest main.
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring.
+
+## Day 9 - 2026-12-26, 11 AM ET (shorts)
+Researched how a short leads to the full episode: YouTube's Related video link (A, help page), set only in
+YouTube Studio (no documented API). Changed: post.py names it as the one step by hand after posting Shorts
+(rule SH-RELATED-VIDEO); test in publish_selftest. Possible faster route: set it with the built-in browser.

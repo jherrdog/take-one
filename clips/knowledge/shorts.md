@@ -129,6 +129,48 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   lines; C). **Kept.** The quality check now reads the real size from the captions file and warns under
   3.9% (75 px). The EU 1 s minimum is not adopted: word-synced pages would lag the voice (same reason as day 4).
 
+## Speaking pace after pause cuts (day 6, 2026-12-23)
+- Question: our shorts cut pauses over 0.42 s (keeping a breath after sentences). Is there evidence on a pace
+  that is too fast?
+- Chen et al. 2024, Educational Psychology Review (A, 4 experiments, ~200 students each): lecture comprehension
+  held up to 2x playback (audio-only 2.5x not significantly worse); the authors still advise not past 2x.
+  https://link.springer.com/article/10.1007/s10648-024-09917-7
+- Zhou et al. 2024, Speech Prosody (A, one study): teachers speaking slower were liked slightly more
+  (driven by male students); clips averaged 3.71 syllables/s, pauses over 200 ms excluded.
+  https://discovery.ucl.ac.uk/id/eprint/10199389/1/zhou24b_speechprosody.pdf
+- Verdict: no change. Pause-cutting can't come near a comprehension limit, and the liking effect is small
+  and mixed. Kept: breath after a sentence, ~1 s end beat. No pace rule added (evidence too weak to build on).
+- Not covered here on purpose: the five questions for every short (stranger gets it, stop in 2 s, a line
+  they'd repeat, music missed if muted, send it to someone you respect): built in PR 37.
+
+## Length limits and the 1-minute line (day 7, 2026-12-24)
+- YouTube Shorts: up to 3 min, square or vertical (A, since Oct 2024). A Short over 1 min with any active
+  copyright claim is blocked worldwide and not monetized until resolved; 1 min or less: unchanged.
+  Songs: most usable up to 90 s in a 3-min Short. https://support.google.com/youtube/answer/15424877
+- Instagram Reels 3 min (Jan 2025, reported); Bluesky 3 min (Mar 2025), later 10 min (B, tech press).
+  https://techcrunch.com/2025/03/10/bluesky-now-lets-users-upload-videos-that-are-up-to-3-minutes-long/embed/
+- Ours: one whole thought, 6-90 s (held back outside). 90 s fits every platform we post to (C: X's free-account
+  limit is longer; not re-checked today). Changed: over 60 s the quality report adds a plain note about the
+  claim block (rule SH-OVER-60). Not a fail: our music is generated, so a claim would be a false match.
+
+## Platform caps re-checked (day 8, 2026-12-25)
+- X: 140 s without Premium (A: help.x.com/en/using-x/premium-longer-videos). Our 90 s max fits.
+- Bluesky: 10 min and 300 MB since late Aug 2026 (B: AndroidHeadlines, 2026-08-27, quoting Bluesky's post).
+  https://www.androidheadlines.com/2026/08/blueskys-new-10-minute-video-limit-is-a-direct-shot-at-tiktok.html
+- The posting kit already flagged a clip longer than a platform allows (publish.PLATFORMS max_s). Changed:
+  Bluesky's cap 180 -> 600 s, and a file-size cap (Bluesky 300 MB) is now checked too, so an upload that
+  would fail is flagged in the kit first instead of failing at post time.
+
+## From a short to the full episode (day 9, 2026-12-26)
+- YouTube "Related video" (A): a tap-through link under the channel handle in the Shorts player, to one of
+  your own videos (public or unlisted; needs advanced features). Set in YouTube Studio > Content > the Short
+  after upload. https://support.google.com/youtube/answer/14075157
+- No API is documented for it (A: the help page names only Studio; C: the Data API has no such field as far
+  as we know). Links in Shorts descriptions have not been clickable since 2023 (B, Search Engine Journal).
+- Changed: posting a Short now ends with "One step by hand: set Related video to the full episode" in plain
+  words (post.py, rule SH-RELATED-VIDEO), instead of leaving the best route to the episode unset.
+  Faster later (needs Jeremy's OK): the built-in browser could set it in Studio after each post.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

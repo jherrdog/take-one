@@ -20,7 +20,7 @@ assert ch[0][0] == 0 and any("YouTube needs 3" in n for n in notes)
 print("chapters: ok")
 
 # episode check flags a long cold open, late talk, even shots, a long hold, a missing promise
-m = {"hook_length": 150, "offset": 155, "chapters": ["a", "b"], "shot_lengths": [8.5] * 12,
+m = {"hook_length": 170, "offset": 200, "chapters": ["a", "b"], "shot_lengths": [8.5] * 12,
      "angle_holds": [45], "two_cameras": True}
 res = {rid: lvl for lvl, rid, _ in playbook.check_episode(m, "Humanity and AI", "we build apps")}
 assert all(res[r] == "warn" for r in ("LF-COLDOPEN-LEN", "LF-TALK-BY-2MIN", "LF-CHAPTERS", "LF-PACE-VARY",
@@ -29,7 +29,7 @@ m = {"hook_length": 60, "offset": 63, "chapters": ["a", "b", "c"], "shot_lengths
      "angle_holds": [20], "two_cameras": True}
 assert all(lvl == "ok" for lvl, _, _ in playbook.check_episode(m, "Humanity and AI", "what about our humanity"))
 # chapter density on a 40 min episode: 3 chapters is too sparse, a long title is flagged
-m = {"length": 2400, "chapters": ["0:00 Cold open", "1:10 Why a pastor builds apps with AI every single day", "20:00 End"]}
+m = {"length": 2400, "chapters": ["0:00 Cold open", "1:10 Why the host builds apps with AI every single day of the whole year", "20:00 End"]}
 res = [(lvl, rid) for lvl, rid, _ in playbook.check_episode(m)]
 assert res.count(("warn", "LF-CHAPTER-DENSITY")) == 2, res
 m = {"length": 2400, "chapters": [f"{i * 6}:00 Topic {i}" for i in range(7)]}
@@ -149,3 +149,13 @@ lo, hi = playbook.rule("SH-CAPTION-SIZE")
 assert sizes["Cap"] >= lo * shorts.H, sizes
 assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."
 print("caption size: ok")
+
+# over 1 min: the length check passes but warns about YouTube's copyright-claim block
+import subprocess, tempfile  # noqa: E402,E401
+with tempfile.TemporaryDirectory() as d:
+    v = Path(d) / "long.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=270x480:d=70:r=10",
+                    "-f", "lavfi", "-i", "sine=d=70", "-shortest", str(v)], check=True)
+    ln = [c for c in quality.check(v)["checks"] if c["id"] == "length"][0]
+    assert ln["level"] == "pass" and "copyright claim" in ln["detail"], ln
+print("over 1 min: ok")

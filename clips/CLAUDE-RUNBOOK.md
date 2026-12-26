@@ -247,7 +247,7 @@ found (longform.md, shorts.md, log.md), each finding labelled A (documented), B 
 guess), with its source. Write moments.json, coldopen.json and episode.json with it in mind, and never
 against Jeremy's own rule ("keep it me": human, real, not AI-looking). The rules as data and their checks
 are in `clipengine/playbook.py` (`python -m clipengine.playbook --rules`). After every episode render a
-"Playbook check" is printed and saved in `episode-made.json` ("playbook"): cold-open length, talk by 2:00,
+"Playbook check" is printed and saved in `episode-made.json` ("playbook"): cold-open length, talk by about 2:30 (warn past 3:00),
 YouTube chapter rules (fixed automatically), shot-length variety, longest hold on one camera, and whether
 the cold open says the title's words.
 

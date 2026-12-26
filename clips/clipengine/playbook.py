@@ -27,19 +27,27 @@ RULES: dict[str, dict] = {
     "LF-CHAPTERS": dict(label="A", value={"first": 0, "min_count": 3, "min_len": 10},
                         rule="Chapters start at 0:00, at least 3, each at least 10 s, or YouTube shows none",
                         source="https://support.google.com/youtube/answer/9884579"),
-    "LF-COLDOPEN-LEN": dict(label="B", value={"ok": (45, 90), "max": 120},
-                            rule="Cold open 45-90 s (DOAC hooks ~60 s, trailers ~90 s, Lex ~36 s); never over 2 min",
-                            source="https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/ ; "
-                                   "https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
-    "LF-TALK-BY-2MIN": dict(label="A", value=120,
-                            rule="The real conversation starts by about 2:00 (DOAC 2:00; 6 Lex episodes measured "
-                                 "0:33-3:33, median ~1:40); the first 30 s is a named YouTube retention metric",
+    "LF-COLDOPEN-LEN": dict(label="A", value={"ok": (35, 120), "max": 150},
+                            rule="Cold open 35-120 s, never over 2.5 min. Measured: Lex 36, ~81, ~128 s (3 of 6 episodes "
+                                 "have one); Lenny's Podcast teasers 73, 91, 113 s; DOAC hooks ~60 s, trailers ~90 s (B, "
+                                 "their team). Was 45-90 s, which flagged half the measured cold opens",
+                            source="lexfridman.com transcripts (2026-12-19); Lenny's Podcast chapters on podcasts.apple.com "
+                                   "(2026-12-26); https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/"),
+    "LF-TALK-BY-2MIN": dict(label="A", value=180,
+                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 15 episodes "
+                                 "of 4 shows: Lex Fridman 0:33-3:33, Lenny's Podcast 1:13-2:30, DOAC 2:20-2:35, Huberman "
+                                 "Lab 2:40-3:48; median 2:20. Warn past 3:00 (only the slowest 2 of 15 were later). The "
+                                 "first 30 s is a named YouTube retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
-                                   "https://lexfridman.com/andrew-callaghan-transcript/"),
-    "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 6, "from_min": 20},
-                               rule="Over 20 min, a chapter every ~6-12 min with short plain topic names (measured: 5 Lex "
-                                    "Fridman episodes, 20-24 chapters each, median one per 6.9 min, titles 1-6 words; "
-                                    "YouTube calls chapters non-negotiable over 20 min)",
+                                   "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC chapters on podimo.com/"
+                                   "castbox.fm (2026-12-24); Huberman Lab (2026-12-25) and Lenny's Podcast (2026-12-26) "
+                                   "chapters on podcasts.apple.com"),
+    "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 11, "from_min": 20},
+                               rule="Over 20 min, a chapter every ~4-12 min. Two measured title styles: Lex Fridman short "
+                                    "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words; Huberman Lab keyword lists, "
+                                    "3 episodes, one per ~5 min, median 5 words) and DOAC full "
+                                    "questions (3 episodes, one per 4.2-4.8 min, 36 titles 6-11 words, median 9). Warn "
+                                    "over 11 words. YouTube calls chapters non-negotiable over 20 min",
                                source="lexfridman.com transcripts (Jensen Huang, Demis Hassabis 2, Sundar Pichai, "
                                       "Marc Andreessen 2, DeepSeek) read 2026-12-19; "
                                       "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
@@ -57,6 +65,16 @@ RULES: dict[str, dict] = {
                              "1.6-3 s shortest shot; 30 s sits between, fitting a calm, human show",
                         source="https://www.usepodswitch.com/how-it-works (vendor presets, read 2026-12-20); "
                                "https://blog.youtube/creator-and-artist-stories/the-definitive-guide-to-creating-engaging-podcast-content/"),
+    "LF-SWITCH": dict(label="B", value={"min_shot": 2.0, "min_turn": 1.0, "cutaway": 3.0, "silence_wide": 1.5},
+                      rule="Guest episodes: cut to whoever starts talking, on the change; a listener's short 'yeah' "
+                           "(under 1 s) never cuts; no shot under 2 s; a 3 s cutaway to the listener or the wide "
+                           "inside a long answer (see LF-MAX-HOLD); both talking or a long silence goes wide. "
+                           "Tool defaults are documented (A: FireCut min shot 2 s, offset 0, cutaways 2-4 s; "
+                           "Resolve SmartSwitch: active speaker by audio + lip movement, wide on silences); the 1 s "
+                           "interjection and 1.5 s silence thresholds are ours (C), from users' complaints (B)",
+                      source="https://learn.firecut.ai/features/multi-track/multi-track-video-editing ; "
+                             "https://documents.blackmagicdesign.com/SupportNotes/DaVinci_Resolve_20_New_Features_Guide.pdf ; "
+                             "https://feedback.descript.com/feature-requests/p/automatic-multicam-force-minimum-scene-cut-length"),
     "LF-COLDOPEN-SHAPE": dict(label="B", value={"bites": (4, 9), "first_max": 10.0},
                               rule="Cold open built from 4-9 bites, the first one short (<= 10 s, open mid-thought on "
                                    "the surprising line), ending on an open question, never the answer (DOAC: hook -> "
@@ -133,6 +151,19 @@ RULES: dict[str, dict] = {
                                 "12-20 cps equally understood",
                            source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
                                   "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
+    "SH-RELATED-VIDEO": dict(label="A", value=None,
+                             rule="Link each Short to the full episode with YouTube's Related video (a tap-through "
+                                  "link under the channel handle in the Shorts player; own channel, public or "
+                                  "unlisted, needs advanced features). Set in YouTube Studio after upload; YouTube "
+                                  "documents no API, so the posting step names it as the one step by hand",
+                             source="https://support.google.com/youtube/answer/14075157"),
+    "SH-OVER-60": dict(label="A", value=60,
+                       rule="Shorts may run 3 min (YouTube since Oct 2024; Reels 3 min; Bluesky 3 min, later 10). But "
+                            "a Short over 1 min with ANY active copyright claim is blocked worldwide and not monetized "
+                            "until the claim is resolved; 1 min or less: no change. Over 60 s the quality report says "
+                            "so (pass, a note): our music is generated, so a claim would be a false match",
+                       source="https://support.google.com/youtube/answer/15424877 ; "
+                              "https://techcrunch.com/2025/03/10/bluesky-now-lets-users-upload-videos-that-are-up-to-3-minutes-long/embed/"),
     "SH-CAPTION-SIZE": dict(label="A", value=(0.039, 0.045),
                             rule="Caption line height 3.9-4.5% of the frame height on 9:16 video (BBC subtitle "
                                  "guidelines; 7-8% on 16:9). Ours: 90 px of 1920 = 4.7%, a touch above the range on "
@@ -210,7 +241,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     lim = rule("LF-TALK-BY-2MIN")
     out.append(("warn" if talk_at > lim else "ok", "LF-TALK-BY-2MIN",
                 f"conversation starts at {int(talk_at // 60)}:{int(talk_at % 60):02d}"
-                + (" (top shows start by 2:00)" if talk_at > lim else "")))
+                + (" (top shows: median 2:20, nearly all by 3:00)" if talk_at > lim else "")))
 
     ch = meta.get("chapters") or []
     if len(ch) < rule("LF-CHAPTERS")["min_count"]:
@@ -231,12 +262,12 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     if length >= d["from_min"] * 60 and times:
         spacing = length / 60 / len(times)
         out.append(("warn" if spacing > d["spacing_max_min"] else "ok", "LF-CHAPTER-DENSITY",
-                    f"a chapter every {spacing:.1f} min" + (f" (top shows: every ~6-{d['spacing_max_min']} min; "
+                    f"a chapter every {spacing:.1f} min" + (f" (top shows: every ~4-{d['spacing_max_min']} min; "
                                                             "add beats to episode.json)" if spacing > d["spacing_max_min"] else "")))
     wordy = [n for n in titles if len(n.split()) > d["title_words_max"]]
     if wordy:
         out.append(("warn", "LF-CHAPTER-DENSITY", f"chapter names over {d['title_words_max']} words: "
-                    + "; ".join(wordy[:3]) + " (top shows use short plain topics, e.g. \"Scaling laws\")"))
+                    + "; ".join(wordy[:3]) + " (top shows use a short topic or one plain question)"))
 
     lens = [float(x) for x in meta.get("shot_lengths") or [] if x > 0]
     if len(lens) >= 8:
