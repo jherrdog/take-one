@@ -171,3 +171,8 @@ Measured 3 Lenny's Podcast episodes (A): teaser/cold open 73-113 s, first topic 
 (was 45-90: it flagged half of the measured top-show cold opens), hard warn over 150 s. Talk-start rule
 now cites 15 episodes of 4 shows (median 2:20); its 3:00 warning holds. Merged latest main.
 Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring.
+
+## Day 9 - 2026-12-26, 11 AM ET (shorts)
+Researched how a short leads to the full episode: YouTube's Related video link (A, help page), set only in
+YouTube Studio (no documented API). Changed: post.py names it as the one step by hand after posting Shorts
+(rule SH-RELATED-VIDEO); test in publish_selftest. Possible faster route: set it with the built-in browser.

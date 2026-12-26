@@ -151,6 +151,12 @@ RULES: dict[str, dict] = {
                                 "12-20 cps equally understood",
                            source="https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide ; "
                                   "https://partnerhelp.netflixstudios.com/hc/en-us/articles/215758617-Timed-Text-Style-Guide-General-Requirements"),
+    "SH-RELATED-VIDEO": dict(label="A", value=None,
+                             rule="Link each Short to the full episode with YouTube's Related video (a tap-through "
+                                  "link under the channel handle in the Shorts player; own channel, public or "
+                                  "unlisted, needs advanced features). Set in YouTube Studio after upload; YouTube "
+                                  "documents no API, so the posting step names it as the one step by hand",
+                             source="https://support.google.com/youtube/answer/14075157"),
     "SH-OVER-60": dict(label="A", value=60,
                        rule="Shorts may run 3 min (YouTube since Oct 2024; Reels 3 min; Bluesky 3 min, later 10). But "
                             "a Short over 1 min with ANY active copyright claim is blocked worldwide and not monetized "

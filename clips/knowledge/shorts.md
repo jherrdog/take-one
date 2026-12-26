@@ -161,6 +161,16 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   Bluesky's cap 180 -> 600 s, and a file-size cap (Bluesky 300 MB) is now checked too, so an upload that
   would fail is flagged in the kit first instead of failing at post time.
 
+## From a short to the full episode (day 9, 2026-12-26)
+- YouTube "Related video" (A): a tap-through link under the channel handle in the Shorts player, to one of
+  your own videos (public or unlisted; needs advanced features). Set in YouTube Studio > Content > the Short
+  after upload. https://support.google.com/youtube/answer/14075157
+- No API is documented for it (A: the help page names only Studio; C: the Data API has no such field as far
+  as we know). Links in Shorts descriptions have not been clickable since 2023 (B, Search Engine Journal).
+- Changed: posting a Short now ends with "One step by hand: set Related video to the full episode" in plain
+  words (post.py, rule SH-RELATED-VIDEO), instead of leaving the best route to the episode unset.
+  Faster later (needs Jeremy's OK): the built-in browser could set it in Studio after each post.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

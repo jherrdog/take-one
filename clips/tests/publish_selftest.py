@@ -59,3 +59,20 @@ with _tf.TemporaryDirectory() as _d:
     assert any("MB" in i for i in _posts["bluesky"]["issues"]), _posts["bluesky"]
     assert not any("longer" in i for i in _posts["bluesky"]["issues"] + _posts["shorts"]["issues"])
 print("platform limits: ok")
+
+# posting a Short names the one step YouTube offers no API for: its Related video link to the episode
+import contextlib as _cl, io as _io  # noqa: E402,E401
+from clipengine import post as _post  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _ep = Path(_d) / "Ep"
+    (_ep / "Publish").mkdir(parents=True)
+    _clip = _ep / "c1.mp4"
+    _clip.write_bytes(b"0")
+    (_ep / "Publish" / "approval.json").write_text(json.dumps(
+        {"episode_id": "t", "items": {"clip1.shorts": {"platform": "shorts", "file": str(_clip), "text": "hi"}}}))
+    os.environ["CLIPENGINE_POST_DRY"] = "1"
+    _out = _io.StringIO()
+    with _cl.redirect_stdout(_out):
+        _post.main([str(_ep)])
+    assert "Related video" in _out.getvalue(), _out.getvalue()
+print("related video note: ok")
