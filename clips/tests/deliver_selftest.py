@@ -97,4 +97,13 @@ for d in ("Raw", "Episode"):
 r = run("--auto")
 assert (vols / "Studio SSD" / "Finished videos" / "Another Show" / "Pilot" / "Episode" / "episode.mp4").exists(), r.stdout + r.stderr
 print("a second show kept beside the first goes to its own folder on the drive: ok")
+scratch = home / "Scratch ep"
+(scratch / "Clips" / ".work").mkdir(parents=True)
+(scratch / "Clips" / ".work" / "CamA-sdr.mov").write_bytes(b"c" * 10)
+(scratch / "run-status.json").write_text(json.dumps({"state": "ready"}))
+(scratch / "Clips" / "clips.json").write_text("{not json")
+r = subprocess.run([sys.executable, "-c", "import sys; from pathlib import Path; from clipengine.deliver import clear_scratch; "
+                    "print(clear_scratch(Path(sys.argv[1])))", str(scratch)], cwd=here, capture_output=True, text=True)
+assert r.stdout.strip() == "0" and (scratch / "Clips" / ".work" / "CamA-sdr.mov").exists(), r.stdout + r.stderr
+print("an unreadable clips.json keeps every camera copy (nothing cleared): ok")
 print("ALL OK")
