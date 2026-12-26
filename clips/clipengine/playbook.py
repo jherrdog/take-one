@@ -27,18 +27,21 @@ RULES: dict[str, dict] = {
     "LF-CHAPTERS": dict(label="A", value={"first": 0, "min_count": 3, "min_len": 10},
                         rule="Chapters start at 0:00, at least 3, each at least 10 s, or YouTube shows none",
                         source="https://support.google.com/youtube/answer/9884579"),
-    "LF-COLDOPEN-LEN": dict(label="B", value={"ok": (45, 90), "max": 120},
-                            rule="Cold open 45-90 s (DOAC hooks ~60 s, trailers ~90 s, Lex ~36 s); never over 2 min",
-                            source="https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/ ; "
-                                   "https://amemotoeditors.beehiiv.com/p/4-ways-the-diary-of-a-ceo-hooks-their-audience"),
+    "LF-COLDOPEN-LEN": dict(label="A", value={"ok": (35, 120), "max": 150},
+                            rule="Cold open 35-120 s, never over 2.5 min. Measured: Lex 36, ~81, ~128 s (3 of 6 episodes "
+                                 "have one); Lenny's Podcast teasers 73, 91, 113 s; DOAC hooks ~60 s, trailers ~90 s (B, "
+                                 "their team). Was 45-90 s, which flagged half the measured cold opens",
+                            source="lexfridman.com transcripts (2026-12-19); Lenny's Podcast chapters on podcasts.apple.com "
+                                   "(2026-12-26); https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/"),
     "LF-TALK-BY-2MIN": dict(label="A", value=180,
-                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 12 episodes "
-                                 "of 3 shows: Lex Fridman 0:33-3:33, DOAC 2:20-2:35, Huberman Lab 2:40-3:48; median "
-                                 "2:23. Warn past 3:00 (only the slowest 2 of 12 were later). The first 30 s is a named "
-                                 "YouTube retention metric",
+                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 15 episodes "
+                                 "of 4 shows: Lex Fridman 0:33-3:33, Lenny's Podcast 1:13-2:30, DOAC 2:20-2:35, Huberman "
+                                 "Lab 2:40-3:48; median 2:20. Warn past 3:00 (only the slowest 2 of 15 were later). The "
+                                 "first 30 s is a named YouTube retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
                                    "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC chapters on podimo.com/"
-                                   "castbox.fm (2026-12-24); Huberman Lab chapters on podcasts.apple.com (2026-12-25)"),
+                                   "castbox.fm (2026-12-24); Huberman Lab (2026-12-25) and Lenny's Podcast (2026-12-26) "
+                                   "chapters on podcasts.apple.com"),
     "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 11, "from_min": 20},
                                rule="Over 20 min, a chapter every ~4-12 min. Two measured title styles: Lex Fridman short "
                                     "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words; Huberman Lab keyword lists, "
@@ -232,7 +235,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     lim = rule("LF-TALK-BY-2MIN")
     out.append(("warn" if talk_at > lim else "ok", "LF-TALK-BY-2MIN",
                 f"conversation starts at {int(talk_at // 60)}:{int(talk_at % 60):02d}"
-                + (" (top shows: median 2:23, nearly all by 3:00)" if talk_at > lim else "")))
+                + (" (top shows: median 2:20, nearly all by 3:00)" if talk_at > lim else "")))
 
     ch = meta.get("chapters") or []
     if len(ch) < rule("LF-CHAPTERS")["min_count"]:

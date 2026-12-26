@@ -82,6 +82,16 @@ episodes, 2h15-2h37, read on podcasts.apple.com):
 - Across 3 shows (12 episodes) the talk starts 0:33-3:48, median 2:23. LF-TALK-BY-2MIN now warns past 3:00
   (was 2:40 yesterday, 2:00 before): only the slowest 2 of 12 started later. The id keeps its old name.
 
+**Lenny's Podcast measured from published chapter lists** (day 9, 2026-12-26; A, measured, 3 recent episodes,
+73-77 min, on podcasts.apple.com; a top tech interview show, the closest in topic to ours):
+- Every episode opens with a "Teaser" (cold open): 73, 113, 91 s (the last then a 59 s "Introduction").
+- First topic at 1:13, 1:53, 2:30.
+- 13, 25, 14 chapters: one per 5.6, 3.0, 5.5 min. Titles are plain sentences or questions, ~4-10 words.
+- Each episode ends on the same named segment, "Lightning round" (a recurring closer, like our Pitch an App).
+- Changed: LF-COLDOPEN-LEN ok range 35-120 s (was 45-90, which flagged half of what top shows measure:
+  Lex 36/~81/~128, Lenny 73/91/113); warn hard over 150 s. LF-TALK-BY-2MIN source now 15 episodes, 4 shows,
+  median 2:20; the 3:00 warning holds.
+
 **DOAC from its own team** (Georgie Holt, Flight Story, "How I Work" podcast, 2025-08-20; A, first-party):
 - Conversations are recorded for 6-8 hours, then edited down to 2-2.5 hours.
 - "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;

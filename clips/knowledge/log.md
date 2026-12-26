@@ -164,3 +164,10 @@ Changed: publish.py Bluesky cap updated; file-size caps checked in the kit (an u
 flagged before posting, not at post time). Test added to publish_selftest.
 Still open: caption height + badge on real phone screenshots; measured caption sizes/cut rates of top
 channels (both need Jeremy's Mac or phone).
+
+## Day 9 - 2026-12-26, 10 AM ET (long form)
+Measured 3 Lenny's Podcast episodes (A): teaser/cold open 73-113 s, first topic 1:13-2:30, a chapter every
+3-5.6 min, a recurring named closer ("Lightning round"). Changed: LF-COLDOPEN-LEN ok range 35-120 s
+(was 45-90: it flagged half of the measured top-show cold opens), hard warn over 150 s. Talk-start rule
+now cites 15 episodes of 4 shows (median 2:20); its 3:00 warning holds. Merged latest main.
+Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest switcher wiring.
