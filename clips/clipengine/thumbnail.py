@@ -23,7 +23,7 @@ import subprocess
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from .brand import BLACK, CREAM, RED, BADGE, SHOW_NAME as SHOW, DISPLAY_FILE, BODY_FILE
 from .media import probe

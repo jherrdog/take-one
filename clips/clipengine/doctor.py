@@ -84,7 +84,6 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
     add("python", "Face finder model", yunet.exists(), "", "the engine folder is incomplete: download it again")
 
     # speech model
-    import os
     wd = os.environ.get("CLIPENGINE_WHISPER_DIR")
     hub = Path.home() / ".cache" / "huggingface" / "hub"
     cached = sorted(p.name for p in hub.glob("models--*whisper*")) if hub.exists() else []
