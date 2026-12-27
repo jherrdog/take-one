@@ -34,14 +34,15 @@ RULES: dict[str, dict] = {
                             source="lexfridman.com transcripts (2026-12-19); Lenny's Podcast chapters on podcasts.apple.com "
                                    "(2026-12-26); https://www.journalism.co.uk/doacs-anthony-smith-on-creating-podcast-trailers/"),
     "LF-TALK-BY-2MIN": dict(label="A", value=180,
-                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 15 episodes "
-                                 "of 4 shows: Lex Fridman 0:33-3:33, Lenny's Podcast 1:13-2:30, DOAC 2:20-2:35, Huberman "
-                                 "Lab 2:40-3:48; median 2:20. Warn past 3:00 (only the slowest 2 of 15 were later). The "
-                                 "first 30 s is a named YouTube retention metric",
+                            rule="The real conversation (the first topic) starts by about 2:30. Measured, 18 episodes "
+                                 "of 5 shows: Modern Wisdom 0:00 (opens on the first question), Lex Fridman 0:33-3:33, "
+                                 "Lenny's Podcast 1:13-2:30, DOAC 2:20-2:35, Huberman Lab 2:40-3:48; median 2:12. Warn "
+                                 "past 3:00 (only the slowest 2 of 18 were later). The first 30 s is a named YouTube "
+                                 "retention metric",
                             source="https://support.google.com/youtube/answer/9314415 ; "
                                    "https://lexfridman.com/andrew-callaghan-transcript/ ; DOAC chapters on podimo.com/"
                                    "castbox.fm (2026-12-24); Huberman Lab (2026-12-25) and Lenny's Podcast (2026-12-26) "
-                                   "chapters on podcasts.apple.com"),
+                                   "chapters on podcasts.apple.com; Modern Wisdom (2026-12-27) same"),
     "LF-CHAPTER-DENSITY": dict(label="A", value={"spacing_max_min": 12, "title_words_max": 11, "from_min": 20},
                                rule="Over 20 min, a chapter every ~4-12 min. Two measured title styles: Lex Fridman short "
                                     "topics (5 episodes, 20-24 chapters, one per 6.9 min, 1-6 words; Huberman Lab keyword lists, "
@@ -205,7 +206,7 @@ def fix_chapters(items: list[tuple[float, str]]) -> tuple[list[tuple[float, str]
 # ---------- music under the talk (LF-MUSIC-UNDER-TALK) ----------
 
 def speech_to_music_db(voice, music, voice_env, talk_end: int | None = None) -> float | None:
-    """How far the voice sits above the music while he talks, in dB (RMS over the talking samples only).
+    """How far the voice sits above the music during the talk, in dB (RMS over the talking samples only).
     voice, music: mono sample arrays of the same span; voice_env: the voice's smoothed level."""
     import numpy as np
     n = min(len(voice), len(music), len(voice_env), talk_end or len(voice))
@@ -241,7 +242,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     lim = rule("LF-TALK-BY-2MIN")
     out.append(("warn" if talk_at > lim else "ok", "LF-TALK-BY-2MIN",
                 f"conversation starts at {int(talk_at // 60)}:{int(talk_at % 60):02d}"
-                + (" (top shows: median 2:20, nearly all by 3:00)" if talk_at > lim else "")))
+                + (" (top shows: median 2:12, nearly all by 3:00)" if talk_at > lim else "")))
 
     ch = meta.get("chapters") or []
     if len(ch) < rule("LF-CHAPTERS")["min_count"]:
@@ -281,7 +282,7 @@ def check_episode(meta: dict, title: str | None = None, cold_open_text: str | No
     if stm is not None:
         lim = rule("LF-MUSIC-UNDER-TALK")
         out.append(("warn" if stm < lim else "ok", "LF-MUSIC-UNDER-TALK",
-                    f"voice sits {stm:.0f} dB above the music while he talks"
+                    f"voice sits {stm:.0f} dB above the music during the talk"
                     + (f" (keep it {lim:.0f} dB+ so every word is clear, also on TVs)" if stm < lim else "")))
     holds = meta.get("angle_holds") or []
     if holds and meta.get("two_cameras"):

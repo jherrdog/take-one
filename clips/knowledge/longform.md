@@ -92,6 +92,15 @@ episodes, 2h15-2h37, read on podcasts.apple.com):
   Lex 36/~81/~128, Lenny 73/91/113); warn hard over 150 s. LF-TALK-BY-2MIN source now 15 episodes, 4 shows,
   median 2:20; the 3:00 warning holds.
 
+**Modern Wisdom measured from published chapter lists** (day 10, 2026-12-27; A, measured, 3 recent guest
+episodes, 1h22-1h49, on podcasts.apple.com):
+- No intro chapter: the first chapter at 0:00 is already a question ("Have We Exhausted Stoicism?").
+- 13, 17, 17 chapters: one per 8.4, 5.8, 4.8 min. Titles are questions, ~5-9 words (DOAC style).
+- Every episode ends on the same named chapter, "Where to Find <guest>".
+- A fixed, named last segment is now seen in 3 of 5 shows (Lenny "Lightning round", Modern Wisdom "Where to
+  Find", Huberman "Zero-Cost Support"; A, measured). Not built: our closer is a choice for the host (C).
+- Rules hold with 5 shows: talk starts median 2:12 over 18 episodes; 3:00 warning unchanged.
+
 **DOAC from its own team** (Georgie Holt, Flight Story, "How I Work" podcast, 2025-08-20; A, first-party):
 - Conversations are recorded for 6-8 hours, then edited down to 2-2.5 hours.
 - "Pre Watch": 5,000-7,000 test viewers watch each episode with eye tracking and mark interesting parts;

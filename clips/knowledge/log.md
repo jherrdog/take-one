@@ -176,3 +176,11 @@ Still open: real-episode audio/shot measurements (needs Jeremy's Mac); guest swi
 Researched how a short leads to the full episode: YouTube's Related video link (A, help page), set only in
 YouTube Studio (no documented API). Changed: post.py names it as the one step by hand after posting Shorts
 (rule SH-RELATED-VIDEO); test in publish_selftest. Possible faster route: set it with the built-in browser.
+
+## Day 10 - 2026-12-27, 10 AM ET (long form)
+Measured 3 Modern Wisdom episodes (A): opens straight on the first question, a chapter every ~5-8 min,
+question titles, a fixed named last chapter. With 5 shows (18 episodes) our rules hold: talk-start median
+2:12, warn past 3:00 unchanged; cold-open and chapter rules unchanged. Seen in 3 of 5 shows: a fixed,
+named closing segment (left to the host to decide, not built).
+Full synthetic episode render: every Playbook check ran (talk start, chapters, pace, music under talk,
+TV-safe graphics). Fixed one report line to neutral wording ("during the talk").
