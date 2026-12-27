@@ -171,6 +171,16 @@ already in shorts.py (claim in the first 1.5 s, best line last, two-camera angle
   words (post.py, rule SH-RELATED-VIDEO), instead of leaving the best route to the episode unset.
   Faster later (needs Jeremy's OK): the built-in browser could set it in Studio after each post.
 
+## TikTok's paid program and length (day 10, 2026-12-27)
+- TikTok Creator Rewards Program (A, TikTok newsroom, Mar 2024): pays only for original videos over 1 minute;
+  18+, 10K followers, 100K views in 30 days. Paid on originality, play duration (watch time, finish rate),
+  search value (matches popular searches) and engagement.
+  https://newsroom.tiktok.com/introducing-the-new-creator-rewards-program?lang=en
+- For us (C): not a reason to stretch a thought past where it ends (the host's rule: don't force the time).
+  When a thought is naturally over 60 s, TikTok can pay for it once the account qualifies. "Search value"
+  supports plain, searchable words in the post caption (what the clip is about), not hashtag piles.
+- Changed: nothing in the code today. Our 6-90 s one-thought range already allows 60+ s clips.
+
 ## Where this is in the engine
 `clipengine/playbook.py` rules SH-*; `clipengine.plancheck` checks each plan against them before rendering;
 the quality gate checks the finished file.

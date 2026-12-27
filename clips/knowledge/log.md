@@ -184,3 +184,8 @@ question titles, a fixed named last chapter. With 5 shows (18 episodes) our rule
 named closing segment (left to the host to decide, not built).
 Full synthetic episode render: every Playbook check ran (talk start, chapters, pace, music under talk,
 TV-safe graphics). Fixed one report line to neutral wording ("during the talk").
+
+## Day 10 - 2026-12-27, 11 AM ET (shorts)
+Researched TikTok's Creator Rewards Program (A): pays only for original videos over 1 minute, on watch
+time, finish rate, search value and engagement. No code change: our one-thought range (6-90 s) already
+allows it, and stretching thoughts to 60 s would break the host's "don't force the time" rule.
