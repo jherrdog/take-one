@@ -51,5 +51,16 @@ check("the posting key never appears", key not in allt and "9f8a7b6c5d4e" not in
 check("no transcript words", "private sentence" not in allt)
 check("no media files", not any(n.lower().endswith((".mov", ".mp4", ".wav", ".png", ".jpg")) for n in names))
 check("home folder shortened to ~", str(home) not in allt)
+# The health check says when the newest version failed to set up here (until something switches in).
+from clipengine.doctor import last_update_failure
+hist = home / "upd"
+hist.mkdir()
+check("no history: nothing to report", last_update_failure(hist) == "")
+(hist / "history.log").write_text("2026-12-20 10:00:00  now using aaa (was nothing)\n"
+                                  "2026-12-27 09:00:00  update to bbb: self-test failed\n")
+check("a failed update is reported", "bbb failed its self-test" in last_update_failure(hist))
+with (hist / "history.log").open("a") as f:
+    f.write("2026-12-28 09:00:00  now using ccc (was aaa)\n")
+check("a later switch clears it", last_update_failure(hist) == "")
 print("ALL OK" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
