@@ -5,12 +5,29 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '23 */4 * * *'   # catches up when GitHub had no Mac free for a merge (the build was cancelled)
 
 permissions:
   contents: write
 
 jobs:
+  # A scheduled run builds only if the published build isn't main's latest commit.
+  needed:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        run: |
+          if [ "${{ github.event_name }}" != schedule ]; then echo build=true >> "$GITHUB_OUTPUT"; exit 0; fi
+          got=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/latest/version.json" | jq -r .commit || true)
+          if [ "$got" = "$GITHUB_SHA" ]; then echo "Published build is up to date ($got)."; echo build=false >> "$GITHUB_OUTPUT"
+          else echo "Published build is $got, main is $GITHUB_SHA: building."; echo build=true >> "$GITHUB_OUTPUT"; fi
+
   build:
+    needs: needed
+    if: needs.needed.outputs.build == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
