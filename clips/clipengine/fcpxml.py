@@ -52,7 +52,7 @@ def build(title: str, main: VideoInfo, angle2: VideoInfo | None, angle2_offset: 
           bites: list[dict], markers: list[dict], url_for=lambda p: Path(p).resolve().as_uri()) -> str:
     tl = Timeline(main.fps)
     seq_w, seq_h = (3840, 2160) if main.width >= 3000 else (1920, 1080)
-    res, assets = [], []
+    res = []
     res.append(f'<format id="r1" name="{_fmt_name(seq_w, seq_h, main.fps)}" frameDuration="{tl.t(frames=1)}" '
                f'width="{seq_w}" height="{seq_h}" colorSpace="1-1-1 (Rec. 709)"/>')
     res.append(f'<format id="r2" name="FFVideoFormatRateUndefined" frameDuration="{tl.t(frames=1)}" '
