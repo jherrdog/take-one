@@ -92,7 +92,9 @@ After A or B (transcript.json and clips exist in the Clips folder):
    place ("this is my studio"), even first or last in a short (`"room_face": 0.65` puts the face that far across a short, to leave space for
    what they show). `"pull_back": [id]` does the same and opens the picture up from the host to the whole place on
    the line's last words: the payoff of "and I built this". `"pull_face"`: where the face
-   ends up across it. Once in a short at most. Look at camera B's full frame before writing any plan:
+   ends up across it. Once in a short at most. `"split": [ids]` (shorts) is the better way to show a place when camera B's
+   picture is wide: the whole place on top, the host's face from camera A below, nothing black (`"split_at"`: 0 to 1, which part of
+   a wide picture to keep). Look at camera B's full frame before writing any plan:
    the best picture of the shoot can be there. Otherwise never B in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
    the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of

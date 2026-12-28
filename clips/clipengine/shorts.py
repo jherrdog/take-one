@@ -577,6 +577,42 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
          "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
 
 
+SPLIT_AT = 800                      # a split shot: the place above this line, the host's face under it
+SPLIT_FACE = 290                    # the face's height (brow to chin) in a split's lower half, clear of the captions
+
+
+def split_views(place: tuple, host: tuple, stats: tuple, place_at: float) -> tuple[tuple, tuple]:
+    """Crops (w, h, x, y) for a split shot. place, host: (width, height) of each camera's picture. stats: the
+    host's face there (x, y, height, 0 to 1). place_at: which part of the place to keep when it's too wide (0 left, 1 right)."""
+    pw, ph = place
+    w = min(pw, ph * W / SPLIT_AT)
+    top = (int(w) // 2 * 2, int(w * SPLIT_AT / W) // 2 * 2, int((pw - w) * min(1.0, max(0.0, place_at))), 0)
+    hw, hh = host
+    cx, cy, fh = stats
+    h = min(hh, max(0.2 * hh, fh * hh * (H - SPLIT_AT) / SPLIT_FACE))
+    w = min(hw, h * W / (H - SPLIT_AT))
+    h = w * (H - SPLIT_AT) / W
+    x = min(max(0.0, cx * hw - w / 2), hw - w)
+    y = min(max(0.0, (cy - fh * 1.05) * hh - 0.02 * h), hh - h)
+    return top, (int(w) // 2 * 2, int(h) // 2 * 2, int(x), int(y))
+
+
+def render_split(place: VideoInfo, t_place: float, host: VideoInfo, t_host: float, n_frames: int, stats: tuple,
+                 place_at: float, out: Path, grade: str) -> None:
+    """Two cameras at the same moment: the whole place on top, the host's face below. The picture is full, with
+    nothing black, and a stranger sees both what's shown and who's showing it."""
+    n = max(1, n_frames)
+    views = split_views((place.width, place.height), (host.width, host.height), stats, place_at)
+    fc = ""
+    for k, (v, (w, h, x, y), oh) in enumerate(zip((place, host), views, (SPLIT_AT, H - SPLIT_AT))):
+        fc += (f"[{k}:v]{v.look + ',' if v.look else ''}fps={FPS}:start_time=0,crop={w}:{h}:{x}:{y},"
+               f"scale={W}:{oh}:flags=lanczos,setsar=1,format=yuv420p[p{k}];")
+    fc += f"[p0][p1]vstack{grade}[v]"
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, t_place):.3f}", "-i", str(place.path),
+         "-ss", f"{max(0, t_host):.3f}", "-i", str(host.path), "-filter_complex", fc, "-map", "[v]", "-frames:v", str(n),
+         "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
+
+
 PULL_LEAD, PULL_TIME = 0.7, 0.9     # the picture opens up this long before the line's last word ends, over this long
 PULL_WIDE = 1.25                    # how much of the wide picture it ends on: its width as a share of the source's height
 
@@ -1535,7 +1571,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     sound_from = segs[0][0] if segs else 0.0
     # "room" lines are seen on camera B's whole picture: the host is showing the place (or looks into that camera)
     pulls = stretches(clip.get("pull_back"), sents) if angle_b else []     # these open up to the whole place on the last word
-    room = stretches(clip.get("room"), sents) + pulls if angle_b else []
+    splits = stretches(clip.get("split"), sents) if angle_b else []        # the place above, the host's face below
+    room = stretches(clip.get("room"), sents) + pulls + splits if angle_b else []
     for v, off in [] if any(a - 0.1 <= sound_from + 0.3 <= b for a, b in room) else sources:
         if segs and off + 0.6 <= sound_from and sound_from + 1.1 <= off + v.duration:
             try:
@@ -1672,9 +1709,14 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
         pull = [b for a, b in pulls if sh.get("room") and k and a - 0.1 <= (sh["s"] + sh["e"]) / 2 <= b + SETTLE]
-        jobs.append(partial(render_pull, vid, fa / FPS - off, nf, win, pull[0] - PULL_LEAD - fa / FPS,
-                            float(clip.get("pull_face") or clip.get("room_face") or 0.5), p, grade) if pull else
-                    partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
+        if sh.get("room") and k and any(a - 0.1 <= (sh["s"] + sh["e"]) / 2 <= b + SETTLE for a, b in splits):
+            host_v, host_off = source(fa / FPS, fb / FPS, 0)
+            jobs.append(partial(render_split, vid, fa / FPS - off, host_v, fa / FPS - host_off, nf,
+                                _face_stats(cam_samples[0], t_from, t_to), float(clip.get("split_at", 0.5)), p, grade))
+        else:
+            jobs.append(partial(render_pull, vid, fa / FPS - off, nf, win, pull[0] - PULL_LEAD - fa / FPS,
+                                float(clip.get("pull_face") or clip.get("room_face") or 0.5), p, grade) if pull else
+                        partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS

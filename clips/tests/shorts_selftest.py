@@ -32,6 +32,11 @@ assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
 _yb = [(t / 4, 0.1 if 20 <= t <= 36 or t in (50, 51) else 0.7) for t in range(80)]
 assert shorts.facing_stretches(_yb, [(t / 4, 0.5) for t in range(80)]) == [(5.0, 9.0)]     # a glance (0.25 s) isn't talking to it
 assert shorts.facing_stretches(_yb, [(t / 4, 0.0) for t in range(80)]) == []               # still facing camera A
+_top, _low = shorts.split_views((3840, 2160), (3840, 2160), (0.5, 0.4, 0.12), 0.3)
+assert _top[1] == 2160 and _top[0] < 3840 and abs(_top[0] / _top[1] - shorts.W / shorts.SPLIT_AT) < 0.01, _top
+assert abs(_low[0] / _low[1] - shorts.W / (shorts.H - shorts.SPLIT_AT)) < 0.01 and _low[2] >= 0 and _low[1] + _low[3] <= 2160, _low
+_chin = shorts.SPLIT_AT + ((0.4 + 0.06) * 2160 - _low[3]) * shorts.W / _low[0]
+assert _chin < shorts.CAP_Y - 40, f"a split's captions would cover the face: chin at {_chin:.0f}"
 _all = [{"w": x} for x in "I want you to teach me and tell me, please. How should I pause? So then we go.".split()]
 _kept = [{**_all[i], "n": i} for i in (4, 5, 10, 11, 12, 13, 15, 16, 17)]
 assert " ".join(w["w"] for w in shorts.close_sentences(_kept, _all)) == "teach me. How should I pause? Then we go."
