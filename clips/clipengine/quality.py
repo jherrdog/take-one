@@ -525,7 +525,8 @@ def ceiling(footage: dict) -> tuple[float, list[str]]:
     if footage.get("voice") == "mv7":
         c += 0.4
         why.append("MV7+ voice (+0.4)")
-    if 2 in (footage.get("angles") or []):
+    # what was recorded, not what this clip used: a short told in one steady look isn't worth less for it
+    if footage.get("cameras", 0) >= 2 or 2 in (footage.get("angles") or []):
         c += 0.4
         why.append("two cameras (+0.4)")
     if c > 6.5:

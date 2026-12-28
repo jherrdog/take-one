@@ -983,7 +983,7 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
             pick = 1
         elif tender and (all_b + d > 0.2 * whole or at > 0.67 * whole):
             pick = 0
-        elif cur == 0 and on_a >= hold_a and d >= 2.0:
+        elif cur == 0 and on_a >= hold_a and d >= 2.0 and at - d >= min(FIRST_LOOK, 0.3 * whole):
             pick = 1
         elif cur == 1 and (on_b >= 4.5 or d > 7.0):
             pick = 0
@@ -998,6 +998,7 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
     return out
 
 
+FIRST_LOOK = 5.0   # seconds a short stays on the lens before any other angle (0.3 of a very short one): a stranger is still deciding
 OPEN_LIFT = 5.0    # dB the music's quiet opening is raised, easing to 0 as it builds
 MUSIC_GAP = 12.0   # dB the music sits under the voice while they talk ("2/3 the video, 1/3 music")
 END_BEAT = 0.8     # seconds kept after the last word, so it lands instead of being cut off
@@ -1447,7 +1448,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
-            "lost_voice": lost, "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
+            "lost_voice": lost, "style": "human", "angles": sorted({a + 1 for a in angles}), "cameras": 2 if two_cam else 1, "look": look, "voice": voice,
             "music": music["mood"] if music else "none",
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),

@@ -108,3 +108,9 @@ assert shorts.choose_angles(_pl, True)[1] == 1
 _pl[1]["lens"] = True
 assert shorts.choose_angles(_pl, True)[1] == 0
 print("lens lines: ok")
+
+# the first seconds belong to the lens
+_fl = [{"s": 0.0, "e": 3.2, "emph": False}, {"s": 3.2, "e": 7.0, "emph": False}, {"s": 7.0, "e": 10.0, "emph": False},
+       {"s": 10.0, "e": 30.0, "emph": False}]
+assert shorts.choose_angles(_fl, True)[:3] == [0, 0, 1], shorts.choose_angles(_fl, True)
+print("first look: ok")
