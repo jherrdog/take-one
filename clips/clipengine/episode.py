@@ -748,6 +748,16 @@ def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: floa
     return best[2], best[3]
 
 
+RISE = 1.2             # seconds the bright end card takes to come up out of black
+
+
+def sink(length: float, words: list[dict]) -> str:
+    """The last look goes down to black before the bright end card, badge and all: a hard cut there breaks the
+    moment. Up to a second, never over the last word (half a second where the talk runs to the very end)."""
+    d = min(1.0, max(0.5, length - max((w["e"] for w in words), default=0.0) - 0.2))
+    return f"fade=t=out:st={max(0.0, length - d):.3f}:d={d:.3f}"
+
+
 def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
     ass = work / f"{kind}.ass"
     ass.write_text(card_ass(kind, title, length))
@@ -756,7 +766,7 @@ def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray |
     out = work / f"{kind}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
-         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (",fade=t=in:d=0.5" if kind == "outro" else ""),
+         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (f",fade=t=in:d={RISE}" if kind == "outro" else ""),
          *_encode_args(crf=18),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(out)])
     return out
@@ -1179,10 +1189,8 @@ def main(argv=None) -> int:
         vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
         look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
         look = look and (room_look(look) if sh.get("room") else look) + ","
-        # the last look sinks to black before the bright end card: a hard cut there breaks the moment
-        soft = f",fade=t=out:st={max(0.0, nf / FPS - 0.5):.3f}:d=0.5" if i == len(shots) - 1 and not args.no_outro else ""
         cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-               "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1{soft}",
+               "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
                "-frames:v", str(nf), "-an", *_encode_args(crf=17)]
         # named by what's in it, never by its number: after a new edit, shot 12 is a different shot
         p = work / f"shot-{shot_name(cmd, vin)}.mp4"
@@ -1245,7 +1253,7 @@ def main(argv=None) -> int:
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
            "-loop", "1", "-i", str(BADGE),
            "-filter_complex",
-           chain + f"[{last}]null[v];"
+           chain + f"[{last}]{'null' if args.no_outro else sink(main_len, words_edit)}[v];"
            f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
            "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
            "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),

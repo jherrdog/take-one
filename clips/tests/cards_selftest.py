@@ -18,4 +18,10 @@ from clipengine.brand import badge_overlay  # noqa: E402
 _r = episode.room_times([{"s": 0, "e": 2.0}, {"s": 5.0, "e": 6.5, "room": True}, {"s": 9.0, "e": 10.0}])
 assert _r == [(2.0, 3.5)], _r
 assert "enable" in badge_overlay("a", "1:v", "b", 99, "0", "0", 1.0, hide=_r) and "enable" not in badge_overlay("a", "1:v", "b", 99, "0", "0", 1.0)
+# the last look sinks to black before the end card: a second when there's room, never over the last word
+from clipengine import episode as _ep
+assert _ep.sink(60.0, [{"e": 56.0}]) == "fade=t=out:st=59.000:d=1.000"
+assert _ep.sink(60.0, [{"e": 59.1}]) == "fade=t=out:st=59.300:d=0.700"
+assert _ep.sink(60.0, [{"e": 59.9}]).endswith("d=0.500")
+
 print("the badge steps aside for a shot of the room: ok")
