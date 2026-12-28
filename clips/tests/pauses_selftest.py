@@ -49,6 +49,13 @@ def main():
         assert got[0]["s"] >= 1.0 and got[1]["e"] <= 3.4, "an edge moved outward"
     print("word edges are measured from the sound: ok")
 
+    # 1d. a speaker who turns away on the first line: the picture starts on their eyes, never otherwise
+    ts = [round(9.4 + i / 10, 1) for i in range(18)]
+    assert 0.3 <= s.eye_lead(10.0, [(t, 0.05 if t < 9.95 else 0.7) for t in ts]) <= 0.5
+    assert s.eye_lead(10.0, [(t, 0.05) for t in ts]) == 0, "facing the lens already"
+    assert s.eye_lead(10.0, [(t, 0.7) for t in ts]) == 0, "never faced the lens"
+    print("a short opens on the speaker's eyes when they turn away on the first line: ok")
+
     # 2. the cut lands where the picture is the same on both sides
     words = [w("One.", 0.5, 1.0), w("Two.", 5.0, 5.5)]
     pics = {n: np.full((9, 16), float((n * 37) % 200), np.float32) for n in range(0, 100)}

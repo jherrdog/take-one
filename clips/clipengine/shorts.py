@@ -1076,6 +1076,27 @@ def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at
     return {"file": out, "gain_db": round(gain, 2), "gap_db": gap, "mood": mood}
 
 
+def eye_lead(first: float, yaws: list[tuple[float, float]], most: float = 0.5) -> float:
+    """How much earlier the picture may start so a short opens on the speaker's eyes. 0 unless they turn away on
+    the first line and were facing the lens just before it. yaws: (time, turn of the head, 0 = at the lens)."""
+    yaws = [(t, y) for t, y in yaws if y is not None]
+    away = [t for t, y in yaws if first <= t <= first + 1.0 and abs(y) > 0.33]
+    if len(away) < 2:
+        return 0.0
+    before = sorted(((t, abs(y)) for t, y in yaws if first - most <= t < first), reverse=True)
+    facing = [t for t, y in before if y < 0.25]
+    if not facing or first - max(facing) > 0.3:             # already turning well before the line: no use
+        return 0.0
+    lead = 0.0
+    for t, y in before:                                     # back through the time they were still facing the lens
+        if t > max(facing):
+            continue
+        if y >= 0.25:
+            break
+        lead = first - t
+    return round(lead, 2) if lead >= 0.2 else 0.0
+
+
 def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], audio: Path, audio_offset: float,
                  words: list[dict], work: Path, out_dir: Path, name: str, log=print,
                  sentences: list[dict] | None = None, angle_b: list[tuple[VideoInfo, float]] | None = None,
@@ -1122,6 +1143,20 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                     segs[-1] = (s9, e10)
                 break
     start, end = pieces[0][0], pieces[-1][1]
+    # they turn away on the first line: let the picture start on their eyes, silent until the first word
+    sound_from = segs[0][0] if segs else 0.0
+    for v, off in sources:
+        if segs and off + 0.6 <= sound_from and sound_from + 1.1 <= off + v.duration:
+            try:
+                lead = eye_lead(sound_from, [(t + off, y) for t, y in
+                                              lens_yaw(v, sound_from - 0.55 - off, sound_from + 1.1 - off, 12.0)])
+            except Exception as e:                # only a nicer opening: never a reason to stop
+                log(f"    (opening left as it was: {e})")
+                lead = 0.0
+            if lead:
+                log(f"    picture starts {lead:.1f} s before the first word, on the speaker's eyes")
+                segs[0] = (sound_from - lead, segs[0][1])
+            break
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     # "wide" lines are played on the full frame: he's showing the room, or his hands are the point
     wide = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("wide") or [] if i in sents]
@@ -1269,11 +1304,15 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         if mute_at is not None and w["s"] >= mute_at:
             continue
         m = (w["s"] + w["e"]) / 2
+        if remap[0][0] <= m < sound_from and remap[0][0] < sound_from - 0.05:
+            continue                          # said in the silent beat before the first line
         for a, b, p0 in remap:
             if a <= m < b:
                 cw.append({**w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
+    if cw and cw[0]["w"][:1].islower():   # a short that starts partway into a sentence still starts with a capital
+        cw[0] = {**cw[0], "w": cw[0]["w"][:1].upper() + cw[0]["w"][1:]}
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
@@ -1288,7 +1327,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         if mute_at is not None and b > mute_at:        # the end beat: their next words are never heard
             fo, fd = max(0.0, min(dd - 0.04, mute_at - a - 0.04)), 0.04
         chain.append(f"[0:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:d=0.012,afade=t=out:st={fo:.4f}:d={fd}[a{i}]")
+                     + (f"volume=0:enable='lt(t,{sound_from - a:.3f})'," if i == 0 and a < sound_from - 0.05 else "")
+                     + f"afade=t=in:d=0.012,afade=t=out:st={fo:.4f}:d={fd}[a{i}]")
         labels.append(f"[a{i}]")
     voice = voice or clip.get("voice") or ("mv7" if two_cam else "phone")
     notch = hum_notches(audio, start + audio_offset, end + audio_offset,
