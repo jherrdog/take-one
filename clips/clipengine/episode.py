@@ -498,7 +498,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Small,{BODY_FONT},50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
-Style: Big,{DISPLAY_FONT},200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
+Style: Big,{DISPLAY_FONT},300,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
 Style: Mid,{DISPLAY_FONT},220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
 Style: Bar,{BODY_FONT},42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
 Style: Url,{BODY_FONT},52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
@@ -517,9 +517,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             line1, rest = " ".join(words[:cut]), words[cut:]
         rest = rest or [""]
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}{SHOW_NAME}")
-        L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
-        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},700)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line2} {{\\c{red}&}}{last}")
+        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},262)\\fad(200,250)}}{SHOW_NAME}")
+        # the two lines at one size, as big as the longer one allows, close enough to read as one title
+        k = min(fit_pct(x, 300 * 0.67, W * 0.8) for x in (line1, f"{line2} {last}"))   # 0.67: libass sizes by line height
+        grow = f"\\fscx{int(k * .9)}\\fscy{int(k * .9)}\\t(0,300,\\fscx{k}\\fscy{k})"
+        half = int(112 * k / 100)
+        L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 - half})\\fad(150,250){grow}}}{line1}")
+        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 + half})\\fad(150,250){grow}}}{line2} {{\\c{red}&}}{last}")
     else:  # outro: lockup in the top half, room below for YouTube's end screen
         n = len(TITLE_LINES)
         step = 136 if n <= 3 else int(408 / n)
@@ -531,9 +535,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if TAGLINE:
             L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)}}{TAGLINE}")
         if SITE_LABEL:
-            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}{SITE_LABEL}")
+            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},{H - 172})\\fad(300,400)}}{SITE_LABEL}")
         if PITCH_URL:
-            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
+            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{H - 92})\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
     return head + "\n".join(L) + "\n"
 
 

@@ -585,24 +585,28 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
         return len(both) <= 2 * max_words and max(len(" ".join(x["w"] for x in both[:k])),
                                                   len(" ".join(x["w"] for x in both[k:]))) <= max_chars + 2
 
-    changed = True
-    while changed:
-        changed = False
-        for i in range(len(merged)):
-            n = len(merged[i])
-            d = shown(i, merged)
-            if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
-                continue
-            if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
-                    and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
-                merged[i:i + 2] = [merged[i] + merged[i + 1]]
-            elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
-                merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
-            else:
-                continue
-            changed = True
-            break
-    return _tidy_ends(merged, max_words, max_chars, two_lines_from)
+    def readable(merged):
+        changed = True
+        while changed:
+            changed = False
+            for i in range(len(merged)):
+                n = len(merged[i])
+                d = shown(i, merged)
+                if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
+                    continue
+                if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
+                        and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
+                    merged[i:i + 2] = [merged[i] + merged[i + 1]]
+                elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
+                    merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
+                else:
+                    continue
+                changed = True
+                break
+        return merged
+
+    # tidying can leave a page too quick to read: checked again after it
+    return readable(_tidy_ends(readable(merged), max_words, max_chars, two_lines_from))
 
 
 _DANGLES = WEAK | {"if", "he", "she", "we", "they", "you", "it", "who", "when", "because", "would", "could", "there's"}

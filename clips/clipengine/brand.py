@@ -15,7 +15,7 @@ def _neutral(hex_rgb: str) -> bool:
 
 
 # cinema bars stay near-black even when the brand's dark color is, say, navy
-LETTERBOX = BLACK if _neutral(BLACK) else "#111111"
+LETTERBOX = "#000000"       # true black: a brand's soft black shows as gray bars around a dark room
 FONTS_DIR = STUDIO.fonts_for_render()    # every font the renders use, in one folder (libass fontsdir)
 DISPLAY_FONT = STUDIO.display_font     # font family name, as libass/ASS styles use it
 BODY_FONT = STUDIO.body_font

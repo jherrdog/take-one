@@ -521,7 +521,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 L.append(f"Dialogue: 2,{captions._ts(st)},{captions._ts(en)},KW,,0,0,0,,"
                          f"{{\\fscx70\\fscy70\\t(0,120,\\fscx104\\fscy104)\\t(120,220,\\fscx100\\fscy100)}}{captions._clean(txt)}")
             continue
-        pg = captions.pages(rel, max_words=4, max_chars=24)
+        from .shorts import phrases              # breaks where the phrases do, never on a dangling word
+        pg = phrases(rel, max_words=5, max_chars=24)
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else end_t
             if b.get("calm"):                   # the whole phrase, still: nothing jumping over a quiet line
