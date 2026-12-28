@@ -380,9 +380,9 @@ GRADE = (",eq=contrast=1.05:saturation=1.04:gamma=0.99,"
 # the neon): footage arrives neutral and clean. Keep blacks deep but not crushed, a little contrast,
 # skin slightly warm, orange left alone (the brand colour must stay #FF4F00-ish), a whisper of grain
 # so the phone's smoothing doesn't read plastic.
-STUDIO_GRADE = (",eq=contrast=1.06:saturation=1.02:gamma=0.98,"
-                "colorbalance=rs=0.01:gs=0.0:bs=-0.012:rh=0.005:bh=-0.008,"
-                "curves=all='0/0.02 0.5/0.49 1/0.98',"
+STUDIO_GRADE = (",eq=contrast=1.05:saturation=1.10:gamma=1.0,"
+                "colorbalance=rm=0.025:gm=0.008:bm=-0.03:rh=0.01:bh=-0.025,"      # warmth in the skin's tones only
+                "curves=all='0/0 0.2/0.17 0.5/0.52 0.8/0.81 1/0.96',"               # deep blacks, white shirt held back
                 "unsharp=5:5:0.25:5:5:0,noise=alls=3:allf=t")
 
 # look -> (grade, calm the wall)

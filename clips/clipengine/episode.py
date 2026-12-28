@@ -255,6 +255,13 @@ def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float)
     return n
 
 
+def show_grade(video: Path, clips: Path) -> str:
+    """The studio's finishing grade, the same one its shorts get, so the show looks like one show. Only for a
+    two-camera studio recording: other footage keeps its own look. Starts with a comma, or is empty."""
+    from .shorts import LOOKS
+    return LOOKS["studio"][0] if find_angle2(video, clips) else ""
+
+
 def find_angle2(video: Path, clips: Path) -> Path | None:
     """The side phone: the one the clip engine already used (Clips/clips.json), if it's still there."""
     cj = clips / "clips.json"
@@ -405,6 +412,9 @@ def graphics_boxes(ass_text: str) -> list[dict]:
     return boxes
 
 
+CARDS_FROM = 300.0      # seconds of talk from which chapters get a card on screen (they're always in the description)
+
+
 def graphics_ass(plan: dict, words_edit: list[dict], chapters_edit: list[tuple[float, str]],
                  emphasis_edit: list[tuple[float, float]], total: float,
                  verdict_at: float | None = None) -> str:
@@ -419,9 +429,9 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Name,{DISPLAY_FONT},86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
-Style: Role,{BODY_FONT},38,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
-Style: ChapK,{BODY_FONT},34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
-Style: ChapT,{DISPLAY_FONT},70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
+Style: Role,{BODY_FONT},46,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: ChapK,{BODY_FONT},40,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
+Style: ChapT,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
 Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
 Style: Cap,{DISPLAY_FONT},96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
 Style: PitchK,{DISPLAY_FONT},60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
@@ -446,17 +456,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             end = chapters_edit[i + 1][0] if i + 1 < len(chapters_edit) else total
             out += pitch_ass(plan, t, end, verdict_at)
             continue
-        if i == 0:
+        if i == 0 or total < CARDS_FROM:       # a short talk is one conversation: a card every half minute breaks it
             continue
         a, b = t + 0.4, t + 4.6
         mv = r"\move(-700,{y},%d,{y},0,280)\fad(0,300)" % GX
         out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},ChapK,,0,0,0,,{{{mv.format(y=70)}}}CHAPTER {i + 1}")
         name = captions._clean(title)
-        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=135)}{_fit(name, 70)}}}{name}")
+        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=144)}{_fit(name, 84)}}}{name}")
     # big captions on the lines that matter
     for es, ee in emphasis_edit:
         rel = [w for w in words_edit if w["s"] >= es - 0.02 and w["e"] <= ee + 0.02]
-        pg = captions.pages(rel, max_words=5, max_chars=30)
+        pg = captions.pages(rel, max_words=7, max_chars=34)
         if len(pg) > 1 and len(pg[-1]) == 1 and sum(len(w["w"]) + 1 for w in pg[-2] + pg[-1]) <= 34:
             pg[-2:] = [pg[-2] + pg[-1]]                 # never one word alone at the end of a line that matters
         for k, page in enumerate(pg):
@@ -870,6 +880,7 @@ def main(argv=None) -> int:
 
     # video, shot by shot
     vparts = []
+    finish = show_grade(Path(args.video), clips) if b_src else ""
     for i, sh in enumerate(shots):
         p = work / f"shot{i:04d}.mp4"
         nf = round((sh["e"] - sh["s"]) * FPS)
@@ -878,7 +889,7 @@ def main(argv=None) -> int:
             vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
             look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"{look}fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
+                 "-vf", f"{look}fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
         if i % 40 == 0:
@@ -942,7 +953,7 @@ def main(argv=None) -> int:
     if not co_meta.exists() or "lines" not in co_meta.read_text():
         co_meta = clips / "coldopen.json"
     hook_has_title = args.no_open or (co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False))
-    title_len, outro_len = 3.4, 0.0 if args.no_outro else 12.0
+    title_len, outro_len = 3.4, 0.0 if args.no_outro else (12.0 if sum(s["e"] - s["s"] for s in shots) >= CARDS_FROM else 8.0)
     from . import coldopen as co
     # title card: a soft chord that carries on from the cold open's sting
     t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)

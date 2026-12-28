@@ -45,7 +45,7 @@ from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
-from .episode import ZOOM, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
+from .episode import ZOOM, show_grade, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
 
 FPS = 30
 W, H = 1920, 1080
@@ -582,6 +582,7 @@ def main(argv=None) -> int:
     for _, b, _ in tl:
         samples += track(src.path, b["start"] - 0.5, b["end"] + 0.5, fps=2)
     parts = []
+    finish = show_grade(Path(args.video), clips)      # a calm bite also gets a lighter vignette: it's the same room
     black = work / "black.mp4"
 
     def black_clip(d, name):
@@ -606,7 +607,7 @@ def main(argv=None) -> int:
         else:
             vf = f"crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos"
         run(["ffmpeg", "-y", "-v", "error", "-ss", f"{b['start']:.3f}", "-i", str(src.path),
-             "-vf", f"fps={FPS},{vf},{grade}vignette=PI/5,setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
+             "-vf", f"fps={FPS},{vf}{finish},{grade}vignette=PI/{9 if b.get('calm') else 5},setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
         parts.append(out)
         if b.get("black"):
             parts.append(black_clip(b["black"], f"black{i:02d}.mp4"))

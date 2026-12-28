@@ -77,6 +77,15 @@ try:
                                           "creation_time": (now - dt.timedelta(days=2)).isoformat()})
     made = card.bring_in(raw3, log=lambda *a: None, roots=[vol])
     assert [p.name for p in made] == ["CamA C0001.MP4"], made
+    # ffmpeg 9 writes a repeated date tag as "date;date": still that date, whatever this computer's time zone
+    from clipengine import phones
+    real_run = phones.subprocess.run
+    class Out: stdout = '{"format": {"duration": "2", "tags": {"creation_time": "2026-01-05T01:30:00.000000Z;2026-01-04T20:30:00-05:00"}}}'
+    phones.subprocess.run = lambda *a, **k: Out
+    try:
+        assert phones._meta(Path("x.mov"))[0] == dt.datetime(2026, 1, 5, 1, 30, tzinfo=dt.timezone.utc), "joined dates not read"
+    finally:
+        phones.subprocess.run = real_run
     print("with the iPhone's video in Raw, only the card clips recorded with it come in: ok")
 
     # 4. camera B's colour brought to camera A's (the face is where the test says it is)
@@ -123,6 +132,9 @@ try:
     far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
     win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
     assert 0.25 <= 0.19 * 2160 / win["h"] <= 0.28, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    tiny = [(t, (0.5, 0.45, 0.06)) for t in range(0, 60, 2)]           # much too far: enlarged only so much
+    small_win = shorts.window(tiny, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
+    assert small_win["h"] * shorts.MAX_ENLARGE >= shorts.H - 4, f"enlarged past the limit: {small_win['h']} px high"
     near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
     assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
     print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.9x, tight 2.3x on 4K), and camera B takes every other "
