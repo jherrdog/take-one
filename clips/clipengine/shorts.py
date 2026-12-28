@@ -86,12 +86,15 @@ def _sentence_end(word: str) -> bool:
     return bool(re.search(r"[.?!]$", word))
 
 
-def segments(words: list[dict], start: float, end: float, drop: set[int] | None = None,
+def segments(words: list[dict], start: float, end: float, drop=None,
              sentences: list[dict] | None = None, max_gap: float = MAX_GAP,
              end_hold: float = 0.0, held: list[tuple[float, float]] = ()) -> list[tuple[float, float]]:
     """Source ranges to keep: pauses over max_gap and dropped sentences are cut out,
-    with a breath kept after finished sentences. A pause inside a `held` range plays whole."""
-    dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if drop and x["id"] in drop]
+    with a breath kept after finished sentences. A pause inside a `held` range plays whole.
+    drop: sentence ids, and [start, end] seconds for a false start inside a sentence."""
+    parts = [tuple(d) for d in drop or [] if isinstance(d, (list, tuple))]
+    ids = {d for d in drop or [] if not isinstance(d, (list, tuple))}
+    dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if x["id"] in ids] + parts
     # a word belongs to the piece when its middle is inside it (word times are rough at the edges);
     # the cut itself never starts more than 0.05 s before the piece, so a filler before it stays out
     keep = [w for w in words if start <= (w["s"] + w["e"]) / 2 <= end
@@ -111,7 +114,7 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
         if i + 1 < len(runs):
             nxt = runs[i + 1][0]["s"] - LEAD
         else:   # the last line: hold on them for a beat (their reaction), never into their next words
-            tail = max(tail, end_hold)
+            tail = end_hold or tail
             # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
             later = [w["s"] for w in words if w["s"] >= r[-1]["e"] - 0.02 and w["s"] > r[-1]["s"]]
             nxt = (min(later) - 0.08) if later else r[-1]["e"] + tail
@@ -735,7 +738,8 @@ def _two_lines(text: str, max_chars: int = 16) -> str:
 
 def caption_ass(words: list[dict], length: float, keywords: list[str] | None = None,
                 launch: bool = False, last_word_end: float | None = None, hook: str | None = None,
-                hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y, min_page: float = 0.0) -> str:
+                hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y, min_page: float = 0.0,
+                cuts: list[float] = ()) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
     shadow = "&H64000000"
     kw = {k.lower().strip("$") for k in (keywords or [])}
@@ -765,6 +769,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         s = max(0.0, page[0]["s"] - 0.05)
         nxt = pg[k + 1][0]["s"] - 0.05 if k + 1 < len(pg) else length
         e = min(length, nxt, page[-1]["e"] + 0.45, tag_at)
+        # words already said go with their picture: held over a cut, they sit on a shot they don't belong to
+        e = min([e] + [c for c in cuts if c >= page[-1]["e"] - 0.02 and c - s >= MIN_PAGE])
         if e - s < 0.12:
             e = min(length, s + 0.12)
         ki = _key_index(page, kw)
@@ -1221,7 +1227,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0
         gap = float(clip.get("max_gap") or MAX_GAP)
-        got = segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, max_gap=gap, end_hold=hold,
+        got = segments(words, a, b, clip.get("drop_sentences"), sentences, max_gap=gap, end_hold=hold,
                        held=held)
         if len(got) > 1:
             cap = float(clip.get("pause_max") or PAUSE_MAX.get(clip.get("mood") or "lift", 0.55))
@@ -1232,8 +1238,9 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 pics = None
             got = breathe(got, words, cap, pics, gap)
         segs += got
-    segs, mute_at = end_beat(segs, words, sources, float(clip.get("end_beat") or END_BEAT))
-    if segs and mute_at is None:
+    set_end = clip.get("end_hold")               # the plan chose how long the ending holds: no longer than that
+    segs, mute_at = end_beat(segs, words, sources, float(clip.get("end_beat") or set_end or END_BEAT))
+    if segs and mute_at is None and not set_end:
         s9, e9 = segs[-1]
         said = [w["e"] for w in words if s9 <= (w["s"] + w["e"]) / 2 <= e9]
         for v, off in sources:
@@ -1382,6 +1389,13 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     video = cdir / "video.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(video)])
+    rest = max(0.0, min(1.5, float(clip.get("end_still") or 0.0)))
+    if rest:                 # the ending rests on its last frame: room to breathe, without what they did next
+        resting = cdir / "video-rest.mp4"
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vf", f"tpad=stop_mode=clone:stop_duration={rest:.3f}",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", "-r", str(FPS), str(resting)])
+        video = resting
+        length += rest
 
     def clip_time(t):
         for a, b, p0 in remap:
@@ -1429,7 +1443,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
-                               min_page=float(clip.get("cap_min_page") or 0.0)))
+                               min_page=float(clip.get("cap_min_page") or 0.0), cuts=[p0 for _, _, p0 in remap[1:]]))
 
     # the voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
@@ -1449,7 +1463,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         log(f"    hum removed: {notch.count('bandreject')} narrow notch(es)")
     vchain = ",".join(x for x in (f"volume={talk_gain_file(audio, start + audio_offset, end + audio_offset):.1f}dB", notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
     chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000,"
-                 "aformat=channel_layouts=stereo[voice]")
+                 "aformat=channel_layouts=stereo" + (",apad" if rest else "") + "[voice]")
     vwav = cdir / "voice.wav"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(audio), "-filter_complex", ";".join(chain), "-map", "[voice]",
          "-t", f"{length:.3f}", str(vwav)])

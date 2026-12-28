@@ -586,7 +586,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
             done.append("shorter caption lines")
         elif fx == "longer_end":
-            if float(c.get("end_beat") or 0.8) >= 1.2:
+            if c.get("end_hold") or float(c.get("end_beat") or 0.8) >= 1.2:     # the plan's own ending is kept
                 continue
             c["end_beat"] = 1.2
             done.append("held longer after the last word, so it lands")

@@ -154,3 +154,17 @@ with _tf.TemporaryDirectory() as _d:
     _r = (Path(_d) / "READ ME FIRST.md").read_text()
     assert "Words may be missing" not in _r and _r.count("## The full episode") == 1
 print("lost words are named: ok")
+
+# a false start inside a sentence is cut by its seconds; the rest of the sentence stays
+_f = [{"w": w, "s": a, "e": a + 0.3} for w, a in (("Done.", 0.0), ("And", 1.0), ("like,", 1.4), ("I", 2.0), ("stayed.", 2.4))]
+_fs = [{"id": 0, "s": 0.0, "e": 0.3}, {"id": 1, "s": 1.0, "e": 2.7}]
+_g = s.segments(_f, 0.0, 2.7, [[0.95, 1.8]], _fs)
+assert len(_g) == 2 and _g[0][1] < 0.95 and 1.7 <= _g[1][0] <= 2.0 and _g[1][1] >= 2.7, _g
+assert len(s.segments(_f, 0.0, 2.7, [1], _fs)) == 1
+# a caption leaves with its picture
+_c = s.caption_ass([{"w": "Built", "s": 0.0, "e": 0.4}, {"w": "it.", "s": 0.4, "e": 0.9}], 4.0, cuts=[1.0])
+assert ",0:00:01.00,Cap" in _c, _c[-200:]
+print("false starts and captions at cuts: ok")
+# an ending can be set shorter than the usual breath
+assert abs(s.segments(_f, 0.0, 2.7, None, _fs, end_hold=0.1)[-1][1] - 2.8) < 0.01
+print("set endings: ok")

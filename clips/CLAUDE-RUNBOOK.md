@@ -195,7 +195,11 @@ A plan can skip it with "quality": false. It can't judge whether a moment is mov
 
 ## Shorts that feel alive (2026-12-10 full-pipeline test, two-camera "cut" style)
 - Clips are **tight by default**: every pause over 0.3 s becomes a jump cut, and the framing alternates (wide / punch-in, or the other phone) at every cut, so it doesn't look like a skip. Typical result: 15-22% shorter. `"tight": false` on a clip turns it off.
-- `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like").
+- `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like"). `[start, end]` in seconds in
+  the same list cuts a false start inside a sentence. Never a word that changes what they meant.
+- `"end_hold": 0.4` on a clip sets how long the ending holds after the last word (default: about a second, or until they
+  look back at the lens). Use it when they start to move or speak again, with `"end_still": 0.4` to rest on that last
+  frame so the ending isn't clipped (0.6 s in all, or the quality check says so). Look at the frame it rests on.
 - `"launch": true` on a clip = pre-launch promo: a NEW SHOW · LAUNCHING SOON / PASTOR BUILDS APPS / FOLLOW @PASTORBUILDSAPPS tag over the last 4.5 s (no date until Jeremy sets one). `"pitch_reminder": true` forces the Pitch an App card.
 - publish-plan.json `"prelaunch": true`: clip captions say "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps" instead of "Full episode: ..." (per clip: `clips: {"3": {"prelaunch": false}}`).
 - Faces: YuNet (assets/face_detection_yunet_2023mar.onnx) finds him under a cap; Haar missed 84% of frames.

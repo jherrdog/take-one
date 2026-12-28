@@ -41,7 +41,7 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
     pieces = c.get("pieces") or [[c["start"], c["end"]]]
     segs = []
     for k, (a, b) in enumerate(pieces):
-        segs += segments(words, a, b, set(c.get("drop_sentences") or []), sentences,
+        segs += segments(words, a, b, c.get("drop_sentences"), sentences,
                          end_hold=1.0 if k == len(pieces) - 1 else 0.0)
     length = sum(b - a for a, b in segs)
     # one thought (the host, 2026-12-18): start where it gets profound, stop where the thought ends, any length

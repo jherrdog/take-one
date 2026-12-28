@@ -168,7 +168,7 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
     start, end = clip["start"], clip["end"]
     two_cam = src.angle2 is not None
     tight = clip.get("tight", True)
-    segs = tight_segments(words, start, end, set(clip.get("drop_sentences") or []), sentences) if tight \
+    segs = tight_segments(words, start, end, clip.get("drop_sentences"), sentences) if tight \
         else [(start, end)]
     cdir = work / f"clip{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
