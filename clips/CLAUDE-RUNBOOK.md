@@ -120,7 +120,7 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   "studio" (default with two phones) = tuned for the basement at 3300K: deep but not crushed blacks, orange left alone,
   a whisper of grain; no wall treatment (the black curtain does that job).
 - **Two cameras** (the studio): camera A (eye level) is home. Long pieces split where a sentence ends; camera B
-  (30-45 degrees) comes in for a new thought after ~3 s on A, never for the first line, an `emphasis` line or the last
+  (30-45 degrees) comes in for a new thought after ~3 s on A (7 s in a tender clip), never for the first line, an `emphasis` line or the last
   line (those are said into A's lens), and never runs past ~4.5 s.
 - **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
 - **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
@@ -132,6 +132,26 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - Only the best: cut any short that wouldn't stop a stranger's scroll. Score each round 1-10 honestly against "Jeremy's
   mind is blown".
 - Test: `python3 clips/tests/shorts_selftest.py`.
+
+## Rules from the studio training passes (2026-12-28)
+All of these are in the code, with self-tests. Plan keys are in backticks.
+- **Color:** the side camera is matched on skin and clothes together, then its shadows are brought down to the main
+  camera's. Matching on skin alone turned a pale sweater blue. The episode and cold open get the shorts' studio grade.
+- **Pauses:** a cut pause keeps its proportion to the real one, and the cut goes where the host's pose matches. When no
+  cut would hide, a pause under about a second plays through. Clip keys: `max_gap`, `pause_max`.
+- **Slow push:** it carries on through matched cuts instead of starting again at each one.
+- **Key lines** (`emphasis`) are framed closer than the shot around them, also when the camera is far away.
+  Clip key `wide`: [ids] opens the frame for a line where the host shows the room.
+- **Side camera, shorts:** a `"mood": "tender"` clip gets it for a fifth of its length at most, never in the last third.
+- **Side camera, episode:** on a new thought after about 14 s on the main one, up to 12 s, never the first or last thought.
+- **Left-out sentences:** the cut lands clear of their first and last sounds. Still transcribe the finished file: any
+  scrap of a dropped line shows up there.
+- **Cold open:** one subject. A bite with `"calm": true` gets whole-phrase captions and a lighter vignette.
+- **Short shows** (under 5 minutes of talk): no chapter cards on screen, an 8 s ending. Chapters stay in the description.
+- **Thumbnails and covers:** facing the lens, eyes open, not mid-word, all three measured. `episode.json` can name the
+  moment (`thumbnail_at`, seconds in the camera file) or the mood (`thumbnail_mood`: "smile" or "serious").
+- **Lip sync:** check it from movement in the finished file, against the camera's own sound. A still picture matches its
+  neighbors and can read 1 to 2 frames off by chance.
 
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 
