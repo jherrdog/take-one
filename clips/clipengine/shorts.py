@@ -683,6 +683,42 @@ LOOKS = {"phone": (GRADE, True), "studio": (STUDIO_GRADE, False), "plain": (GRAD
 
 # ---------------------------------------------------------------- captions
 
+SHADE_FROM, SHADE_FULL = 700, 900       # rows: a white cap or wall above the first is never touched
+SHADE_AIM, SHADE_BRIGHT, SHADE_MOST = 172, 180, 0.2
+
+
+def caption_shade(video: Path, out: Path) -> Path | None:
+    """White words over light clothes are hard to read however big they are, and a bright shirt pulls the eye off
+    the face. When it's bright behind the captions, the pale cloth is dimmed evenly, folds and tint kept
+    (shade_filter picks it out). Returns how much to dim each row, as a grey picture, or None when it isn't bright."""
+    from PIL import Image
+    top, bot = CAP_Y - 90, CAP_Y + 90
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf",
+                          f"fps=1,crop={W * 2 // 3}:{bot - top}:{W // 6}:{top},scale=72:18,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True).stdout
+    if not raw:
+        return None
+    level = float(np.median(np.frombuffer(raw, np.uint8)))
+    if level < SHADE_BRIGHT:
+        return None
+    x = np.clip((np.arange(H) - SHADE_FROM) / (SHADE_FULL - SHADE_FROM), 0, 1)
+    a = np.round(255 * min(SHADE_MOST, 1 - SHADE_AIM / level) * x * x * (3 - 2 * x)).astype(np.uint8)
+    Image.fromarray(np.repeat(a[:, None], W, axis=1), "L").save(out)
+    return out
+
+
+def shade_filter(src: str, rows: str, out: str) -> str:
+    """Dim what isn't skin. Skin, light or dark, has far less blue in it than red; white, grey and cream cloth have
+    nearly as much. Told by that share and not by brightness, bright cloth and its folds dim alike and keep their shape."""
+    share = "clip((A/max(B\\,1)-0.74)/0.12\\,0\\,1)"
+    return (f"{src}split=3[sh0][sh1][sh2];[sh1]scale={W // 2}:{H // 2},format=gbrp,split[shc][shd];"
+            "[shc]extractplanes=b[shu];[shd]extractplanes=r[shw];"      # one at a time: never in doubt which is which
+            f"[shu][shw]blend=all_expr='255*{share}',gblur=sigma=2,scale={W}:{H}[shk];"
+            f"{rows}format=gray[shr];[shk][shr]blend=all_mode=multiply:shortest=1[sha];"
+            "[sh2]format=rgb24,lutrgb=r=0:g=0:b=0[shb];[shb][sha]alphamerge[she];"
+            f"[sh0][she]overlay=shortest=1,format=yuv420p{out}")
+
+
 def _ts(t: float) -> str:
     cs = int(round(max(0.0, t) * 100))
     h, cs = divmod(cs, 360000)
@@ -1833,7 +1869,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
                           float(clip.get("music_db") or 0.0), bool(clip.get("launch")), hush)
     out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade the last word
-    fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
+    # not on a split picture: there the face sits low in the frame
+    shade = None if clip.get("caption_shade") is False or clip.get("split") else caption_shade(video, cdir / "shade.png")
+    lit = shade_filter("[0:v]", f"[{4 if music else 3}:v]", "[lit];[lit]") if shade else "[0:v]"
+    fc = (f"{lit}ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
           f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];")
     if music:
@@ -1843,8 +1882,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         fc += f"[1:a]afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]"
     final = out_dir / f"{name}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(vwav), "-loop", "1", "-i", str(BADGE),
-         *(["-i", str(music["file"])] if music else []), "-filter_complex", fc, "-map", "[v]", "-map", "[aout]",
-         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
+         *(["-i", str(music["file"])] if music else []), *(["-loop", "1", "-i", str(shade)] if shade else []),
+         "-filter_complex", fc, "-map", "[v]", "-map", "[aout]", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(FPS),
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart",
          "-t", f"{length:.3f}", str(final)])
     _hit_loudness(final, cdir)

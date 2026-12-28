@@ -93,6 +93,25 @@ subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s
                 "-c:a", "aac", "-shortest", str(cam)], check=True)
 v = probe(cam)
 clip = {"start": 0.3, "end": t, "title": "Self test", "keywords": ["different"], "launch": True, "emphasis": [1]}
+# light clothes behind the captions are dimmed, skin and dark clothes are not
+import subprocess as _sp  # noqa: E402
+from PIL import Image as _I  # noqa: E402
+for _c, _on in (("0xDADADA", True), ("0x303030", False)):
+    _sp.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color={_c}:s=1080x1920:d=2:r=5", str(tmp / "sh.mp4")], check=True)
+    _p = shorts.caption_shade(tmp / "sh.mp4", tmp / "sh.png")
+    assert bool(_p) is _on, _c
+    if _p:
+        _al = _I.open(_p)
+        assert _al.getpixel((540, 600)) == 0 and 30 < _al.getpixel((540, shorts.CAP_Y)) <= 72
+        _im = _I.new("RGB", (1080, 1920), (218, 218, 218))
+        _im.paste((226, 180, 150), (0, 0, 540, 1920))             # light skin on the left half
+        _im.save(tmp / "skin.png")
+        _sp.run(["ffmpeg", "-y", "-v", "error", "-i", str(tmp / "skin.png"), "-i", str(_p), "-filter_complex",
+                 shorts.shade_filter("[0:v]", "[1:v]", "[v]"), "-map", "[v]", "-frames:v", "1", str(tmp / "dim.png")], check=True)
+        _d = _I.open(tmp / "dim.png").convert("RGB")
+        assert _d.getpixel((800, 1335))[1] < 185 and _d.getpixel((800, 300))[1] > 210, "pale cloth low in the frame is dimmed"
+        assert abs(_d.getpixel((200, 1335))[0] - 226) < 8, "skin keeps its light"
+print("captions over light clothes: ok")
 res = shorts.render_short(1, clip, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp, "short-selftest",
                           log=lambda *a, **k: None, sentences=sents)
 out = probe(tmp / res["file"])
