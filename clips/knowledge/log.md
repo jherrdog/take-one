@@ -189,3 +189,7 @@ TV-safe graphics). Fixed one report line to neutral wording ("during the talk").
 Researched TikTok's Creator Rewards Program (A): pays only for original videos over 1 minute, on watch
 time, finish rate, search value and engagement. No code change: our one-thought range (6-90 s) already
 allows it, and stretching thoughts to 60 s would break the host's "don't force the time" rule.
+
+## Day 11 - 2026-12-28, 10 AM ET (long form, last day)
+Wrap-up: merged latest main, all 20 selftests pass. Wrote "What the 10 days built" in README.md (25 rules:
+15 A, 8 B, 2 C; what is measured; what is still a guess). No new rule today.
