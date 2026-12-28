@@ -354,7 +354,7 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
     # zoompan moves in whole input pixels: give it ~1.6x the output size so a slow push is smooth
     k = max(1.0, 1.6 * W / win["w"])
     up_w, up_h = int(win["w"] * k) // 2 * 2, int(win["h"] * k) // 2 * 2
-    vf = (f"{vid.look + ',' if vid.look else ''}fps={FPS},crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f},"
+    vf = (f"{vid.look + ',' if vid.look else ''}fps={FPS}:start_time=0,crop={win['w']}:{win['h']}:{win['x']:.0f}:{win['y']:.0f},"
           f"scale={up_w}:{up_h}:flags=bicubic,"
           f"zoompan=z='{zexpr}':x='{px:.4f}*(iw-iw/zoom)':y='{py:.4f}*(ih-ih/zoom)':d=1:s={W}x{H}:fps={FPS},"
           f"setsar=1{grade}")
@@ -665,7 +665,7 @@ VOICE_CHAINS = {
               "acompressor=threshold=-21dB:ratio=2.6:attack=12:release=140:makeup=1.5"),
     "mv7": ("highpass=f=70,lowpass=f=16000,"
             "afftdn=nr=5:nf=-50:tn=1,"
-            "equalizer=f=140:t=q:w=1.0:g=1.0,equalizer=f=350:t=q:w=1.4:g=-1.5,equalizer=f=4500:t=q:w=1.2:g=1.5,"
+            "equalizer=f=140:t=q:w=1.0:g=1.0,equalizer=f=350:t=q:w=1.4:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5,"
             "deesser=i=0.3:m=0.5:f=0.5,"
             "acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=1.5"),
 }

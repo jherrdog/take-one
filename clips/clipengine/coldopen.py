@@ -607,7 +607,7 @@ def main(argv=None) -> int:
         else:
             vf = f"crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos"
         run(["ffmpeg", "-y", "-v", "error", "-ss", f"{b['start']:.3f}", "-i", str(src.path),
-             "-vf", f"fps={FPS},{vf}{finish},{grade}vignette=PI/{9 if b.get('calm') else 5},setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
+             "-vf", f"fps={FPS}:start_time=0,{vf}{finish},{grade}vignette=PI/{9 if b.get('calm') else 5},setsar=1", "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(out)])
         parts.append(out)
         if b.get("black"):
             parts.append(black_clip(b["black"], f"black{i:02d}.mp4"))

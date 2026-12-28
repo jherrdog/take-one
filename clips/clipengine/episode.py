@@ -53,7 +53,7 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 # hum below 80 Hz out, gentle noise reduction that follows the room's noise floor, a little less
 # boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+, then soften harsh "s" sounds.
 VOICE_POLISH = ("highpass=f=80:poles=2,afftdn=nr=8:nf=-50:tn=1,"
-                "equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=3500:t=q:w=1.4:g=1.5,deesser=i=0.35:m=0.5:f=0.5")
+                "equalizer=f=300:t=q:w=1.2:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5,deesser=i=0.35:m=0.5:f=0.5")
 
 
 def load_audio(path: Path, work: Path) -> np.ndarray:
@@ -890,7 +890,7 @@ def main(argv=None) -> int:
             vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
             look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"{look}fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
+                 "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
         if i % 40 == 0:
