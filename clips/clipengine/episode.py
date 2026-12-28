@@ -203,6 +203,19 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
     return out
 
 
+def close_through(emphasis: list[int], hold, by_id: dict, words: list[dict]) -> list[tuple[float, float]]:
+    """The key lines' times for the framing. When the pause after one is held, the close picture holds with it:
+    pulling back on the line's last word takes the weight out of the silence."""
+    out = []
+    for i in emphasis:
+        if i not in by_id:
+            continue
+        a, b = by_id[i]["s"], by_id[i]["e"]
+        nxt = min((w["s"] for w in words if w["s"] > b + 0.05), default=b)
+        out.append((a, max(b, nxt - 0.4) if i in set(hold) else b))
+    return out
+
+
 def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple[float, float]]) -> list[dict]:
     """Split pieces into shots; every jump cut and every ~8-11 s changes framing."""
     shots = []
@@ -1027,7 +1040,7 @@ def main(argv=None) -> int:
         print(f"   ! {'clear voice' if x['word'] else 'a sound (probably not a word)'} was cut out near \"{x['near']}\" ({x['at']:.1f} s)")
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
-    shots = plan_shots(pieces, words, emph_src)
+    shots = plan_shots(pieces, words, close_through(plan.get("emphasis") or [], plan.get("hold") or (), by_id, words))
     kept = sum(p["e"] - p["s"] for p in pieces)
     print(f"edit: {len(pieces)} pieces, {len(shots)} shots, {kept / 60:.1f} min kept of {src.duration / 60:.1f}")
 
@@ -1301,7 +1314,7 @@ def main(argv=None) -> int:
         print("  ! the cold open has no subtitles: it was made before its words were saved. Make it again to add them")
     srt(words_edit, clips / "episode.srt", offset, opening)
     # LF-CHAPTERS: YouTube shows no chapters at all if one breaks its rules (0:00 first, 3+, 10 s+ each)
-    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, "Cold open")])
+    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, str(plan.get("opening_chapter") or "Intro"))])
                                             + [(t + offset, n) for t, n in chapters_edit])
     for n in ch_notes:
         print(f"chapters: {n}")

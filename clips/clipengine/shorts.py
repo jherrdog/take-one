@@ -704,7 +704,9 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                     return None
                 cost += 0.9
             cost += 0.4 * max(0, n - max_words - 1)
-        elif not re.search(r"[.?!,;:]$", texts[0]):
+        if i == 0 and n <= 2 and j < len(ws) and not re.search(r"[.?!,;:]$", texts[-1]):
+            cost += 1.5                                              # the hook is a thought, not its first two words
+        if n == 1 and not re.search(r"[.?!,;:]$", texts[0]):
             cost += 1.0                                              # one word alone reads choppy
         end = p[-1]["e"] + 0.45
         if j < len(ws):

@@ -183,3 +183,10 @@ try:
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")
+
+# a key line whose pause is held stays close until they speak again; without the hold it ends with the line
+from clipengine import episode as _ep2  # noqa: E402
+_by = {1: {"s": 1.0, "e": 3.0}}
+_wd = [{"w": "me.", "s": 2.5, "e": 3.0}, {"w": "I", "s": 6.4, "e": 6.6}]
+assert _ep2.close_through([1], [1], _by, _wd) == [(1.0, 6.0)] and _ep2.close_through([1], [], _by, _wd) == [(1.0, 3.0)]
+print("close through the pause: ok")
