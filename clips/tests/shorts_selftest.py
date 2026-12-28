@@ -23,6 +23,9 @@ assert segs[0][1] - words[11]["e"] >= shorts.SENTENCE_TAIL - 0.01   # a breath a
 assert segs[1][1] - words[-1]["e"] >= 0.99                     # a held beat at the very end
 print("pacing: ok")
 
+_t = [{"w": x, "s": i * 0.3, "e": i * 0.3 + 0.28} for i, x in enumerate("I wasn't sure if I could do it.".split())]
+_p = [" ".join(x["w"] for x in p) for p in shorts.phrases(_t)]
+assert not any(p.lower().endswith((" if", " that", " so")) for p in _p), _p
 pages = [" ".join(x["w"] for x in p) for p in shorts.phrases(words)]
 assert pages[0] == "One week ago,", pages
 assert all(len(p.split()) <= 5 for p in pages), pages

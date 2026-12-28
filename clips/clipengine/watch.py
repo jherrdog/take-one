@@ -32,6 +32,9 @@ SHOW = _STUDIO.show_folder
 SUPPORT = Path.home() / "Library" / "Application Support" / "Take One"
 STATE = SUPPORT / "watch-state.json"
 HANDOFF = SUPPORT / "episode.json"          # written by the approval screen's "Record with Take One"
+SETTLE = 120                 # seconds the plans must have been left alone before a run starts
+PLANS = ("Clips/moments.json", "Clips/coldopen.json", "Clips/episode.json", "Publish/publish-plan.json")
+HOLD = "HOLD.txt"            # a file by this name in an episode folder: the helper leaves that folder alone
 SKIP_DIRS = {"Recordings", "Brand", "Leftovers", "Leftovers - safe to delete"}
 
 
@@ -109,6 +112,8 @@ def episodes() -> list[Path]:
 
 
 def wants_run(root: Path, state: dict) -> bool:
+    if (root / HOLD).exists():
+        return False
     st = root / "run-status.json"
     if st.exists():
         try:
@@ -130,6 +135,14 @@ def wants_run(root: Path, state: dict) -> bool:
     return newest > state["installed"]
 
 
+def unsettled(root: Path, now: float | None = None) -> float:
+    """Seconds until this episode's plans have been left alone for SETTLE (0 = they have). Somebody saving plans
+    one after another, or still working on one, must not set off a long run on the first save."""
+    now = time.time() if now is None else now
+    last = max((p.stat().st_mtime for p in (root / n for n in PLANS) if p.exists()), default=0.0)
+    return min(float(SETTLE), max(0.0, last + SETTLE - now))
+
+
 def one_pass(log=print) -> int:
     SUPPORT.mkdir(parents=True, exist_ok=True)
     lock = open(SUPPORT / "watch.lock", "w")
@@ -142,12 +155,14 @@ def one_pass(log=print) -> int:
     save_state(state)
     status = 0
     for root in episodes():
-        if wants_run(root, state):
+        while wants_run(root, state) and unsettled(root) > 0:
+            time.sleep(unsettled(root) + 0.5)
+        if wants_run(root, state):              # asked again: a hold may have been put there meanwhile
             log(f"running {root.name}")
             status = max(status, runner.run(root, os.environ.get("CLIPENGINE_MODEL", "large-v3-turbo"),
                                             sys.executable, look_elsewhere=False))
     from . import deliver
-    deliver.auto(deliver.all_episodes(), log)      # finished videos that waited for the drive (SSD)
+    deliver.auto([e for e in deliver.all_episodes() if not (e / HOLD).exists()], log)      # finished videos that waited for the drive (SSD)
     return status
 
 

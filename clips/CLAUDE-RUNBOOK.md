@@ -134,6 +134,12 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - Test: `python3 clips/tests/shorts_selftest.py`.
 
 ## Rules from the studio training passes (2026-12-28)
+
+- **Working on an episode over several saves, or practicing on one?** Put an empty `HOLD.txt` in its folder first. The
+  background helper then neither runs it nor copies it to the drive. Take the file out when you're done. Without it, the
+  helper starts a full run once the plans have been left alone for two minutes.
+- Add up the silence in a short. The engine measures word edges from the sound and keeps shortened pauses to about a
+  quarter of the length; a transcript's word times hide pauses.
 All of these are in the code, with self-tests. Plan keys are in backticks.
 - **Color:** the side camera is matched on skin and clothes together, then its shadows are brought down to the main
   camera's. Matching on skin alone turned a pale sweater blue. The episode and cold open get the shorts' studio grade.

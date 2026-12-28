@@ -602,7 +602,41 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 continue
             changed = True
             break
-    return merged
+    return _tidy_ends(merged, max_words, max_chars, two_lines_from)
+
+
+_DANGLES = WEAK | {"if", "he", "she", "we", "they", "you", "it", "who", "when", "because", "would", "could", "there's"}
+
+
+def _tidy_ends(pages: list[list[dict]], max_words: int, max_chars: int, two_lines_from: float) -> list[list[dict]]:
+    """No page ends on a word that leans on the next one ("wasn't sure if" / "I could do it."): it moves over to
+    the phrase it belongs to, when that still fits and the words are said close together."""
+    def fits(p):
+        ws = [x["w"] for x in p]
+        if len(ws) <= max_words + 3 and _cap_px(" ".join(ws)) <= CAP_MAX_PX:
+            return True
+        k = _balance(ws)
+        return (p[0]["s"] >= two_lines_from and len(ws) <= 2 * max_words
+                and max(len(" ".join(ws[:k])), len(" ".join(ws[k:]))) <= max_chars + 2)
+    def ends(p):
+        return bool(re.search(r"[.?!,;:]$", p[-1]["w"]))
+    out = [list(p) for p in pages]
+    i = 0
+    while i < len(out) - 1:
+        a, b = out[i], out[i + 1]
+        n = 0
+        while (n < min(3, len(a)) and not re.search(r"[.?!,;:]$", a[-1 - n]["w"])
+               and re.sub(r"[^a-z']", "", a[-1 - n]["w"].lower()) in _DANGLES):
+            n += 1
+        if n and n < len(a) and b[0]["s"] - a[-1]["e"] < 1.2 and fits(a[-n:] + b):
+            rest, before = a[:-n], out[i - 1] if i else None
+            if len(rest) > 1:
+                out[i], out[i + 1] = rest, a[-n:] + b
+            elif before and not ends(before) and rest[0]["s"] - before[-1]["e"] < 0.6 and fits(before + rest):
+                out[i - 1:i + 2] = [before + rest, a[-n:] + b]     # one word left over: back to its own phrase
+                continue
+        i += 1
+    return out
 
 
 def _key_index(page: list[dict], keywords: set[str]) -> int | None:

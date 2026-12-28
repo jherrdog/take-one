@@ -45,6 +45,7 @@ ep = home / "Movies" / "My Show" / "Episode 1 - Test"
 (home / "Downloads").mkdir()
 W.SHOW, W.SUPPORT = home / "Movies" / "My Show", home / "Library/Application Support/Take One"
 W.STATE, W.HANDOFF = W.SUPPORT / "watch-state.json", W.SUPPORT / "episode.json"
+W.SETTLE = 0                     # the made-up plans here are seconds old
 W.SUPPORT.mkdir(parents=True)
 W.save_state({"installed": time.time() - 60, "seen": [], "told": []})
 
@@ -222,5 +223,25 @@ _o3["sentences"][0]["e"] = 0.6                               # sentence 0 ends w
 _run.remap_plans(_root, _o3, _n3, log=lambda *a: None)
 assert _json.loads((_root / "Clips" / "coldopen.json").read_text())["bites"][0] == {"s": 1, "e": 1}
 print("a redone transcript moves the plans' sentence ids with their words, every old plan kept: ok")
+
+# the helper leaves a folder on hold alone, and waits until plans have stopped changing
+import os as _os, tempfile as _tf, time as _time  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _r = Path(_d) / "Ep"
+    (_r / "Clips").mkdir(parents=True), (_r / "Raw").mkdir()
+    (_r / "run-status.json").write_text('{"state": "ready"}')
+    _os.utime(_r / "run-status.json", (_time.time() - 600,) * 2)
+    _p = _r / "Clips" / "episode.json"
+    _p.write_text("{}")
+    assert W.wants_run(_r, {"installed": 0}), "new plans should start a run"
+    W.SETTLE = 120
+    assert 110 < W.unsettled(_r) <= 120, "a plan saved just now hasn't settled"
+    _os.utime(_p, (_time.time() - 130,) * 2)
+    assert W.unsettled(_r) == 0 and W.wants_run(_r, {"installed": 0})
+    _os.utime(_p, (_time.time() + 9999,) * 2)
+    assert W.unsettled(_r) <= 120, "a wrong clock must never hold a run up for long"
+    (_r / W.HOLD).write_text("")
+    assert not W.wants_run(_r, {"installed": 0}), "a folder on hold was run"
+print("the helper waits for plans to settle and leaves a folder on hold alone: ok")
 
 sys.exit(0 if ok else 1)
