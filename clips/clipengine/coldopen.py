@@ -621,6 +621,10 @@ def main(argv=None) -> int:
     voice_src = voice_track(Path(args.video), clips, work, args.audio)[0]
     tr["words"] = real_edges(tr["words"], voice_src)
     bites = resolve_bites(plan["bites"], tr)
+    from .plancheck import opening_halves
+    halves = opening_halves(plan, bites, tr)
+    if halves:
+        raise SystemExit("Cold open not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     for b in bites:
         b["end"] = min(b["end"], len(voice_src) / SR, src.duration)
 

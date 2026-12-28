@@ -662,6 +662,21 @@ def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:
     tmp.replace(video)
 
 
+def refused(clip: dict, words: list[dict], sentences: list[dict] | None, name: str, log=print) -> dict | None:
+    """A short whose cuts change what was said isn't made: held back, with the reason, before any rendering."""
+    from .plancheck import short_halves
+    bad = short_halves(clip, words, sentences)
+    if not bad:
+        return None
+    for b in bad:
+        log(f"    held back: {name}: not made, {b}")
+    return {"title": clip.get("title", ""), "file": f"{name}.mp4", "start": clip.get("start", 0), "end": clip.get("end", 0),
+            "length": 0, "held_back": True, "not_made": True,
+            "quality": {"score": 0, "passed": False, "hold_back": True, "lost": 0, "fixed": [],
+                        "ceiling_why": ["it wasn't made"],
+                        "checks": [_ck("own_words", "Only what was really said", "fail", b) for b in bad]}}
+
+
 def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] | None, out_dir: Path,
                    log=print, max_rerenders: int = 2) -> dict:
     """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
@@ -735,7 +750,8 @@ def readme_section(name: str, res: dict) -> str:
     q = res["quality"]
     lines = [f"### {name}", "",
              f"**Score: {q['score']:g}/10** (estimate). " +
-             ("**Held back** (not your bar yet, it's in *Held back by the quality check*)." if res.get("held_back")
+             ("**Not made**: a cut would change what was said." if res.get("not_made") else
+              "**Held back** (not your bar yet, it's in *Held back by the quality check*)." if res.get("held_back")
               else "Passed the quality check." if q["passed"] else "Made it through with the notes below."), ""]
     for c in q["checks"]:
         lines.append(f"- {ICON[c['level']]} {c['label']}: {c['detail']}")

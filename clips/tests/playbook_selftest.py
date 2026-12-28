@@ -64,6 +64,36 @@ assert len(_bad) == 1 and "a tool. just to be honest" in _bad[0], _bad
 assert plancheck.joined_halves({"drop_sentences": [1], "joins_ok": [0]}, _talk) == [], "the plan can say it's meant"
 _half = [{**_talk[0], "text": "I built a"}, *_talk[1:3], *_talk[3:]]
 assert len(plancheck.joined_halves({"drop_sentences": [1, 2]}, _half)) == 1, "a line that breaks off before a cut"
+# word by word, for shorts and the cold open too: words taken out of the middle of a sentence are refused
+def _said(text):
+    ws = [{"w": w, "s": i * 0.5, "e": i * 0.5 + 0.4} for i, w in enumerate(text.split())]
+    ss, a = [], 0
+    for i, w in enumerate(ws):
+        if w["w"][-1] in ".?!," or i == len(ws) - 1:
+            ss.append({"id": len(ss), "s": ws[a]["s"], "e": w["e"], "w0": a, "w1": i, "text": " ".join(x["w"] for x in ws[a:i + 1])})
+            a = i + 1
+    return ws, ss
+def _cut(text, first, last, **more):           # words first..last of the talk are left out
+    ws, ss = _said(text)
+    return plancheck.short_halves({"start": 0, "end": 99, "drop_sentences": [[ws[first]["s"], ws[last]["e"]]], **more}, ws, ss)
+_kind = "I hoped he would bring goodness carefully, slowly, to other people. That is all."
+assert len(_cut(_kind, 6, 7)) == 1 and "goodness to other people" in _cut(_kind, 6, 7)[0]
+assert _cut(_kind, 6, 7, joins_ok=[0]) == [], "the plan can say it's meant"
+assert _cut("We left. He told me I quit. Then he ran.", 2, 4), "half a line never becomes a new one"
+assert _cut("We left. So, um, he ran home.", 2, 3) == [], "a warm-up may go"
+assert _cut("We were um going home.", 2, 2) == [] and _cut("We were we were going home.", 0, 1) == [], "so may an um or a restart"
+assert _cut("One is done. Two is not. Three is.", 3, 5) == [], "whole sentences may meet"
+from clipengine import quality as _q  # noqa: E402
+_w, _s5 = _said(_kind)
+_no = _q.refused({"start": 0, "end": 99, "title": "T", "drop_sentences": [1]}, _w, _s5, "clip-01-t", log=lambda *a: None)
+assert _no["held_back"] and _no["not_made"] and "Not made" in _q.readme_section("clip-01-t", _no)
+assert _q.refused({"start": 0, "end": 99, "title": "T"}, _w, _s5, "clip-01-t") is None
+from clipengine.coldopen import resolve_bites as _rb  # noqa: E402
+_w, _s5 = _said("I built it because of one man, who asked. It was hard for me. And then it worked.")
+_o = lambda *b: plancheck.opening_halves({}, _rb(list(b), {"words": _w, "sentences": _s5}), {"words": _w, "sentences": _s5})
+assert _o({"s": 0}, {"s": 3}) == [], "a teaser's lines are separate shots"
+assert len(_o({"s": 0, "to": "because of"}, {"s": 2, "from": "for me"})) == 1, "two broken halves are not"
+print("words are never taken out of the middle of a sentence, in shorts and the cold open: ok")
 # and the episode really isn't made
 import json as _j, subprocess as _sp, tempfile as _tf  # noqa: E401
 with _tf.TemporaryDirectory() as _d:

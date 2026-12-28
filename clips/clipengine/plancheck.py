@@ -144,10 +144,68 @@ def check_long(plan: dict, sentences: list[dict]) -> list[str]:
     return out
 
 
-def joined_halves(plan: dict, sentences: list[dict]) -> list[str]:
+def nobody_said(kept: list[int], words: list[dict], sentences: list[dict], fine=(), apart=()) -> list[str]:
+    """Cuts that change what was said, read word by word. kept: the numbers of the words that play, in playing order.
+    A cut is fine from the end of a sentence to the start of one, over an "um" or a restarted phrase, or over a
+    warm-up ("And", "So") that opens a sentence. Any other cut takes words out of someone's sentence or joins two
+    halves, unless `fine` (the plan's "joins_ok") lists the sentence before it. apart: words that open a new shot in
+    a teaser. Those are heard as separate lines, so only a cut with both sides broken off counts there."""
+    from .shorts import _sentence_end
+    from .transcribe import FILLERS
+    line = {}
+    for s in sentences or []:
+        for i in range(s["w0"], s["w1"] + 1):
+            line[i] = s["id"]
+    bare = lambda a, b: [_bare(w["w"]) for w in words[max(0, a):b]]
+    out = []
+    for i, j in zip(kept, kept[1:]):
+        if j == i + 1 or line.get(i) in set(fine):
+            continue
+        a, b, n = words[i]["w"], words[j]["w"], j - i - 1
+        if n > 0 and (all(x in FILLERS for x in bare(i + 1, j)) or bare(i + 1, j) in (bare(j, j + n), bare(i + 1 - n, i + 1))):
+            continue
+        k = j                                           # back to where the sentence of the next word starts
+        while k > 0 and not _sentence_end(words[k - 1]["w"]) and not re.search(r"[-\u2014\u2026]$", words[k - 1]["w"]):
+            k -= 1
+        starts = not b[:1].islower() if k == j else all(x in WARMUP or x in FILLERS for x in bare(k, j))
+        ends = _sentence_end(a.rstrip("\"'\u201d\u2019)"))
+        if (ends or starts) if j in apart else (ends and starts):
+            continue
+        said = lambda x: " ".join(w["w"] for w in x)
+        out.append(f"the cut after sentence {line.get(i, '?')} makes a sentence nobody said: \"...{said(words[max(0, i - 3):i + 1])} "
+                   f"{said(words[j:j + 5])}...\". Keep the words between them, move the cut to a sentence's end, or add "
+                   f"{line.get(i, '?')} to \"joins_ok\" if it's meant")
+    return out
+
+
+def short_halves(clip: dict, words: list[dict], sentences: list[dict] | None) -> list[str]:
+    """nobody_said for one short: whole sentences it drops, and stretches given in seconds."""
+    if not sentences or not all("w1" in s for s in sentences):
+        return []
+    ids = {d for d in clip.get("drop_sentences") or [] if not isinstance(d, (list, tuple))}
+    parts = [d for d in clip.get("drop_sentences") or [] if isinstance(d, (list, tuple))]
+    gone = {i for s in sentences if s["id"] in ids for i in range(s["w0"], s["w1"] + 1)}
+    mid = lambda w: (w["s"] + w["e"]) / 2
+    kept = [i for a, b in clip.get("pieces") or [[clip["start"], clip["end"]]] for i, w in enumerate(words)
+            if a <= mid(w) <= b and i not in gone and not any(x <= mid(w) <= y for x, y in parts)]
+    return nobody_said(kept, words, sentences, clip.get("joins_ok") or ())
+
+
+def opening_halves(plan: dict, bites: list[dict], tr: dict) -> list[str]:
+    """nobody_said for the cold open: inside its lines and from each line to the next."""
+    at = {(w["s"], w["w"]): i for i, w in enumerate(tr["words"])}
+    kept = [at[(w["s"], w["w"])] for b in bites for w in b["words"]]
+    first = {at[(b["words"][0]["s"], b["words"][0]["w"])] for b in bites}
+    return nobody_said(kept, tr["words"], tr["sentences"], plan.get("joins_ok") or (), first)
+
+
+def joined_halves(plan: dict, sentences: list[dict], words: list[dict] | None = None) -> list[str]:
     """Cuts that make a sentence nobody said: the line before a cut breaks off, or the line after it starts in the
     middle. The episode isn't made with one, unless the plan's "joins_ok" lists the sentence before the cut."""
     drop, fine, out = set(plan.get("drop_sentences") or []), set(plan.get("joins_ok") or []), []
+    if words and all("w1" in s for s in sentences):
+        return nobody_said([i for s in sentences if s["id"] not in drop for i in range(s["w0"], s["w1"] + 1)],
+                           words, sentences, fine)
     kept = [(n, s) for n, s in enumerate(sentences) if s["id"] not in drop]
     for (n, a), (m, b) in zip(kept, kept[1:]):
         x, y = a["text"].strip(), b["text"].strip()
@@ -166,7 +224,8 @@ def check_episode(root: Path) -> tuple[int, str]:
     m = normalize(json.loads((clips_dir / "moments.json").read_text()), t)
     lines, problems = [f"Plan check: {root.name} ({len(m['clips'])} shorts)", ""], 0
     for i, c in enumerate(m["clips"], 1):
-        res = check_clip(c, t["words"], t["sentences"])
+        res = check_clip(c, t["words"], t["sentences"]) + \
+            [("fix", m) for m in short_halves(c, t["words"], t["sentences"])]
         bad = [r for r in res if r[0] != "ok"]
         problems += len(bad)
         lines.append(f"{i}. {c.get('title', '(no title)')}")
@@ -176,10 +235,17 @@ def check_episode(root: Path) -> tuple[int, str]:
     if batch:
         lines += ["", "The batch as a whole:"] + [f"    !  {msg}" for msg in batch]
         problems += len(batch)
+    if (clips_dir / "coldopen.json").exists():
+        from .coldopen import resolve_bites
+        co = json.loads((clips_dir / "coldopen.json").read_text())
+        bad = opening_halves(co, resolve_bites(co.get("bites") or [], t), t)
+        if bad:
+            lines += ["", "The cold open:"] + [f"   FIX {msg}" for msg in bad]
+            problems += len(bad)
     ep = clips_dir / "episode.json"
     if ep.exists():
         plan = json.loads(ep.read_text())
-        cut, halves = check_long(plan, t["sentences"]), joined_halves(plan, t["sentences"])
+        cut, halves = check_long(plan, t["sentences"]), joined_halves(plan, t["sentences"], t["words"])
         if cut or halves:
             lines += ["", "The full episode:"] + [f"   FIX {msg}" for msg in halves] + [f"    !  {msg}" for msg in cut]
             problems += len(cut) + len(halves)

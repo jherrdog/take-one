@@ -1046,7 +1046,7 @@ def main(argv=None) -> int:
         raise SystemExit(f"Episode not made: the cold open isn't in {clips} (hook-cold-open.mp4). "
                          "Make it first with clipengine.coldopen, or pass --no-open.")
     from .plancheck import joined_halves
-    halves = joined_halves(plan, sents)
+    halves = joined_halves(plan, sents, words)
     if halves:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,

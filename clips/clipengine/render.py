@@ -143,6 +143,10 @@ def render_clip(n: int, clip: dict, src: Sources, words: list[dict], work: Path,
     """One vertical clip. clip["tight"] (default on) cuts pauses into punch-in jump cuts for energy;
     clip["drop_sentences"] leaves out false starts. clip["launch"] adds the show-launch end tag."""
     style = clip.get("style") or "human"
+    from .quality import refused
+    no = refused(clip, words, sentences, f"clip-{n:02d}-{slug(clip.get('title') or '')}", log)
+    if no:
+        return no
     if style == "human":
         # the house style (the host, 2026-12-10): steady frame, calm captions, cleaned voice. With the studio's
         # second phone it changes angle on a new thought (camera B file time = main time + angle2_offset).

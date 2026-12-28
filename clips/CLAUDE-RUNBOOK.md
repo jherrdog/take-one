@@ -76,7 +76,9 @@ After A or B (transcript.json and clips exist in the Clips folder):
    A long episode keeps the person. Leave out false starts, repeats and housekeeping the viewer can't see, but keep
    their questions, asides and how they get to the point, even when they come before the headline story. `plancheck`
    warns when more than a quarter of the talk is cut. A cut that joins two halves into a sentence nobody said stops
-   the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant.
+   the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant. Shorts and the cold open
+   have the same guard, word by word: never take words out of the middle of someone's sentence, even when the
+   meaning holds. A short that does isn't made (READ ME says why, the others still are); its own `"joins_ok"` allows it.
    `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after (in an episode, a key line that is also held keeps its close picture, and the music waits, until they speak again): use it where the pause is the
    point (a joke's timing, a hard thing sinking in). It works on a short too.
    `"chapter_moods": ["lift", "tender", ...]` sets the music of each chapter in episode.json (lift, tender or tension;
