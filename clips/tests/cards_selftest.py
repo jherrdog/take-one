@@ -8,4 +8,9 @@ from clipengine import episode  # noqa: E402
 
 for t in (["One line only"], ["A", "B", "C"], ["Two", "lines here"], "Single", "", "Plain title text", []):
     assert "Dialogue" in episode.card_ass("title", t, 4.0), t
+_a = episode.flush_left("""Style: Name,Anton,86,a,b,c,d,0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
+Style: Role,Oswald,46,a,b,c,d,1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Dialogue: 2,0:00:02.50,0:00:08.50,Name,,0,0,0,,{\\move(-420,790,%d,790,0,260)}A
+Dialogue: 2,0:00:02.65,0:00:08.50,Role,,0,0,0,,{\\move(-420,915,%d,915,0,260)}B""" % (episode.GX, episode.GX))
+assert f"-420,790,{episode.GX},790" in _a and f"-420,915,{episode.GX - 6},915" in _a, _a      # both boxes start at GX - 16
 print("cards selftest ok")

@@ -566,7 +566,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # the whole phrase, still: no word-by-word flashing
             txt = " ".join(captions._clean(y["w"]) for y in page)
             out.append(f"Dialogue: 1,{_ts(page[0]['s'])},{_ts(stop)},Cap,,0,0,0,,{{\\fad(120,120)}}{txt}")
-    return "\n".join(out) + "\n"
+    return flush_left("\n".join(out)) + "\n"
+
+
+def flush_left(ass: str) -> str:
+    """Boxes stacked on the left line up at their edge. A boxed style draws its padding (Outline) outside the words,
+    so with every line's words at GX, a thicker box stuck out a few pixels past the one under it."""
+    pad = {}
+    for ln in ass.split("\n"):
+        if ln.startswith("Style:"):
+            v = ln[6:].strip().split(",")
+            if v[15] == "3" and v[18] == "7":            # an opaque box, placed by its top left
+                pad[v[0]] = float(v[16])
+    most = max(pad.values(), default=0)
+
+    def fix(ln: str) -> str:
+        if not ln.startswith("Dialogue:"):
+            return ln
+        style = ln.split(",")[3]
+        if style not in pad:
+            return ln
+        return re.sub(r"(\\move\(-?\d+,\d+,)%d," % GX, lambda m: f"{m[1]}{GX - most + pad[style]:g},", ln, count=1)
+    return "\n".join(fix(ln) for ln in ass.split("\n"))
 
 
 def card_ass(kind: str, title: str, length: float) -> str:
