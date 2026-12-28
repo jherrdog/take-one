@@ -792,6 +792,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # a pause in the middle of a held line: the half-said line stays up, waiting with them
         if not _sentence_end(page[-1]["w"]) and any(a - 0.1 <= page[-1]["s"] <= b for a, b in held):
             e = max(e, min(length, nxt))
+            wait = e - page[-1]["e"]
+        else:
+            wait = 0.0
         if e - s < 0.12:
             e = min(length, s + 0.12)
         ki = _key_index(page, kw)
@@ -806,6 +809,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                               or (len(text) > max_chars + 2 and _cap_px(text) > CAP_MAX_PX - 60)):
             k = _balance([w["w"] for w in page])
             txt = txt[:k - 1] + [txt[k - 1] + r"\N" + txt[k]] + txt[k + 1:]
+        if wait >= HELD_SILENCE:
+            # frozen words read as a forgotten line: dots arriving one by one say the pause is on purpose.
+            # They hold their place from the start, so the words never shift.
+            t0 = (page[-1]["e"] - (s if s > 0.1 else 0)) * 1000
+            for n in range(3):
+                at = int(max(0, t0) + 80 + n * min(400, wait * 250))
+                txt[-1] += r"{\alpha&HFF&\t(%d,%d,\alpha&H00&)}." % (at, at + 60)
         fade = r"\fad(70,0)" if s > 0.1 else ""      # the first words are there on the very first frame
         lines.append(f"Dialogue: 0,{_ts(s if s > 0.1 else 0)},{_ts(e)},Cap,,0,0,0,,{{\\pos({W // 2},{CAP_Y}){fade}}}" + " ".join(txt))
     if hook:

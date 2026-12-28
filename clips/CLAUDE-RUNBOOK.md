@@ -81,7 +81,7 @@ After A or B (transcript.json and clips exist in the Clips folder):
    point (a joke's timing, a hard thing sinking in). It works on a short too.
    `"chapter_moods": ["lift", "tender", ...]` sets the music of each chapter in episode.json (lift, tender or tension;
    tender when not said). Each chapter's music builds and lands; it stops for each `emphasis` line but the last, or for
-   the lines in `"hush": [ids]`, and comes back after (a tender short does the same). A pause over a second inside a `hold` line is silent too, and
+   the lines in `"hush": [ids]`, and comes back after (a tender short does the same). A pause over a second inside a `hold` line is silent too (in a short, its half-said caption waits with dots that arrive one by one), and
    the music comes back on the word that breaks it.
    `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, and
    anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera

@@ -2,6 +2,7 @@
 
     python3 clips/tests/pauses_selftest.py
 """
+import re
 import sys
 from pathlib import Path
 
@@ -181,3 +182,9 @@ _dl = [{"id": 0, "s": 0.0, "e": 0.4, "w0": 0, "w1": 0}, {"id": 1, "s": 1.0, "e":
 _dg = s.segments(_d, 0.0, 2.1, [1], _dl)
 assert not any(a <= 0.8 <= b for a, b in _dg) and len(_dg) == 2 and _dg[0][1] <= 0.5, _dg
 print("dropped lines: ok")
+# a half-said line waits with dots that arrive one at a time; an ordinary line, or a short wait, gets none
+_h = _ln(held=[(0.0, 3.4)])[0]
+_at = [int(x) for x in re.findall(r"\\t\((\d+),", _h)]
+assert _h.count("}.") == 3 and _at == sorted(_at) and _at[-1] < 2950, _h
+assert "}." not in _ln()[0], _ln()[0]
+print("held line's dots: ok")
