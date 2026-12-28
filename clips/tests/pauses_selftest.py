@@ -68,3 +68,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# a phone's lifted shadows are brought down to the main camera's; equal ones are left alone
+from clipengine.media import match_shadows
+assert match_shadows(15, 16) == "", "shadows that already match were changed"
+assert match_shadows(15, 30).startswith("curves="), "lifted shadows weren't matched"
+print("camera B's shadows match the main camera: ok")

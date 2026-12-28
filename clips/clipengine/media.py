@@ -263,6 +263,16 @@ MAX_TINT = 0.025    # most a colour channel may move against the others when mat
                     # (0.06 left the first studio test's grey sweater visibly blue on the iPhone)
 
 
+def match_shadows(la, lb) -> str:
+    """A curve that sets camera B's shadows as deep as camera A's, or "". la, lb: each camera's dark level (0-255).
+    A phone lifts its shadows, so the same black curtain reads grey next to the main camera. Skin and clothes,
+    which sit above 40% brightness, don't move."""
+    if lb < 6 or lb <= la * 1.2:
+        return ""
+    x = min(0.18, max(0.06, lb / 255 * 1.3))
+    return f"curves=all='0/0 {x:.3f}/{x * max(0.55, la / lb):.3f} 0.4/0.385 0.6/0.6 1/1'"
+
+
 def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) -> str:
     """A filter that brings camera B's colour (white balance and brightness) to camera A's.
 
@@ -274,9 +284,11 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
     lo, hi = max(0.0, -offset) + 5, min(va.duration, vb.duration - offset) - 5
     if hi - lo < 10:
         return ""
-    ratios, tops = [], []
+    ratios, tops, darks = [], [], []
     for t in np.linspace(lo, hi, samples + 2)[1:-1]:
         fa, fb = _frame(a, t), _frame(b, t + offset)
+        if fa is not None and fb is not None:
+            darks.append([float(np.percentile(np.asarray(x, dtype=float).mean(axis=2), 30)) for x in (fa, fb)])
         sa, sb = (_skin(fa) if fa is not None else None), (_skin(fb) if fb is not None else None)
         if sa is not None and sb is not None and sb.min() > 1:
             ratios.append(sa / sb)
@@ -293,8 +305,9 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
                 log("  camera B's colour already matches camera A")
                 return ""
             log("  camera B's colour matched to camera A on skin and clothes")
+            deep = match_shadows(*np.median(np.array(darks), 0)) if len(darks) >= 3 else ""
             return "colorchannelmixer=" + ":".join(
-                f"{o}{i}={m[a][b]:.3f}" for a, o in enumerate("rgb") for b, i in enumerate("rgb"))
+                f"{o}{i}={m[a][b]:.3f}" for a, o in enumerate("rgb") for b, i in enumerate("rgb")) + (deep and "," + deep)
     g = np.median(np.array(ratios), 0)
     # brightness may move freely (within reason), colour only a little: a face lit by a coloured light on one
     # side reads as a colour difference, and pulling the whole picture to cancel it tints everything else

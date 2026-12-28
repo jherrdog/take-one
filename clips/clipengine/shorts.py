@@ -295,7 +295,9 @@ def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: 
     cx, cy, fh = _face_stats(samples, t0, t1)
     if any(d for _, d in samples):                   # a real face (not the no-face default)
         room = max(1.0, vid.height / H) * MAX_ENLARGE   # a little past the source's own size: a phone screen doesn't show it
-        zoom = max(zoom, min(SHORT_FACE / fh, room))   # face share of the crop's height = fh x zoom
+        # an emphasis line (zoom > 1) is closer than whatever the normal framing came to, not than the whole picture:
+        # on a far camera both used to land on the same crop, and the line got no framing of its own
+        zoom = max(1.0, min(SHORT_FACE / fh, room)) * max(1.0, zoom)   # face share of the crop's height = fh x zoom
         if face:                                       # a second camera shows the face at the main one's size
             zoom = max(BASE_ZOOM, min(face / fh, room))
     ch = vid.height / zoom
@@ -380,7 +382,7 @@ GRADE = (",eq=contrast=1.05:saturation=1.04:gamma=0.99,"
 # the neon): footage arrives neutral and clean. Keep blacks deep but not crushed, a little contrast,
 # skin slightly warm, orange left alone (the brand colour must stay #FF4F00-ish), a whisper of grain
 # so the phone's smoothing doesn't read plastic.
-STUDIO_GRADE = (",eq=contrast=1.05:saturation=1.10:gamma=1.0,"
+STUDIO_GRADE = (",eq=contrast=1.05:saturation=1.05:gamma=1.0,"
                 "colorbalance=rm=0.025:gm=0.008:bm=-0.03:rh=0.01:bh=-0.025,"      # warmth in the skin's tones only
                 "curves=all='0/0 0.2/0.17 0.5/0.52 0.8/0.81 1/0.96',"               # deep blacks, white shirt held back
                 "unsharp=5:5:0.25:5:5:0,noise=alls=3:allf=t")
