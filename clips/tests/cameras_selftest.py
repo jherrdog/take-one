@@ -141,6 +141,30 @@ try:
     episode.assign_cameras(shots, 0.0, 999.0)
     cams = "".join(sh["cam"] for sh in shots)
     assert cams == "aabaabaa", cams                    # after 14 s of A, one thought on B, never the first or last
+    # a side view that never sees his eyes: a long thought goes back to the main camera at its next cut
+    def _run(lens=None, stay=episode.B_SIDE):
+        q = [{"s": 0.0, "e": 15.0, "frame": "wide"}]
+        q += [{"s": 15.0 + k * 3, "e": 18.0 + k * 3, "frame": "medium", "same": k > 0} for k in range(5)]
+        q += [{"s": 30.0, "e": 38.0, "frame": "wide"}, {"s": 38.0, "e": 46.0, "frame": "medium"}]
+        episode.assign_cameras(q, 0.0, 999.0, stay, lens)
+        return "".join(x["cam"] for x in q)
+    assert _run() == "abbaaaaa", _run()
+    assert _run(stay=episode.B_STAY) == "abbbbaaa", _run(stay=episode.B_STAY)
+    assert _run([(15.0, 46.0)]) == "a" * 8, "lines said to the viewer stay on the lens"
+    assert "b" not in _run([(18.0, 30.0)])[2:6]
+    q = [{"s": 4.0 * k, "e": 4.0 * k + 4, "frame": "medium"} for k in range(6)]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE, None, [(8.0, 12.0)])
+    assert "".join(x["cam"] for x in q) == "aabaaa", "a line the plan wants from the side is there"
+    q = [{"s": 0.0, "e": 5.0, "frame": "wide"}]
+    q += [{"s": 5.0 + 4 * k, "e": 9.0 + 4 * k, "frame": "medium", "same": k > 0} for k in range(10)]
+    q += [{"s": 45.0, "e": 50.0, "frame": "wide"}]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE)
+    _c = "".join(x["cam"] for x in q)
+    assert "b" in _c and max(len(r) for r in _c.split("b")) <= 8, f"one long thought still gets a second angle: {_c}"
+    q = [{"s": 0.0, "e": 15.0, "frame": "wide"}, {"s": 15.0, "e": 16.2, "frame": "medium"},
+         {"s": 16.2, "e": 24.3, "frame": "medium", "same": True}, {"s": 24.3, "e": 40.0, "frame": "wide"}]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE)
+    assert "".join(x["cam"] for x in q) == "abba", "a short first shot takes the next one with it"
     from clipengine import shorts
     v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
     far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony

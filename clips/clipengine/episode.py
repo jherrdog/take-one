@@ -43,6 +43,7 @@ LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
 KEEP_TAIL = 0.12    # silence kept after the last word before a cut
 KEEP_LEAD = 0.14    # silence kept before the first word after a cut
 B_AFTER = 14.0      # with a second camera: once the first has been up this long, the next new thought may go to it
+B_SIDE = 7.0        # ...and less when it only ever sees the host from the side: nobody is looked at there
 B_MIN, B_STAY = 4.0, 12.0   # B holds at least about this long (a flash of another angle looks like a mistake), at most this
 MIN_HOLD = 5.0      # a framing stays at least this long before a new thought may change it
 MAX_SHOT = 11.0     # longest single framing before a camera change
@@ -260,11 +261,13 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
 ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
-def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
+def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float, stay: float = B_STAY,
+                   lens: list[tuple[float, float]] | None = None, side: list[tuple[float, float]] | None = None) -> int:
     """With a second camera, the edit moves between camera A (wide, medium, tight) and the side camera.
-    B comes in on a new thought once A has been up for B_AFTER seconds, stays for that thought (B_STAY at most),
-    and never has the show's first or last thought or a line framed tight: those are said to the viewer, so they
-    belong on the lens the host looks into. Returns how many shots went to B."""
+    B comes in on a new thought once A has been up for B_AFTER seconds, stays about `stay` seconds at most (a longer
+    thought goes back to A at its next cut), and never has the show's first or last thought or a line framed tight:
+    those are said to the viewer, so they belong on the lens the host looks into. lens: more moments (source time)
+    that stay on A. side: moments the plan wants on B, whatever the clock says. Returns how many shots went to B."""
     n, on_a, on_b = 0, 0.0, 0.0
     groups = []                                     # shots in one thought and framing move together
     for sh in shots:
@@ -273,21 +276,58 @@ def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float)
             groups[-1].append(sh)
         else:
             groups.append([sh])
+    length = lambda sh: sh["e"] - sh["s"]  # noqa: E731
+    to_lens = lambda sh: any(min(sh["e"], b) - max(sh["s"], a) > 0.2 for a, b in lens or [])  # noqa: E731
+    rolls = lambda sh: b_offset is not None and sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05  # noqa: E731
+    asked = lambda sh: sum(max(0.0, min(sh["e"], b) - max(sh["s"], a)) for a, b in side or []) > 0.5 * length(sh)  # noqa: E731
     for g, group in enumerate(groups):
-        d = sum(sh["e"] - sh["s"] for sh in group)
-        rolling = b_offset is not None and all(
-            sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05 for sh in group)
-        first_last = g == 0 or g == len(groups) - 1
-        ok = rolling and not first_last and group[0]["frame"] not in ("tight", "xtight")
-        fits = on_b + d <= B_STAY or not on_b
-        if ok and fits and (on_a >= B_AFTER or (on_b and on_b < B_MIN)):
-            for sh in group:
-                sh["cam"], sh["frame"] = "b", "wide"
-            n += len(group)
-            on_a, on_b = 0.0, on_b + d
-        else:
-            on_a, on_b = on_a + d, 0.0
+        ok = b_offset is not None and 0 < g < len(groups) - 1 and group[0]["frame"] not in ("tight", "xtight")
+        k = 0
+        while k < len(group):
+            if rolls(group[k]) and asked(group[k]):
+                group[k]["cam"], group[k]["frame"] = "b", "wide"
+                on_a, on_b, n, k = 0.0, on_b + length(group[k]), n + 1, k + 1
+                continue
+            # a new thought may go to B; once A has been up twice as long, so may a cut inside one
+            turn = ok and ((k == 0 and (on_a >= B_AFTER or (on_b and on_b < B_MIN))) or on_a >= 2 * B_AFTER)
+            take: list[dict] = []
+            d = 0.0
+            for sh in group[k:] if turn else []:
+                # a first shot too short to stand alone may take the next one with it, even a longish one
+                most = stay if on_b + d >= B_MIN else stay * 1.5
+                if not rolls(sh) or to_lens(sh) or (on_b + d and on_b + d + length(sh) > most):
+                    break
+                take.append(sh)
+                d += length(sh)
+            rest = group[k + len(take):]
+            left = sum(length(sh) for sh in rest)
+            if take and left and left < 1.2 and not any(to_lens(sh) for sh in rest) and on_b + d + left <= stay + 2:
+                take, d = take + rest, d + left               # don't leave for a blink
+            if take and not on_b and d < 0.6 * min(B_MIN, sum(length(sh) for sh in group)):
+                take = []                                     # a flash of another angle looks like a mistake
+            if take:
+                for sh in take:
+                    sh["cam"], sh["frame"] = "b", "wide"
+                n += len(take)
+                on_a, on_b = 0.0, on_b + d
+                k += len(take)
+                if k < len(group):                            # back to A for the rest of the thought
+                    on_a, on_b = length(group[k]), 0.0
+                    k += 1
+            else:
+                on_a, on_b = on_a + length(group[k]), 0.0
+                k += 1
     return n
+
+
+def is_profile(b: "VideoInfo") -> bool:
+    """Does the side camera see the host from the side all the time (never looking into it)?"""
+    from .shorts import lens_yaw
+    seen = []
+    for k in range(1, 9):
+        t = b.duration * k / 9
+        seen += [abs(y) for _, y in lens_yaw(b, t, t + 0.6, 3) if y is not None]
+    return len(seen) >= 6 and float(np.median(seen)) > 0.4
 
 
 def show_grade(video: Path, clips: Path) -> str:
@@ -907,9 +947,14 @@ def main(argv=None) -> int:
         else:
             print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
             b_off = None
-    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0)
+    # said to the viewer: the plan's "lens" lines, and the line that leads up to each key line
+    said = set(plan.get("lens") or []) | {i - k for i in plan.get("emphasis") or [] for k in (0, 1)}
+    side_on = bool(b_src) and is_profile(b_src)
+    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0, B_SIDE if side_on else B_STAY,
+                        stretches(said, by_id), stretches(plan.get("side"), by_id))
     if b_src:
-        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it")
+        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it"
+              + (" (it sees the host from the side, so its turns are short)" if side_on else ""))
 
     # framing from the face position
     samples = track(src.path, 0, src.duration, fps=0.5)
