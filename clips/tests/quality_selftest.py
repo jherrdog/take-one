@@ -89,7 +89,20 @@ sr = 16000
 x = np.random.default_rng(1).normal(0, 0.0005, sr * 6).astype(np.float32)
 tt = np.arange(len(x)) / sr
 x[3 * sr:int(4.5 * sr)] += 0.2 * np.sin(2 * np.pi * 220 * tt[3 * sr:int(4.5 * sr)])
-o = snap_onsets([{"w": "My", "s": 2.0, "e": 3.4}, {"w": "son", "s": 3.4, "e": 3.8}], x, sr)
+o = snap_onsets([{"w": "My", "s": 2.0, "e": 3.4}, {"w": "car", "s": 3.4, "e": 3.8}], x, sr)
 assert abs(o[0]["s"] - 2.95) < 0.03 and o[1]["s"] == 3.4, o
 assert snap_onsets([{"w": "My", "s": 2.95, "e": 3.4}], x, sr)[0]["s"] == 2.95
 print("a word after a pause starts where the voice does, never earlier than Whisper said: ok")
+
+# a word placed before a long pause that's really said after it moves after the pause; a sentence end doesn't
+y = np.random.default_rng(2).normal(0, 0.0005, sr * 10).astype(np.float32)
+tt = np.arange(len(y)) / sr
+for a, b in ((1.0, 2.0), (6.0, 7.5)):                       # voice: "...flash." then (pause) "My car"
+    y[int(a * sr):int(b * sr)] += 0.2 * np.sin(2 * np.pi * 220 * tt[int(a * sr):int(b * sr)])
+ws = [{"w": "flash.", "s": 1.0, "e": 2.0}, {"w": "My", "s": 2.0, "e": 2.9}, {"w": "car", "s": 6.3, "e": 6.8},
+      {"w": "gets", "s": 6.8, "e": 7.4}]
+o = snap_onsets(ws, y, sr)
+assert 5.9 <= o[1]["s"] <= 6.2 and o[1]["e"] == 6.3 and o[0]["s"] == 1.0, o
+ws[1]["w"] = "do?"
+assert snap_onsets(ws, y, sr)[1]["s"] == 2.0, "a sentence end was moved"
+print("a word said after a pause (though placed before it) moves after the pause: ok")

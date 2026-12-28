@@ -102,4 +102,26 @@ check("drip: clip 3 on day three", when_for("clip3.youtube", {"clip": 3}, ap) ==
 check("drip: the episode keeps its own time", when_for("episode.youtube", {}, ap) == "2099-01-01T09:00")
 check("a time already past means now", when_for("clip1.x", {"clip": 1, "at": "2001-01-01T00:00"}, ap) is None)
 print("ALL OK" if ok else "SOME FAILED")
+# a redone transcript that splits sentences differently: the plans' sentence ids follow the words
+import tempfile as _tf, json as _json
+from pathlib import Path as _P
+from clipengine import run as _run
+_root = _P(_tf.mkdtemp()) / "Ep"
+(_root / "Clips").mkdir(parents=True)
+_old = [{"id": 1, "s": 0.0, "e": 2.0, "text": "A b."}, {"id": 2, "s": 2.5, "e": 4.0, "text": "My"},
+        {"id": 3, "s": 6.0, "e": 8.0, "text": "car is fixed."}, {"id": 4, "s": 9.0, "e": 10.0, "text": "Yes."}]
+_new = [{"id": 1, "s": 0.0, "e": 2.0, "text": "A b."}, {"id": 2, "s": 5.9, "e": 8.0, "text": "My car is fixed."},
+        {"id": 3, "s": 9.0, "e": 10.0, "text": "Yes."}]
+(_root / "Clips" / "moments.json").write_text(_json.dumps({"clips": [{"start_sentence": 3, "end_sentence": 4,
+                                                                       "start": 6.5}]}))
+(_root / "Clips" / "episode.json").write_text(_json.dumps({"drop_sentences": [4], "chapters": [[1, "Intro"], [4, "End"]]}))
+assert _run.remap_plans(_root, _old, _new, log=lambda *a: None) == 4
+_m = _json.loads((_root / "Clips" / "moments.json").read_text())["clips"][0]
+_e = _json.loads((_root / "Clips" / "episode.json").read_text())
+assert (_m["start_sentence"], _m["end_sentence"], _m["start"]) == (2, 3, 6.5), _m
+assert _e["drop_sentences"] == [3] and _e["chapters"] == [[1, "Intro"], [3, "End"]], _e
+assert list((_root / "Leftovers").glob("*/moments.json")), "old plans not kept"
+assert _run.remap_plans(_root, _new, _new, log=lambda *a: None) == 0
+print("a redone transcript moves the plans' sentence ids with the words, old plans kept: ok")
+
 sys.exit(0 if ok else 1)

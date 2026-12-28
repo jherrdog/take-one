@@ -75,6 +75,21 @@ def snap_onsets(words: list[dict], audio, sr: int, gap: float = 0.4) -> list[dic
                     w["s"] = round(onset - 0.05, 3)
         out.append(w)
         prev_e = w["e"]
+    # a word Whisper placed before a long pause, though it's really said after it: no voice in its own
+    # window, and a long gap to the next word. Move it to where the voice starts again (never a word that
+    # ends a sentence or a clause: "do?" "it." are said before the pause).
+    voice = max(-55.0, float(np.percentile(rms, 10)) + 12)
+    for i in range(1, len(out) - 1):
+        w, p, nx = out[i], out[i - 1], out[i + 1]
+        if nx["s"] - w["e"] < 1.0 or w["w"][-1:] in ".?!,;:":
+            continue
+        tail = 0.12 if w["s"] - p["e"] < 0.15 else 0.0      # the end of the word before
+        if (rms[int((w["s"] + tail) * 100):int(w["e"] * 100)] > voice).sum() >= 5:
+            continue                                         # the voice really is there
+        a, b = int((w["e"] + 0.2) * 100), int(min(nx["e"], nx["s"] + 0.4) * 100)
+        loud = np.nonzero(rms[a:b] > voice)[0] if b > a else []
+        on = (a + int(loud[0])) / 100 if len(loud) else nx["s"]
+        w["s"], w["e"] = round(min(on - 0.05, nx["s"] - 0.12), 3), round(nx["s"], 3)
     return out
 
 

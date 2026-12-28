@@ -251,6 +251,68 @@ def find_recording(root: Path, log=print, look_elsewhere: bool = True) -> Path |
     return None
 
 
+def _sentences(tjson: Path) -> list[dict]:
+    try:
+        return json.loads(tjson.read_text())["sentences"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+ID_KEYS = {"start_sentence", "end_sentence", "s", "e", "drop_sentences", "emphasis", "piece_sentences", "chapters"}
+
+
+def remap_plans(root: Path, old: list[dict], new: list[dict], log=print) -> int:
+    """A redone transcript can split sentences differently, so every id after a change shifts. The plans
+    point at ids: move each to the new sentence that holds the old one's start (by time), keep the old plans in
+    Leftovers, and say what moved. Returns how many ids changed."""
+    if [(x["id"], x["text"]) for x in old] == [(x["id"], x["text"]) for x in new] or not new:
+        return 0
+    starts = [x["s"] for x in new]
+
+    def to_new(i: int) -> int:
+        o = next((x for x in old if x["id"] == i), None)
+        if o is None:
+            return i
+        hit = [x for x in new if x["s"] - 0.05 <= o["s"] + 0.05 < x["e"] + 0.05]
+        return (hit[0] if hit else min(new, key=lambda x: abs(x["s"] - o["s"])))["id"] if starts else i
+
+    changed = 0
+
+    def walk(v, key=None):
+        nonlocal changed
+        if isinstance(v, dict):
+            return {k: walk(x, k) for k, x in v.items()}
+        if isinstance(v, list):
+            if key == "chapters":
+                return [[walk(c[0], "s"), *c[1:]] if isinstance(c, list) and c else c for c in v]
+            return [walk(x, key) for x in v]
+        if key in ID_KEYS and isinstance(v, int) and not isinstance(v, bool):
+            n = to_new(v)
+            changed += n != v
+            return n
+        return v
+
+    keep = root / "Leftovers" / f"Plans before the transcript was redone {now()[:16].replace(':', '.')}"
+    for k in PLANS:
+        p = plan_path(root, k)
+        if not p.exists() or k == "publish":
+            continue
+        try:
+            data = json.loads(p.read_text())
+        except ValueError:
+            continue
+        before = changed
+        out = walk(data)
+        if changed != before:
+            keep.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, keep / p.name)
+            p.write_text(json.dumps(out, indent=1))
+    if changed:
+        log(f"  the transcript was redone and its sentences moved: {changed} sentence id(s) in the plans were "
+            f"moved to match (old plans in {keep.relative_to(root)}). Check the plans before the next step.")
+    return changed
+
+
 def plan_path(root: Path, key: str) -> Path:
     folder, name, _ = PLANS[key]
     return root / folder / name
@@ -351,9 +413,12 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
 
     # 2. transcript
     if stale(tjson, rec_marker) or r.interrupted("transcript"):
+        before = _sentences(tjson)
         if not r.step("transcript", py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model,
                                           "--transcribe-only"]):
             return 1
+        if before:
+            remap_plans(root, before, _sentences(tjson), r.log)
 
     # 3. plans
     moments = plan_path(root, "moments")
