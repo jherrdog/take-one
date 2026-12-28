@@ -1222,6 +1222,52 @@ def lens_yaw(vid: VideoInfo, t0: float, t1: float, fps: float = 6.0) -> list[tup
                         lambda f, b: float((b[8] - (b[4] + b[6]) / 2) / max(1.0, abs(b[6] - b[4]))))
 
 
+FACING, FACING_LEAST = 0.22, 1.5    # a face turned less than this is looking into the lens; for at least this many seconds
+
+
+def facing_stretches(b: list[tuple[float, float | None]], a: list[tuple[float, float | None]],
+                     gap: float = 0.6) -> list[tuple[float, float]]:
+    """The stretches where the host talks into camera B: turned to its lens for a while, and clearly away from
+    camera A's. b, a: (time, turn) samples of each camera on the same clock."""
+    out: list[list[float]] = []
+    for t, y in b:
+        if y is None or abs(y) > FACING:
+            continue
+        if out and t - out[-1][1] <= gap:
+            out[-1][1] = t
+        else:
+            out.append([t, t])
+    keep = []
+    for s, e in out:
+        ya = [abs(y) for t, y in a if s <= t <= e and y is not None]
+        yb = [abs(y) for t, y in b if s <= t <= e and y is not None]
+        if e - s >= FACING_LEAST and (not ya or float(np.median(ya)) > float(np.median(yb)) + 0.1):
+            keep.append((s, e))
+    return keep
+
+
+def talks_to_b(a: VideoInfo, a_off: float, b: VideoInfo, b_off: float, spans: list[tuple[float, float]],
+               keep: Path | None = None, fps: float = 4.0) -> list[tuple[float, float]]:
+    """facing_stretches() over parts of the recording (its clock; each camera starts at its offset). keep: a folder to
+    save the answer in, so the next edit doesn't measure again."""
+    out = []
+    for s, e in clusters(spans, 2.0):
+        f = Path(keep) / f"facing-{file_key(a.path)}-{file_key(b.path)}-{b_off:.2f}-{s:.1f}-{e:.1f}.json" if keep else None
+        if f and f.exists():
+            out += [tuple(x) for x in json.loads(f.read_text())]
+            continue
+        yb = [(t + b_off, y) for t, y in lens_yaw(b, max(0.0, s - b_off), min(b.duration, e - b_off), fps)]
+        got = facing_stretches(yb, [])                       # camera A is only read where it could matter
+        got = [x for s1, e1 in got for x in facing_stretches(
+            [p for p in yb if s1 <= p[0] <= e1],
+            [(t + a_off, y) for t, y in lens_yaw(a, max(0.0, s1 - a_off), min(a.duration, e1 - a_off), fps)])]
+        if f:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(got))
+        out += got
+    return out
+
+
 def eyes_open(vid: VideoInfo, t0: float, t1: float, fps: float = 15.0) -> list[tuple[float, float | None]]:
     """How open the speaker's eyes are at each moment (0 shut, 1 open)."""
     import cv2

@@ -29,6 +29,9 @@ _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False, "side": i in (0, 8)} fo
 _an = shorts.choose_angles(_sh, True, "tender")
 assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line gets camera B, but never the first line
 assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
+_yb = [(t / 4, 0.1 if 20 <= t <= 36 or t in (50, 51) else 0.7) for t in range(80)]
+assert shorts.facing_stretches(_yb, [(t / 4, 0.5) for t in range(80)]) == [(5.0, 9.0)]     # a glance (0.25 s) isn't talking to it
+assert shorts.facing_stretches(_yb, [(t / 4, 0.0) for t in range(80)]) == []               # still facing camera A
 _w = {"x": 1300.0, "y": 0.0, "w": 1214, "h": 2160, "fx": 0.6}
 assert shorts.pull_view(-1, _w, 3840, 2160, 0.6) == (1300.0, 0.0, 1214)                # starts on the shot's own crop
 _x, _y, _v = shorts.pull_view(2, _w, 3840, 2160, 0.6)

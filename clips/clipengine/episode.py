@@ -1087,8 +1087,21 @@ def main(argv=None) -> int:
     side_on = bool(b_src) and is_profile(b_src)
     # "room" lines: camera B's whole picture, when the host is showing the place
     room = stretches(plan.get("room"), by_id)
+    # the host turned and spoke to camera B: that's the camera to be on (a plan's "lens" line still wins)
+    to_b = []
+    if b_src:
+        try:
+            from .shorts import talks_to_b
+            mine = stretches(plan.get("lens"), by_id)
+            to_b = [(s, e) for s, e in talks_to_b(src, 0.0, b_src, -b_off, [(sh["s"], sh["e"]) for sh in shots],
+                                                  clips / ".work" / "faces")
+                    if not any(min(e, y) - max(s, x) > 0.5 * (e - s) for x, y in mine)]
+            for s, e in to_b:
+                print(f"  the host talks to camera B at {s:.0f}-{e:.0f} s of the recording: shown from there")
+        except Exception as e:                       # only a better choice of camera: never a reason to stop
+            print(f"  (which camera the host talks to wasn't measured: {e})")
     nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0, B_SIDE if side_on else B_STAY,
-                        stretches(said, by_id), stretches(plan.get("side"), by_id) + room)
+                        stretches(said, by_id), stretches(plan.get("side"), by_id) + room + to_b)
     if b_src:
         print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it"
               + (" (it sees the host from the side, so its turns are short)" if side_on else ""))

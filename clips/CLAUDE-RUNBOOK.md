@@ -87,7 +87,8 @@ After A or B (transcript.json and clips exist in the Clips folder):
    anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera
    that never sees their eyes takes turns of about 7 s, not 12.
    `"side": [ids]` (a short or the episode) shows those lines from camera B (`[start, end]` in seconds for part of a
-   line). `"room": [ids]` shows them on camera B's WHOLE picture: use it whenever the host shows or talks about the
+   line). When the host turns and talks INTO camera B, the episode goes there by itself; in a short, put those lines in
+   `side`. `"room": [ids]` shows them on camera B's WHOLE picture: use it whenever the host shows or talks about the
    place ("this is my studio"), even first or last in a short (`"room_face": 0.65` puts the face that far across a short, to leave space for
    what they show). `"pull_back": [id]` does the same and opens the picture up from the host to the whole place on
    the line's last words: the payoff of "and I built this". `"pull_face"`: where the face
