@@ -70,3 +70,9 @@ _a = [ln.split(",")[1:3] for ln in coldopen.letterbox_ass(12.0, [(0.0, _b[0]), (
       if ln.startswith("Dialogue") and ",Cap," in ln]
 assert len(_a) >= 2 and all(b[0] >= a[1] for a, b in zip(_a, _a[1:])), _a
 print("opening captions and subtitles: ok")
+# the host's name comes up as they say it, and leaves soon after
+assert episode.name_tag_at("Sam Lee", said("Hello there, I'm Sam Lee.", 1.0))[0] < 3
+_n = said("I am Sam and this is my garden.", 6.0)
+assert abs(episode.name_tag_at("Sam Lee", _n)[0] - (_n[2]["s"] - 0.1)) < 0.01
+assert episode.name_tag_at("Sam Lee", said("Welcome back to the garden.", 0.0)) == (2.5, 2.5 + episode.NAME_TAG)
+print("name tag: ok")

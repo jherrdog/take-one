@@ -510,6 +510,17 @@ def graphics_boxes(ass_text: str) -> list[dict]:
     return boxes
 
 
+NAME_TAG = 5.0         # seconds the host's name stays: read twice, then out of the way of their hands
+
+
+def name_tag_at(host: str, words: list[dict]) -> tuple[float, float]:
+    """When the host's name is on screen: as they say it, when they do near the start, else just after the opening."""
+    first = re.sub(r"[^a-z']", "", (host.split() or [""])[0].lower())
+    said = next((w["s"] for w in words if w["s"] < 20 and first and re.sub(r"[^a-z']", "", w["w"].lower()) == first), None)
+    t0 = 2.5 if said is None else max(0.4, said - 0.1)
+    return t0, t0 + NAME_TAG
+
+
 CARDS_FROM = 300.0      # seconds of talk from which chapters get a card on screen (they're always in the description)
 
 
@@ -527,7 +538,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Name,{DISPLAY_FONT},86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
-Style: Role,{BODY_FONT},46,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: Role,{BODY_FONT},54,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
 Style: ChapK,{BODY_FONT},40,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
 Style: ChapT,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
 Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
@@ -541,10 +552,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
     # corner bug: the show badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
-    t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},%d,{y},0,260)\fad(0,250)" % GX
     from .studio import CURRENT as _studio
     host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
+    t0, t1 = name_tag_at(host, words_edit)
     out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}{_fit(host, 86)}}}{host}")
     if role:
         out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
