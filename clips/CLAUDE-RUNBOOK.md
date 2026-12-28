@@ -124,7 +124,8 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
 - **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
   broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
   First words are on screen from frame 1. Light clothes behind them are dimmed a little by themselves
-  (`caption_shade`: the cloth only, never skin, not on a `split` short); `"caption_shade": false` on a clip leaves it out.
+  (`caption_shade`: the cloth only, never skin); `"caption_shade": false` on a clip leaves it out.
+  Shorts only: tried in the episode, it lost (few captions there, and the shirt jumped between the wide and the close shots).
 - **One thought, one layer of writing** (Jeremy, 2026-12-18: the first FYP shorts "drag on", read "like non
   sequiturs", and had "writing on top of writing"): each short is ONE profound thought, a sentence or two (sometimes a
   few). Start it where it gets profound, stop it where that thought ends; any length, never forced. One continuous

@@ -1412,7 +1412,8 @@ def close_sentences(kept: list[dict], words: list[dict]) -> list[dict]:
             continue                                                  # nothing was left out between them
         ends = a["w"].rstrip("\"')")[-1:] in ".?!"
         starts = b["n"] == 0 or words[b["n"] - 1]["w"].rstrip("\"')")[-1:] in ".?!"
-        if starts and not ends:
+        clause = a["w"][-1:] in ",;" and b["w"][:1].isupper()        # "My son gets married, [and ... just,] I wasn't sure"
+        if (starts or clause) and not ends:
             a["w"] = a["w"].rstrip(",;:-\u2013\u2014") + "."
         elif ends and not starts and b["w"][:1].islower():
             b["w"] = b["w"][:1].upper() + b["w"][1:]
@@ -1869,8 +1870,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
                           float(clip.get("music_db") or 0.0), bool(clip.get("launch")), hush)
     out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade the last word
-    # not on a split picture: there the face sits low in the frame
-    shade = None if clip.get("caption_shade") is False or clip.get("split") else caption_shade(video, cdir / "shade.png")
+    shade = None if clip.get("caption_shade") is False else caption_shade(video, cdir / "shade.png")
     lit = shade_filter("[0:v]", f"[{4 if music else 3}:v]", "[lit];[lit]") if shade else "[0:v]"
     fc = (f"{lit}ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"

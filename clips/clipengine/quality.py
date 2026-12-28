@@ -90,6 +90,11 @@ def _frames(p: Path, fps: float, w: int, h: int, start: float = 0.0, dur: float 
     return a.reshape(n, h, w, ch) if ch == 3 else a.reshape(n, h, w)
 
 
+def allowed_away(clip: dict) -> bool:
+    """A short that opens by showing the place: the speaker is looking at it, not at the lens."""
+    return bool(clip.get("split") or clip.get("room"))
+
+
 def faces(p: Path, fps: float = 4.0) -> list[dict | None]:
     """Face boxes in the finished vertical frame (1080x1920 pixels) with a head-turn estimate.
     yaw: 0 = facing the lens; ~0.35+ = turned clearly away. pitch: nose low between eyes and mouth =
@@ -306,7 +311,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     open_fs = fs[:5]                                       # the first ~1.2 s
     seen = [f for f in open_fs if f]
     away = [f for f in seen if abs(f["yaw"]) > 0.33 or f["pitch"] > 0.78]
-    if len(seen) < max(1, len(open_fs) - 1):
+    if len(seen) < max(1, len(open_fs) - 1) and (clip or {}).get("keep_opening") and allowed_away(clip):
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "warn",
+                          "the speaker looks around the room as it opens, which the plan asks for"))
+    elif len(seen) < max(1, len(open_fs) - 1):
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           f"the speaker's face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
                           "skip_first_line"))

@@ -111,6 +111,8 @@ for _c, _on in (("0xDADADA", True), ("0x303030", False)):
         _d = _I.open(tmp / "dim.png").convert("RGB")
         assert _d.getpixel((800, 1335))[1] < 185 and _d.getpixel((800, 300))[1] > 210, "pale cloth low in the frame is dimmed"
         assert abs(_d.getpixel((200, 1335))[0] - 226) < 8, "skin keeps its light"
+_c = [{"w": w, "n": n} for n, w in ((0, "He"), (1, "left,"), (4, "I"), (5, "stayed."))]
+assert [w["w"] for w in shorts.close_sentences(_c, [{"w": w} for w in "He left, and just, I stayed.".split()])] == ["He", "left.", "I", "stayed."]
 print("captions over light clothes: ok")
 res = shorts.render_short(1, clip, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp, "short-selftest",
                           log=lambda *a, **k: None, sentences=sents)
