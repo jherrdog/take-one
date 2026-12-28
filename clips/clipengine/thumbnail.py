@@ -298,6 +298,16 @@ def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int
     return (x, top_all, x + max_w, cy), cap, ImageColor.getrgb(fill if isinstance(fill, str) else "#FFFFFF")
 
 
+FACE_SHARE = 0.58       # the face's share of a one-idea thumbnail's height
+FACE_CLOSE = 0.76       # the closest a plan's "thumbnail_face" may ask for
+
+
+def face_place(share: float) -> tuple[float, float, float]:
+    """(share, x, y): a closer face sits a little lower and further right, so the words keep their side."""
+    share = float(min(FACE_CLOSE, max(0.4, share)))
+    return share, 0.70 + (share - 0.52) * 0.18, 0.42 + (share - 0.52) * 0.36
+
+
 def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
     """frames: {"smile": (t, box), "serious": (t, box)}. Writes out (PNG) and returns its measurements."""
     from PIL import ImageEnhance
@@ -323,7 +333,7 @@ def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
         boxes = [frames["serious"][1], frames["smile"][1]]
     else:
         t, box = frames["smile"]
-        canvas = _cover(_frame(video, t), box, W, H, 0.52, 0.70)
+        canvas = _cover(_frame(video, t), box, W, H, *face_place(spec.get("face") or FACE_SHARE))
         canvas = ImageEnhance.Contrast(ImageEnhance.Color(canvas).enhance(1.15)).enhance(1.06)
         shade = Image.new("L", (W, H))
         sd = ImageDraw.Draw(shade)
@@ -437,6 +447,8 @@ def make(video: Path, clips: Path, out: Path, words=None, at: float | None = Non
     if style == "classic":
         return render(video, at, box, lines if isinstance(lines, list) else [str(lines)], out)
     spec = spec_for(lines)
+    if ep.get("thumbnail_face"):
+        spec["face"] = float(ep["thumbnail_face"])
     frames = {"smile": (at, box)}
     if "problem" in spec:
         frames["serious"] = best_moment(video, cands + list(np.linspace(5, probe(video).duration - 5, 30)), log,

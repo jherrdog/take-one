@@ -212,7 +212,7 @@ def _thumb_inputs(parts: dict, plan: dict) -> str:
         ep = {}
     src = Path(json.loads(Path(parts["clips_report"]).read_text()).get("source") or "")
     return text_key(plan.get("thumbnail") or words_for(clips), plan.get("thumbnail_at"), plan.get("thumbnail_style"),
-                    ep.get("thumbnail_at"), ep.get("thumbnail_mood"), file_key(src) if src.is_file() else str(src))
+                    ep.get("thumbnail_at"), ep.get("thumbnail_mood"), ep.get("thumbnail_face"), file_key(src) if src.is_file() else str(src))
 
 
 def thumbnail_outdated(root: Path, parts: dict, plan: dict) -> bool:

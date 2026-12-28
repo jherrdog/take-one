@@ -29,5 +29,7 @@ assert names(m1)["Thumbnail: 3 words or fewer"] and names(m1)["Thumbnail: words 
 assert names(m2)["Thumbnail: words big enough for a phone"] and m2["layout"] == "split", m2
 assert not names(m3)["Thumbnail: 3 words or fewer"], m3
 assert not names(m1)["Thumbnail: a real face, big"]             # a test pattern has no face
+near, far = th.face_place(0.7), th.face_place(0.52)
+assert near[1] > far[1] and near[2] > far[2] and th.face_place(3)[0] == th.FACE_CLOSE
 print("render + checks: ok")
 print("thumbnail selftest ok")
