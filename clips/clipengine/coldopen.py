@@ -592,9 +592,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return head + "\n".join(L) + "\n"
 
 
-def card_ass_title(lines: list[str], length: float) -> str:
+def card_ass_title(lines: list[str], length: float, dark: bool = False) -> str:
     """The cold open lands on the episode's own title (brand line above it): one card, not two."""
-    return card_ass("title", lines, length)
+    return card_ass("title", lines, length, dark)
 
 
 def brand_card_ass(length: float) -> str:
@@ -692,8 +692,9 @@ def main(argv=None) -> int:
     parts.append(black_clip(tail_black, "tail.mp4"))
     card = work / "card.mp4"
     card_file = work / "card.ass"
-    card_file.write_text(card_ass_title(title_lines, card_len) if title_lines else brand_card_ass(card_len))
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
+    dark = bool(title_lines) and plan.get("title_card") == "dark"      # after a quiet last line: no lights coming on
+    card_file.write_text(card_ass_title(title_lines, card_len, dark) if title_lines else brand_card_ass(card_len))
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(BLACK if dark else CREAM)}:s={W}x{H}:r={FPS}",
          "-t", f"{card_len:.3f}", "-vf", f"ass='{_ass_path(card_file)}':fontsdir='{_ass_path(FONTS_DIR)}'",
          *_encode_args(crf=18), str(card)])
     parts.append(card)

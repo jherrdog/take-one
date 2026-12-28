@@ -190,6 +190,9 @@ All of these are in the code, with self-tests. Plan keys are in backticks.
   moment (`thumbnail_at`, seconds in the camera file) or the mood (`thumbnail_mood`: "smile" or "serious"), and how close the face is (`thumbnail_face`: 0.58 unless
   you say; 0.7 for a quiet, serious face, which needs its eyes to carry it and pushes a microphone out of the way).
   A broad shadow across the face (a mic arm's) is lifted part of the way in the thumbnail; `thumbnail_fill`: 0 turns it off.
+  An episode that ends quietly: `end_card`: "dark" turns the end card's colours around, so it rises out of the dark
+  room instead of switching the lights on (two blind judges: better by 1 and by 1.5). Leave it out for the light card. The cold open's
+  title card has the same choice (`title_card`: "dark" in coldopen.json), for a teaser whose last line is heavy.
 - **Lip sync:** check it from movement in the finished file, against the camera's own sound. A still picture matches its
   neighbors and can read 1 to 2 frames off by chance.
 - Where lines are left out of an episode, a finished thought gets up to 0.75 s before the next one, from the host's own

@@ -634,8 +634,9 @@ def flush_left(ass: str) -> str:
     return "\n".join(fix(ln) for ln in ass.split("\n"))
 
 
-def card_ass(kind: str, title: str, length: float) -> str:
-    cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+def card_ass(kind: str, title: str, length: float, dark: bool = False) -> str:
+    """dark: the show's colours turned around, light letters on the dark one, for an episode that ends quietly."""
+    cream, black, red = ass_color(CREAM), ass_color(CREAM if dark else BLACK), ass_color(RED)
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -685,11 +686,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)\\fscx{k}\\fscy{k}}}{TAGLINE}")
         # the bottom two lines, big enough for a phone: what to do and where, never the address twice
         low = [f"PITCH ME AN APP IN {PITCH_RULE}", PITCH_URL] if PITCH_URL else ["", SITE_LABEL]
-        for k_low, (style, px, line) in enumerate((("Url", 68, low[0]), ("Bar", 58, low[1]))):
+        for k_low, (style, px, line) in enumerate((("Url", 94, low[0]), ("Bar", 80, low[1]))):
             if line:
                 k = fit_pct(line, px, W * 0.8, False)
                 L.append(f"Dialogue: 0,{_ts(0.8 + 0.4 * k_low)},{_ts(length)},{style},,0,0,0,,"
-                         f"{{\\pos({W // 2},{H - 202 + 104 * k_low})\\fad(300,400)\\fscx{k}\\fscy{k}}}{line}")
+                         f"{{\\pos({W // 2},{H - 226 + 122 * k_low})\\fad(300,400)\\fscx{k}\\fscy{k}}}{line}")
     return head + "\n".join(L) + "\n"
 
 
@@ -758,13 +759,14 @@ def sink(length: float, words: list[dict]) -> str:
     return f"fade=t=out:st={max(0.0, length - d):.3f}:d={d:.3f}"
 
 
-def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
+def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None,
+                dark: bool = False) -> Path:
     ass = work / f"{kind}.ass"
-    ass.write_text(card_ass(kind, title, length))
+    ass.write_text(card_ass(kind, title, length, dark))
     music = work / f"{kind}.wav"
     write_wav(music, pad_music(length) if sound is None else sound)
     out = work / f"{kind}.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(BLACK if dark else CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
          "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (f",fade=t=in:d={RISE}" if kind == "outro" else ""),
          *_encode_args(crf=18),
@@ -1283,7 +1285,8 @@ def main(argv=None) -> int:
     title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
                              (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
     card_len = outro_len or 8.0
-    outro = render_card("outro", plan["title"], card_len, work, np.zeros(int(card_len * SR), np.float32))
+    outro = render_card("outro", plan["title"], card_len, work, np.zeros(int(card_len * SR), np.float32),
+                        dark=plan.get("end_card") == "dark")
 
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"

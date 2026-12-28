@@ -25,3 +25,11 @@ assert _ep.sink(60.0, [{"e": 59.1}]) == "fade=t=out:st=59.300:d=0.700"
 assert _ep.sink(60.0, [{"e": 59.9}]).endswith("d=0.500")
 
 print("the badge steps aside for a shot of the room: ok")
+# the end card in the show's colours turned around: light letters on the dark one; the address bar keeps its own
+from clipengine.brand import ass_color as _ac, CREAM as _c, BLACK as _b
+_st = lambda dark: {l.split(",")[0][7:]: l.split(",")[3] for l in episode.card_ass("outro", "x", 8.0, dark).splitlines() if l.startswith("Style:")}
+assert _st(False)["Mid"] == _st(False)["Url"] == _ac(_b) and _st(True)["Mid"] == _st(True)["Url"] == _ac(_c)
+assert _st(True)["Bar"] == _st(False)["Bar"] == _ac(_c)
+print("dark end card: ok")
+from clipengine import coldopen as _co
+assert _co.card_ass_title(["A", "b c"], 2.0, True) != _co.card_ass_title(["A", "b c"], 2.0) == episode.card_ass("title", ["A", "b c"], 2.0)
