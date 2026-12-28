@@ -47,3 +47,10 @@ held = said("How long should I") + said("wait? What are the things that I should
 got = [" ".join(w["w"] for w in c) for c in episode.sub_cues(held)]
 assert got[:2] == ["How long should I", "wait?"], got
 print(f"subtitles selftest ok ({len(cues)} cues)")
+
+# a word the cut only trimmed is still heard, so it's still written; one mostly cut away is not
+from clipengine.episode import heard_words  # noqa: E402
+_w = [{"w": "And", "s": 1.0, "e": 1.5}, {"w": "so.", "s": 1.5, "e": 2.0}, {"w": "Gone", "s": 2.0, "e": 2.5}]
+_h = heard_words(_w, [{"s": 1.2, "e": 2.1}], lambda t: t - 1.2)
+assert [w["w"] for w in _h] == ["And", "so."] and abs(_h[0]["s"]) < 1e-6, _h
+print("heard words: ok")

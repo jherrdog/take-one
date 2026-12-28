@@ -725,6 +725,19 @@ SUB_LINE = 42          # characters a subtitle line holds (the broadcast and str
 SUB_MAX = 6.0          # seconds one subtitle may stay
 
 
+def heard_words(words: list[dict], pieces: list[dict], to_edit) -> list[dict]:
+    """The words still heard after the edit, on its clock. A cut may trim the edge of a word ("And" run together
+    with the line before): it counts while most of it is there, or the subtitles miss a word people hear."""
+    out = []
+    for w in words:
+        for p in pieces:
+            a, b = max(w["s"], p["s"]), min(w["e"], p["e"])
+            if b - a >= 0.5 * max(0.01, w["e"] - w["s"]):
+                out.append({**w, "s": to_edit(a), "e": to_edit(b)})
+                break
+    return out
+
+
 def sub_cues(words: list[dict]) -> list[list[dict]]:
     """The words as subtitles: up to two lines each, broken where the phrases break, never one word left over.
     Every way of cutting them is weighed at once, so a good break is never bought with a bad one next to it."""
@@ -999,10 +1012,7 @@ def main(argv=None) -> int:
             acc += p["e"] - p["s"]
         return None
 
-    words_edit = []
-    for w in words:
-        if any(p["s"] <= w["s"] and w["e"] <= p["e"] + 0.05 for p in pieces):
-            words_edit.append({**w, "s": to_edit(w["s"]), "e": to_edit(min(w["e"], next(p["e"] for p in pieces if p["s"] <= w["s"] <= p["e"])))})
+    words_edit = heard_words(words, pieces, to_edit)
     if not plan.get("chapters") or args.cues:              # the filming viewer's beat log, if he used it
         info = cues.apply(plan, Path(args.video), clips, sents, work, Path(args.cues) if args.cues else None)
         if info:
