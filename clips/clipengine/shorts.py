@@ -49,7 +49,7 @@ from pathlib import Path
 import numpy as np
 
 from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, concat_line, file_key, run, together
+from .media import VideoInfo, concat_line, file_key, run, text_key, together
 from .reframe import track
 from .transcribe import FILLERS
 from .voice import soften_file, talk_gain_file
@@ -422,7 +422,8 @@ def _several_people(path: Path, lo: float, hi: float) -> bool:
 
 def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
-    key = cdir.parent / "faces" / f"{file_key(path)}-{lo:.2f}-{hi:.2f}.json"
+    said = [(w["w"], w["s"], w["e"]) for w in words or [] if lo - 1 <= w["s"] <= hi + 1]      # who's talking decides whose face
+    key = cdir.parent / "faces" / f"{file_key(path)}-{lo:.2f}-{hi:.2f}-{text_key('faces', said)}.json"
     if key.exists():
         return [(t, tuple(d) if d else None) for t, d in json.loads(key.read_text())]
     tr = None
@@ -482,7 +483,7 @@ def person_mask(win: dict, out: Path, z1: float = 1.0) -> Path:
     d.polygon([(fx - 0.55 * u, fy + 0.5 * u), (fx + 0.55 * u, fy + 0.5 * u),             # neck, shoulders, chest
                (fx + 1.7 * u, fy + 1.05 * u), (fx + 1.95 * u, H), (fx - 1.95 * u, H), (fx - 1.7 * u, fy + 1.05 * u)],
               fill=255)
-    im = im.filter(ImageFilter.GaussianBlur(max(24, u * 0.16)))
+    im = im.filter(ImageFilter.GaussianBlur(float(max(24, u * 0.16))))
     im.save(out)
     return out
 
@@ -1110,6 +1111,13 @@ def gaps_in(voice_wav: Path, end_at: float, least: float = 0.45) -> list[tuple[f
     return out
 
 
+def within(a: float, b: float, covered: list[tuple[float, float]]) -> tuple[float, float]:
+    """A stretch, kept inside the recording it plays from: the breath added before a first word can reach back past the
+    start of the recording, and the one after a last word past its end."""
+    x, y = max(covered, key=lambda c: min(b, c[1]) - max(a, c[0]))
+    return (max(a, x), min(b, y)) if min(b, y) > max(a, x) else (a, b)
+
+
 def on_clip(a0: float, b0: float, remap: list[tuple[float, float, float]]) -> tuple[float, float] | None:
     """Where a stretch of the recording is heard on the short's own clock: remap = (start, end, place) per piece.
     By overlap, because the pieces are trimmed to the voice and rarely start or end exactly where a line does."""
@@ -1244,6 +1252,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                 log(f"    picture starts {lead:.1f} s before the first word, on the speaker's eyes")
                 segs[0] = (sound_from - lead, segs[0][1])
             break
+    segs = [within(a, b, [(off, off + v.duration) for v, off in sources]) for a, b in segs]
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     # "wide" lines are played on the full frame: he's showing the room, or his hands are the point
     wide = stretches(clip.get("wide"), sents)

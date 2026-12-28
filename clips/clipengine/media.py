@@ -118,6 +118,15 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
     return x, sr
 
 
+LOOK_VERSION = 1       # raise it when faces are found, or HDR is turned into SDR, in a new way: old answers are then redone
+
+
+def text_key(*parts) -> str:
+    """A short name for exactly these inputs (words, settings, other keys)."""
+    import hashlib
+    return hashlib.sha1(json.dumps([LOOK_VERSION, *parts], sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
 def together(jobs: list, at_once: int = 0) -> None:
     """Run small independent jobs (functions with no arguments) a few at a time. The first failure is raised, as it
     would be one by one."""
@@ -427,7 +436,7 @@ def sdr_copy(path: Path, work: Path, log=print) -> Path:
     if kind != "hdr":
         return path
     st = path.stat()
-    out = work / "sdr" / f"{path.stem}-{st.st_size}-{int(st.st_mtime)}.mp4"
+    out = work / "sdr" / f"{path.stem}-{st.st_size}-{int(st.st_mtime)}-{text_key(TONEMAP)}.mp4"
     if out.exists() and out.stat().st_size > 0:
         return out
     out.parent.mkdir(parents=True, exist_ok=True)

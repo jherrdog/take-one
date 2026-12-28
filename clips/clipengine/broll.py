@@ -43,7 +43,7 @@ import numpy as np
 
 from . import captions
 from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR
-from .media import extract_audio, fmt_tc, gray_frames, parse_tc, probe, read_wav, run
+from .media import extract_audio, file_key, fmt_tc, gray_frames, parse_tc, probe, read_wav, run
 from .render import _ass_path, _encode_args
 
 FPS = 30
@@ -230,7 +230,8 @@ def _has_speech(wav: Path) -> bool:
 def index_source(src: Source, work: Path, model: str, log=print) -> dict:
     """Everything the matcher needs about one screen recording, cached."""
     st = src.video.stat()
-    key = hashlib.sha1(f"{src.video.resolve()}|{st.st_size}|{int(st.st_mtime)}|{src.audio}".encode()).hexdigest()[:10]
+    snd = file_key(src.audio) if src.audio and src.audio.exists() else ""
+    key = hashlib.sha1(f"{src.video.resolve()}|{st.st_size}|{int(st.st_mtime)}|{src.audio}|{snd}|{model}".encode()).hexdigest()[:10]
     cache = work / f"{re.sub(r'[^A-Za-z0-9]+', '-', src.video.stem)[:40]}-{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())

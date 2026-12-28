@@ -208,6 +208,7 @@ def main(argv=None) -> int:
 
     log(f"Episode: {title}")
     from .media import sdr_copy
+    heard = {p.name: p.stat().st_size for p in {Path(main_path), Path(audio_path or main_path)}}     # the recording itself
     main_path = sdr_copy(main_path, work, log)          # HDR camera files: a tone-mapped copy to edit
     if angle2_path:
         angle2_path = sdr_copy(angle2_path, work, log)
@@ -254,6 +255,10 @@ def main(argv=None) -> int:
 
     # 1. transcript (cached)
     tjson = out / "transcript.json"
+    note = out / ".transcript-of.json"
+    if tjson.exists() and note.exists() and sorted(json.loads(note.read_text()).values()) != sorted(heard.values()):
+        raise SystemExit(f"{tjson} was made from another recording ({', '.join(json.loads(note.read_text()))}), so its words "
+                         "don't belong to this one. Use a new folder, or move that transcript away first.")
     if tjson.exists():
         transcript = json.loads(tjson.read_text())
         log("1/4 transcript: already done")
@@ -271,6 +276,7 @@ def main(argv=None) -> int:
             from .transcribe import write_readable
             tjson.write_text(json.dumps(transcript, indent=0))
             write_readable(transcript, tjson.with_suffix(".txt"))
+    note.write_text(json.dumps(heard))
     transcript = start_after_clap(transcript, tjson, main_path, angle2_path is not None, work, log)
     words = transcript["words"]
     if args.transcribe_only:

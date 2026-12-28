@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import file_key, gray_frames
+from .media import file_key, gray_frames, text_key
 
 _DETECTORS = None
 
@@ -200,7 +200,7 @@ def whole_track(video: Path, dur: float, fps: float, keep: Path) -> list[tuple[f
     """track() over a whole recording, a sparse look, and the answer kept in `keep`: the recording doesn't change
     between two edits of it. (Measured: this was over a third of an episode's time, every time.)"""
     import json
-    f = Path(keep) / f"{file_key(video)}-{fps:g}.json"
+    f = Path(keep) / f"{file_key(video)}-{fps:g}-{text_key('faces')}.json"
     try:
         return [(t, tuple(d) if d else None) for t, d in json.loads(f.read_text())]
     except (OSError, ValueError):

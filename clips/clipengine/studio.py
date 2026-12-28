@@ -219,7 +219,9 @@ class Studio:
 
     def _key(self) -> str:
         import hashlib
-        return hashlib.sha1(json.dumps([DRAWING_VERSION, self.title_lines, str(self.body_file), self.badge_initials, self.light, self.dark, self.accent,
+        fonts = [(f.stat().st_size, int(f.stat().st_mtime)) for f in (Path(str(self.body_file)), Path(str(self.display_file)))
+                 if f.is_file()]                                  # a font swapped under the same name is a new drawing
+        return hashlib.sha1(json.dumps([DRAWING_VERSION, fonts, self.title_lines, str(self.body_file), self.badge_initials, self.light, self.dark, self.accent,
                                         str(self.display_file), self.show_caps, self.tagline]).encode()).hexdigest()[:10]
 
     def badge_png(self) -> Path:

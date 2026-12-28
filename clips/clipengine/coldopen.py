@@ -122,7 +122,7 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
             if k > 0:
                 nb.update(boom=False, push=False, hardcut=False, lead=0.08,
                           frame=NEXT_FRAME.get(out[-1].get("frame", "wide"), "medium"))
-            start = pw[0]["s"] - nb.get("lead", 0.12)
+            start = max(0.0, pw[0]["s"] - nb.get("lead", 0.12))       # a line can open the recording
             end = pw[-1]["e"] + (b.get("tail", 0.18) if k == len(pieces) - 1 else 0.12)
             out.append({**nb, "start": round(start, 3), "end": round(end, 3),
                         "text": " ".join(w["w"] for w in pw), "words": pw})
@@ -611,6 +611,8 @@ def main(argv=None) -> int:
     voice_src = voice_track(Path(args.video), clips, work, args.audio)[0]
     tr["words"] = real_edges(tr["words"], voice_src)
     bites = resolve_bites(plan["bites"], tr)
+    for b in bites:
+        b["end"] = min(b["end"], len(voice_src) / SR, src.duration)
 
     # timeline
     tl, pos, sections = [], 0.0, []
