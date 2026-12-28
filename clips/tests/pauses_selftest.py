@@ -168,3 +168,16 @@ print("false starts and captions at cuts: ok")
 # an ending can be set shorter than the usual breath
 assert abs(s.segments(_f, 0.0, 2.7, None, _fs, end_hold=0.1)[-1][1] - 2.8) < 0.01
 print("set endings: ok")
+
+# a line held open keeps its caption through the pause
+_p = [{"w": "How", "s": 0.0, "e": 0.3}, {"w": "long", "s": 0.3, "e": 0.7}, {"w": "now?", "s": 3.0, "e": 3.4}]
+_ln = lambda **k: [x for x in s.caption_ass(_p, 5.0, **k).split("\n") if x.startswith("Dialogue")]  # noqa: E731
+assert "0:00:01.15" in _ln()[0] and "0:00:02.95" in _ln(held=[(0.0, 3.4)])[0], _ln(held=[(0.0, 3.4)])
+print("held captions: ok")
+
+# a dropped line takes all its words with it, wherever the sound put their edges
+_d = [{"w": "Go.", "s": 0.0, "e": 0.4}, {"w": "What", "s": 0.5, "e": 1.1}, {"w": "else?", "s": 1.1, "e": 1.6}, {"w": "Now.", "s": 1.7, "e": 2.1}]
+_dl = [{"id": 0, "s": 0.0, "e": 0.4, "w0": 0, "w1": 0}, {"id": 1, "s": 1.0, "e": 1.6, "w0": 1, "w1": 2}, {"id": 2, "s": 1.7, "e": 2.1, "w0": 3, "w1": 3}]
+_dg = s.segments(_d, 0.0, 2.1, [1], _dl)
+assert not any(a <= 0.8 <= b for a, b in _dg) and len(_dg) == 2 and _dg[0][1] <= 0.5, _dg
+print("dropped lines: ok")

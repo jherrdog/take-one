@@ -94,7 +94,11 @@ def segments(words: list[dict], start: float, end: float, drop=None,
     drop: sentence ids, and [start, end] seconds for a false start inside a sentence."""
     parts = [tuple(d) for d in drop or [] if isinstance(d, (list, tuple))]
     ids = {d for d in drop or [] if not isinstance(d, (list, tuple))}
-    dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if x["id"] in ids] + parts
+    # a line's own words say where it is: the ends of words are measured from the sound (snug_words) and can sit
+    # outside the transcript's rough times, which let the first word of a dropped line into a caption
+    own = [(words[x["w0"]]["s"], words[x["w1"]]["e"]) if "w1" in x and x["w1"] < len(words) else (x["s"], x["e"])
+           for x in sentences or [] if x["id"] in ids]
+    dropped = [(a - 0.01, b + 0.01) for a, b in own] + parts
     # a word belongs to the piece when its middle is inside it (word times are rough at the edges);
     # the cut itself never starts more than 0.05 s before the piece, so a filler before it stays out
     keep = [w for w in words if start <= (w["s"] + w["e"]) / 2 <= end
@@ -113,6 +117,9 @@ def segments(words: list[dict], start: float, end: float, drop=None,
         tail = SENTENCE_TAIL if _sentence_end(r[-1]["w"]) else TAIL
         if i + 1 < len(runs):
             nxt = runs[i + 1][0]["s"] - LEAD
+            # the breath after a line stops before a word that was cut out, or its start is heard (and captioned)
+            cut = [w["s"] for w in words if r[-1]["e"] - 0.02 <= w["s"] < runs[i + 1][0]["s"] and w is not r[-1]]
+            nxt = min([nxt] + [max(r[-1]["e"] + 0.02, c - 0.03) for c in cut])
         else:   # the last line: hold on them for a beat (their reaction), never into their next words
             tail = end_hold or tail
             # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
@@ -444,7 +451,7 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict
 
 
 def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float,
-           headroom: float = HEADROOM, face: float | None = None) -> dict:
+           headroom: float = HEADROOM, face: float | None = None, least: float = 0.0) -> dict:
     """Crop window in source pixels: centred on his face, cap fully in frame with headroom. A camera set far
     back (the face small in the frame) is cropped in to SHORT_FACE, up to a little past the source's detail."""
     cx, cy, fh = _face_stats(samples, t0, t1)
@@ -454,7 +461,7 @@ def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: 
         # on a far camera both used to land on the same crop, and the line got no framing of its own
         zoom = max(1.0, min(SHORT_FACE / fh, room)) * max(1.0, zoom)   # face share of the crop's height = fh x zoom
         if face:                                       # a second camera shows the face at the main one's size
-            zoom = max(BASE_ZOOM, min(face / fh, room))
+            zoom = max(BASE_ZOOM, least, min(face / fh, room))
     ch = vid.height / zoom
     cw = ch * 9 / 16
     if cw > vid.width:
@@ -739,7 +746,7 @@ def _two_lines(text: str, max_chars: int = 16) -> str:
 def caption_ass(words: list[dict], length: float, keywords: list[str] | None = None,
                 launch: bool = False, last_word_end: float | None = None, hook: str | None = None,
                 hook_len: float = 2.6, max_chars: int = 19, hook_y: int = HOOK_Y, min_page: float = 0.0,
-                cuts: list[float] = ()) -> str:
+                cuts: list[float] = (), held: list[tuple[float, float]] = ()) -> str:
     cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
     shadow = "&H64000000"
     kw = {k.lower().strip("$") for k in (keywords or [])}
@@ -771,6 +778,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         e = min(length, nxt, page[-1]["e"] + 0.45, tag_at)
         # words already said go with their picture: held over a cut, they sit on a shot they don't belong to
         e = min([e] + [c for c in cuts if c >= page[-1]["e"] - 0.02 and c - s >= MIN_PAGE])
+        # a pause in the middle of a held line: the half-said line stays up, waiting with them
+        if not _sentence_end(page[-1]["w"]) and any(a - 0.1 <= page[-1]["s"] <= b for a, b in held):
+            e = max(e, min(length, nxt))
         if e - s < 0.12:
             e = min(length, s + 0.12)
         ki = _key_index(page, kw)
@@ -1373,9 +1383,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         k = angles[i]
         vid, off = source(fa / FPS, fb / FPS, k)
         head = float(clip.get("headroom") or HEADROOM)
-        show = any(x - 0.1 <= (sh["s"] + sh["e"]) / 2 <= y + SETTLE for x, y in wide)
+        show = any(x - 0.1 <= (sh["s"] + sh["e"]) / 2 <= y + SETTLE for x, y in wide) and not sh["lens"]
         win = window(cam_samples[k], t_from, t_to, vid, z0, cam_cx[k], head,
-                     0.01 if show else home_face if k and home_face else None)
+                     0.01 if show else home_face if k and home_face else None,
+                     min(1.6, float(clip.get("wide_zoom") or 0)) if show else 0.0)
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
@@ -1443,7 +1454,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
-                               min_page=float(clip.get("cap_min_page") or 0.0), cuts=[p0 for _, _, p0 in remap[1:]]))
+                               min_page=float(clip.get("cap_min_page") or 0.0), cuts=[p0 for _, _, p0 in remap[1:]],
+                               held=[x for x in (on_clip(*sp, remap) for sp in stretches(clip.get("hold"), sents)) if x]))
 
     # the voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
