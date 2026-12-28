@@ -85,13 +85,23 @@ try:
     b = video(tmp / "b.mp4", 30, colour="0x968060")          # the same face with less red
     look = media.color_match(a, b, 0.0, log=lambda *x: None)
     gains = dict(kv.split("=") for kv in look.split("=", 1)[1].split(":")) if look else {}
-    assert look.startswith("colorchannelmixer") and abs(float(gains["rr"]) - 176 / 150) < 0.04, look
-    assert abs(float(gains["gg"]) - 1) < 0.03 and abs(float(gains["bb"]) - 1) < 0.03, look
+    g = {k: float(v) for k, v in gains.items()}
+    assert look.startswith("colorchannelmixer") and g["rr"] > g["gg"] and g["rr"] > g["bb"], look
+    luma = lambda r, gg, b: 0.299 * r + 0.587 * gg + 0.114 * b
+    chroma = [g[k] / luma(g["rr"], g["gg"], g["bb"]) for k in ("rr", "gg", "bb")]
+    assert all(abs(c - 1) <= media.MAX_TINT + 0.002 for c in chroma), f"colour moved too far: {look}"
     assert media.color_match(a, a, 0.0, log=lambda *x: None) == "", "matching cameras were changed"
     out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(b), "-vf", f"{look},scale=8:8", "-frames:v", "1",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
-    assert abs(out[0] - 0xB0) <= 6, f"red after matching: {out[0]}"
-    print("camera B's colour is brought to camera A's, and cameras that match are left alone: ok")
+    assert 150 < out[0] <= 0xB0 + 6, f"red after matching: {out[0]}"
+    # a big colour difference (a coloured light on one camera's side) never tints the whole picture
+    c = video(tmp / "c.mp4", 30, colour="0x7080B4")             # B much bluer than A, as with the blue sweater
+    big = dict(kv.split("=") for kv in media.color_match(a, c, 0.0, log=lambda *x: None).split("=", 1)[1].split(":"))
+    big = {k: float(v) for k, v in big.items()}
+    chroma = [big[k] / luma(big["rr"], big["gg"], big["bb"]) for k in ("rr", "gg", "bb")]
+    assert all(abs(x - 1) <= media.MAX_TINT + 0.002 for x in chroma), f"tinted the picture: {big}"
+    print("camera B's brightness is matched and its colour nudged (never more than 6%), and matching cameras "
+          "are left alone: ok")
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")

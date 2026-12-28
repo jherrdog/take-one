@@ -130,7 +130,13 @@ def bring_in(raw: Path, log=print, roots: list[Path] | None = None) -> list[Path
     want = [c for card in found for c in pick(clips(card), span)]
     if not want:
         if span:
-            log("  a Sony card is in, but none of its clips were recorded with the files in Raw: nothing copied")
+            near = min((c for card in found for c in clips(card)), default=None,
+                       key=lambda c: abs((c["start"] - span[0]).total_seconds()))
+            gap = (near["start"] - span[0]).total_seconds() / 3600 if near else 0
+            log("  ! a Sony card is in, but none of its clips were recorded with the files in Raw: nothing copied."
+                + (f" Its closest clip, {near['path'].name}, says it was recorded {abs(gap):.1f} hours "
+                   f"{'after' if gap > 0 else 'before'} them: if that's the same recording, the camera's clock is "
+                   "wrong (set the date, time and time zone in the camera's menu)." if near else ""))
         return []
     need = sum(c["size"] for c in want)
     free = shutil.disk_usage(raw).free

@@ -218,6 +218,9 @@ def _skin(rgb) -> "np.ndarray | None":
     return patch.mean(0) if len(patch) > 50 else None
 
 
+MAX_TINT = 0.06     # most a colour channel may move against the others when matching camera B
+
+
 def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) -> str:
     """A filter that brings camera B's colour (white balance and brightness) to camera A's.
 
@@ -238,7 +241,16 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
     if len(ratios) < 3:
         log("  ! couldn't compare the two cameras' colour (the face wasn't found on both): camera B is as filmed")
         return ""
-    g = np.clip(np.median(np.array(ratios), 0), 0.8, 1.25)
+    g = np.median(np.array(ratios), 0)
+    # brightness may move freely (within reason), colour only a little: a face lit by a coloured light on one
+    # side reads as a colour difference, and pulling the whole picture to cancel it tints everything else
+    # (on the first studio test a red tube by camera B turned a grey sweater blue at blue x1.24)
+    w = np.array([0.299, 0.587, 0.114])
+    luma, tint = float(np.clip(g @ w, 0.8, 1.25)), g / max(1e-6, float(g @ w))
+    for _ in range(4):                      # clip the tint, keeping it brightness-neutral
+        tint = np.clip(tint, 1 - MAX_TINT, 1 + MAX_TINT)
+        tint = tint / float(tint @ w)
+    g = luma * tint
     if np.abs(g - 1).max() < 0.03:
         log("  camera B's colour already matches camera A")
         return ""
