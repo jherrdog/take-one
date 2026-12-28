@@ -67,6 +67,7 @@ BASE_ZOOM = 1.0
 PUSH = 0.035            # slow push over a long shot
 EMPH_ZOOM = 1.14        # held tighter frame for an emphasis line
 HEADROOM = 0.055        # space above the top of his cap, as a share of the frame height
+SHORT_FACE = 0.24       # the face's share of a short's height at least (a far camera is cropped in to it)
 
 # layout (1080x1920). Safe area: top ~200 px and bottom ~480 px are covered by app UI.
 BADGE_SIZE = 150
@@ -221,14 +222,18 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict
 
 def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float,
            headroom: float = HEADROOM) -> dict:
-    """Crop window in source pixels: centred on his face, cap fully in frame with headroom."""
+    """Crop window in source pixels: centred on his face, cap fully in frame with headroom. A camera set far
+    back (the face small in the frame) is cropped in to SHORT_FACE, up to a little past the source's detail."""
+    cx, cy, fh = _face_stats(samples, t0, t1)
+    if any(d for _, d in samples):                   # a real face (not the no-face default)
+        room = max(1.0, vid.height / H) * 1.12        # at most ~12% enlargement on top of the source's own size
+        zoom = max(zoom, min(SHORT_FACE / fh, room))   # face share of the crop's height = fh x zoom
     ch = vid.height / zoom
     cw = ch * 9 / 16
     if cw > vid.width:
         cw = vid.width / zoom
         ch = cw * 16 / 9
     cw, ch = int(cw) // 2 * 2, int(min(ch, vid.height)) // 2 * 2
-    cx, cy, fh = _face_stats(samples, t0, t1)
     # stay locked on the clip's usual position unless he has clearly moved
     if abs(cx - base_cx) * vid.width < cw * 0.10:
         cx = base_cx

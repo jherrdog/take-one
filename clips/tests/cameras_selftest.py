@@ -106,16 +106,26 @@ try:
     # 5. a camera set far back is cropped in to podcast framing, centred on the face, never past 4K's detail
     from clipengine import episode
     small = (1920.0, 800.0, 2160 * 0.16)                     # face 16% of a 4K picture's height, as at 7 ft
-    for frame, face in (("wide", 0.25), ("medium", 0.32)):
+    zooms = []
+    for frame in ("wide", "medium", "tight"):
         cw, ch, x, y = episode.crop_for(frame, small, 3840, 2160)
-        assert cw >= 1920 and abs(2160 * 0.16 / ch - min(face, 0.32)) < 0.01, (frame, cw, ch)
+        assert cw >= 1920, (frame, cw)
         assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
+        zooms.append(3840 / cw)
+    assert [round(z, 2) for z in zooms] == [1.5, 1.75, 2.0], f"framings don't each look different: {zooms}"
     assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
     assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
     shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]
     episode.assign_cameras(shots, 0.0, 999.0)
     assert sum(sh["cam"] == "b" for sh in shots) == 2, [sh["cam"] for sh in shots]
-    print("a far camera is cropped to podcast framing (at most 2x on 4K), and camera B takes every other "
+    from clipengine import shorts
+    v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
+    far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
+    win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
+    assert 0.23 <= 0.19 * 2160 / win["h"] <= 0.25, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
+    assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
+    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.75x, tight 2x on 4K), and camera B takes every other "
           "medium shot: ok")
 finally:
     shutil.rmtree(tmp)

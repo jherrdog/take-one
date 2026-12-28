@@ -232,13 +232,16 @@ def face_center(samples, t0, t1, src_w, src_h):
 # set far back (a fixed lens, a small room) is cropped in to reach it, never past the source's own detail:
 # a crop stays at least the output's width (4K -> at most 2x for 1080p).
 FACE = {"wide": 0.25, "medium": 0.32, "tight": 0.40, "xtight": 0.48}
+# when the face is small, the framings share the room there is so each still looks different
+# (4K for 1080p: wide 1.5x, medium 1.75x, tight 2x)
+ROOM_SHARE = {"wide": 0.75, "medium": 0.875, "tight": 1.0, "xtight": 1.0}
 
 
 def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
     cx, cy, fh = fc
     room = max(1.0, src_w / W)                      # how far in the source can go and stay sharp
     want = FACE[frame] * src_h / fh if fh else 1.0
-    z = max(ZOOM[frame], min(want, room))
+    z = max(ZOOM[frame], min(want, room * ROOM_SHARE[frame]))
     cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
     if z <= 1.0001:
         return cw, ch, 0, 0
@@ -606,8 +609,8 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     ch = list(chapters_edit)
     for sh in shots:
         d = sh["e"] - sh["s"]
-        scale = ZOOM[sh["frame"]]
         cw, chh, x, y = sh["crop"]
+        scale = sh["src_w"] / cw                  # the zoom this shot really uses (it follows the face size)
         # position in FCP's units: percent of frame height, from centre
         px = -((x + cw / 2) - sh["src_w"] / 2) / sh["src_h"] * 100 * scale
         py = ((y + chh / 2) - sh["src_h"] / 2) / sh["src_h"] * 100 * scale
