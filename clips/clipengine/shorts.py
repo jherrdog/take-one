@@ -683,7 +683,7 @@ LOOKS = {"phone": (GRADE, True), "studio": (STUDIO_GRADE, False), "plain": (GRAD
 
 # ---------------------------------------------------------------- captions
 
-SHADE_FROM, SHADE_FULL = 700, 900       # rows: a white cap or wall above the first is never touched
+SHADE_FROM, SHADE_FULL = 470, 620       # rows: a white cap or wall above the first is never touched, shoulders are
 SHADE_AIM, SHADE_BRIGHT, SHADE_MOST = 172, 180, 0.2
 
 

@@ -102,7 +102,7 @@ for _c, _on in (("0xDADADA", True), ("0x303030", False)):
     assert bool(_p) is _on, _c
     if _p:
         _al = _I.open(_p)
-        assert _al.getpixel((540, 600)) == 0 and 30 < _al.getpixel((540, shorts.CAP_Y)) <= 72
+        assert _al.getpixel((540, 460)) == 0 and 30 < _al.getpixel((540, shorts.CAP_Y)) <= 72
         _im = _I.new("RGB", (1080, 1920), (218, 218, 218))
         _im.paste((226, 180, 150), (0, 0, 540, 1920))             # light skin on the left half
         _im.save(tmp / "skin.png")
