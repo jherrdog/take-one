@@ -285,6 +285,9 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 4. Within 10 minutes the helper sees them and makes shorts, cold open, episode, thumbnail and publish kit,
    then pings "Ready to approve". Changing one plan later re-makes only what depends on it.
 5. By hand: `make-everything.sh "<Episode folder>"` (bundled in Take One) or `python -m clipengine.run`.
+   While the host is using the Mac, or for hours of work: `CLIPENGINE_GENTLE=1 taskpolicy -c utility ...` (low priority,
+   one job at a time, 4 threads; about 1.5 to 3 times slower, same quality). Keep the Mac awake with `caffeinate -ims`,
+   never `-d` or `-u`: those hold the screen on and stop its screen saver.
 
 Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
 reads `drip` from approval.json. Nothing posts without Jeremy's "post it".

@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import gentle
+
 # Homebrew's plain "ffmpeg" lost libass and freetype in 2025 (no captions, no text), so the engine
 # prefers the keg-only "ffmpeg-full" when it's there. setup (make-clips.sh in Take One) installs it when it's missing.
 for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"):
@@ -19,6 +21,8 @@ for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/b
         if not os.environ.get("PATH", "").startswith(_full):
             os.environ["PATH"] = _full + os.pathsep + os.environ.get("PATH", "")
         break
+
+gentle.start()          # CLIPENGINE_GENTLE=1: low priority, few threads, from the first step on
 
 
 def concat_line(p) -> str:
