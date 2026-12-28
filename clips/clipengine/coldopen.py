@@ -124,12 +124,16 @@ def resolve_bites(spec: list[dict], tr: dict) -> list[dict]:
                           frame=NEXT_FRAME.get(out[-1].get("frame", "wide"), "medium"))
             start = max(0.0, pw[0]["s"] - nb.get("lead", 0.12))       # a line can open the recording
             end = pw[-1]["e"] + (b.get("tail", 0.18) if k == len(pieces) - 1 else 0.12)
+            after = [w["s"] for w in words if w["s"] >= pw[-1]["e"] - 0.02 and w is not pw[-1]]
+            if after:                                 # however long a tail is asked for, the next word never starts in it
+                end = min(end, max(pw[-1]["e"], min(after) - NEXT_WORD_GAP))
             out.append({**nb, "start": round(start, 3), "end": round(end, 3),
                         "text": " ".join(w["w"] for w in pw), "words": pw})
     return out
 
 
 MAX_PAUSE = 0.6
+NEXT_WORD_GAP = 0.03    # seconds left before whatever he said next
 NEXT_FRAME = {"wide": "medium", "medium": "tight", "tight": "medium", "xtight": "tight"}
 
 

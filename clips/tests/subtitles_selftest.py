@@ -80,3 +80,11 @@ _w = [{"w": x, "s": float(i), "e": i + 0.9} for i, x in enumerate("Teach me and 
 _h = heard_words(_w, [{"s": 0.0, "e": 2.0}, {"s": 5.0, "e": 9.0}], lambda t: t)
 assert " ".join(w["w"] for w in _h) == "Teach me. How should I pause?", _h
 print("half a sentence left out never runs on into the next: ok")
+
+from clipengine.coldopen import resolve_bites  # noqa: E402
+_t = {"words": [{"w": "We", "s": 1.0, "e": 1.3}, {"w": "made", "s": 1.3, "e": 1.6}, {"w": "it.", "s": 1.6, "e": 2.0},
+                {"w": "I", "s": 2.14, "e": 2.5}, {"w": "know.", "s": 2.5, "e": 3.0}],
+      "sentences": [{"id": 0, "s": 1.0, "e": 2.0, "w0": 0, "w1": 2}, {"id": 1, "s": 2.14, "e": 3.0, "w0": 3, "w1": 4}]}
+assert 2.0 <= resolve_bites([{"s": 0, "tail": 0.7}], _t)[0]["end"] < 2.14, "the opening ran into the next word"
+assert abs(resolve_bites([{"s": 1, "tail": 0.7}], _t)[0]["end"] - 3.7) < 0.01, "a tail with nothing after it was cut"
+print("an opening line's tail never runs into the next word: ok")

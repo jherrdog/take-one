@@ -442,6 +442,17 @@ GX = 120
 BADGE_PX, BADGE_XY = 118, (100, 60)   # corner badge: size, right and top gap in px
 
 
+def room_times(shots: list[dict]) -> list[tuple[float, float]]:
+    """Where the shots of the whole room sit on the edit's clock (whole frames, as the shots are rendered)."""
+    out, at = [], 0
+    for sh in shots:
+        n = sh["frames"] if "frames" in sh else round((sh["e"] - sh["s"]) * FPS)
+        if sh.get("room"):
+            out.append((at / FPS, (at + n) / FPS))
+        at += n
+    return out
+
+
 def _fit(text: str, px: int, display: bool = True) -> str:
     """\\fscx/\\fscy tags that keep a left-aligned card line inside the right safe margin ("" if it fits)."""
     k = fit_pct(text, px, W - GX - 96 - 40, display)
@@ -552,8 +563,8 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Name,{DISPLAY_FONT},86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
-Style: Role,{BODY_FONT},54,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: Name,{DISPLAY_FONT},96,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
+Style: Role,{BODY_FONT},66,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
 Style: ChapK,{BODY_FONT},40,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
 Style: ChapT,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
 Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
@@ -571,9 +582,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     from .studio import CURRENT as _studio
     host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
     t0, t1 = name_tag_at(host, words_edit)
-    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}{_fit(host, 86)}}}{host}")
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=756)}{_fit(host, 96)}}}{host}")
     if role:
-        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
+        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=898)}{_fit(role, 66, False)}}}{role}")
     # chapter cards (skip the first: it opens on the host lower third)
     for i, (t, title) in enumerate(chapters_edit):
         if is_pitch(title):
@@ -636,8 +647,8 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Small,{BODY_FONT},50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
 Style: Big,{DISPLAY_FONT},300,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
 Style: Mid,{DISPLAY_FONT},220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
-Style: Bar,{BODY_FONT},42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
-Style: Url,{BODY_FONT},52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
+Style: Bar,{BODY_FONT},58,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
+Style: Url,{BODY_FONT},68,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -669,11 +680,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             L.append(f"Dialogue: 0,{_ts(0.05 * i)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},{110 + step * i})\\fad(250,400)\\fscx{k}\\fscy{k}}}{col}{line}")
         y = 110 + step * (n - 1) + 148
         if TAGLINE:
-            L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)}}{TAGLINE}")
-        if SITE_LABEL:
-            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},{H - 172})\\fad(300,400)}}{SITE_LABEL}")
-        if PITCH_URL:
-            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{H - 92})\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
+            k = fit_pct(TAGLINE, 58, W * 0.72, False)
+            L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)\\fscx{k}\\fscy{k}}}{TAGLINE}")
+        # the bottom two lines, big enough for a phone: what to do and where, never the address twice
+        low = [f"PITCH ME AN APP IN {PITCH_RULE}", PITCH_URL] if PITCH_URL else ["", SITE_LABEL]
+        for k_low, (style, px, line) in enumerate((("Url", 68, low[0]), ("Bar", 58, low[1]))):
+            if line:
+                k = fit_pct(line, px, W * 0.8, False)
+                L.append(f"Dialogue: 0,{_ts(0.8 + 0.4 * k_low)},{_ts(length)},{style},,0,0,0,,"
+                         f"{{\\pos({W // 2},{H - 202 + 104 * k_low})\\fad(300,400)\\fscx{k}\\fscy{k}}}{line}")
     return head + "\n".join(L) + "\n"
 
 
@@ -1215,7 +1230,8 @@ def main(argv=None) -> int:
     badge_in = len(inserts) + 2
     ins_in, last = [], "g"
     chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
-             + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0) + ";")
+             + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0,
+                             hide=room_times(shots)) + ";")
     for k, ins in enumerate(inserts):
         ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
         chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"

@@ -45,11 +45,14 @@ LAUNCH_KICKER = STUDIO.launch_kicker
 LAUNCH_FOLLOW = STUDIO.launch_follow
 
 
-def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9) -> str:
-    """filter_complex piece: lays the looped badge input over `src`, fading in at `start`."""
+def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9,
+                  hide: list[tuple[float, float]] = ()) -> str:
+    """filter_complex piece: lays the looped badge input over `src`, fading in at `start`. hide: stretches with no
+    badge (a shot of the room, where it would sit on something worth seeing)."""
+    off = "".join(f"-gte(t,{a - 0.001:.3f})*lt(t,{b - 0.001:.3f})" for a, b in hide)
     return (f"[{badge_in}]scale={size}:{size},format=rgba,colorchannelmixer=aa={opacity},"
             f"fade=t=in:st={start:.2f}:d=0.6:alpha=1[pba];"
-            f"[{src}][pba]overlay=x={x}:y={y}:shortest=1[{out}]")
+            f"[{src}][pba]overlay=x={x}:y={y}:shortest=1" + (f":enable='1{off}'" if off else "") + f"[{out}]")
 
 
 def ass_color(hex_rgb: str, alpha: int = 0) -> str:
