@@ -1108,8 +1108,15 @@ def main(argv=None) -> int:
     bed_len = (len(audio_all) - bed_from) / SR
     last_word = max(w["e"] for w in words_edit)
     swell = (main_at - bed_from) / SR + last_word + 0.3
-    bed = co.render_score(co.bed_score(bed_len, swell_at=None if args.no_outro else swell), work, "closing_bed", bed_len)
-    bed = co.level(bed, np.full(len(bed), -3.0))                          # steady loudness, then set below
+    at0 = (main_at - bed_from) / SR                                        # the talk's start on the music's clock
+    starts = [c for c, _ in chapters_edit] + [last_word + 0.3]
+    moods = plan.get("chapter_moods") or []
+    sections = [(max(0.0, at0 + a), at0 + b, str(moods[i]) if i < len(moods) else "tender")
+                for i, (a, b) in enumerate(zip(starts, starts[1:])) if at0 + b > 1.0 and b - a > 1.0]
+    breaths = [(at0 + w["e"], x["s"] - w["e"]) for w, x in zip(words_edit, words_edit[1:]) if x["s"] - w["e"] >= 0.7]
+    bed = co.render_score(co.episode_score(bed_len, sections, breaths, None if args.no_outro else swell),
+                          work, "closing_bed", bed_len)
+    bed = co.level(bed, -3.0 + co.episode_curve(len(bed), sections, swell))        # the build, then the level set below
     bed = bed / max(1e-6, np.sqrt(np.mean(bed ** 2)))
     t = np.arange(len(bed)) / SR
     voice = np.abs(audio_all[bed_from:bed_from + len(bed)].mean(axis=1))
@@ -1123,6 +1130,15 @@ def main(argv=None) -> int:
     sm = int(1.5 * SR)
     level = movavg(level, sm)
     level *= np.minimum(1, t / 4.0)                                       # fade in
+    # the key line is said into silence, and the music comes back after it: every key line but the last (the last
+    # one carries the ending), or the plan's "hush" lines
+    hush = [(to_edit(by_id[i]["s"]), to_edit(by_id[i]["e"])) for i in plan.get("hush", (plan.get("emphasis") or [])[:-1])
+            if i in by_id]
+    still = np.ones(len(bed), np.float32)
+    for a, b in hush:
+        if a is not None and b is not None:
+            still[(t >= at0 + a - 0.5) & (t < at0 + b + 0.9)] = 0
+    level *= movavg(still, int(0.8 * SR))
     level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
     speech_to_music = playbook.speech_to_music_db(audio_all[bed_from:bed_from + len(bed)].mean(axis=1),
                                                   bed.mean(axis=1) * level, venv,

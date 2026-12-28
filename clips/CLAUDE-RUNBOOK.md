@@ -79,6 +79,9 @@ After A or B (transcript.json and clips exist in the Clips folder):
    the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant.
    `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after: use it where the pause is the
    point (a joke's timing, a hard thing sinking in). It works on a short too.
+   `"chapter_moods": ["lift", "tender", ...]` sets the music of each chapter in episode.json (lift, tender or tension;
+   tender when not said). Each chapter's music builds and lands; it stops for each `emphasis` line but the last, or for
+   the lines in `"hush": [ids]`, and comes back after (a tender short does the same).
    `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, and
    anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera
    that never sees their eyes takes turns of about 7 s, not 12.

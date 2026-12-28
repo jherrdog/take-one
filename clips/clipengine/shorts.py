@@ -1094,13 +1094,20 @@ def gaps_in(voice_wav: Path, end_at: float, least: float = 0.45) -> list[tuple[f
     return out
 
 
+def on_clip(a0: float, b0: float, remap: list[tuple[float, float, float]]) -> tuple[float, float] | None:
+    """Where a stretch of the recording is heard on the short's own clock: remap = (start, end, place) per piece.
+    By overlap, because the pieces are trimmed to the voice and rarely start or end exactly where a line does."""
+    hit = [(max(a, a0) - a + p0, min(b, b0) - a + p0) for a, b, p0 in remap if min(b, b0) - max(a, a0) > 0.05]
+    return (min(x for x, _ in hit), max(y for _, y in hit)) if hit else None
+
+
 def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
-              db: float = 0.0, launch: bool = False) -> dict | None:
+              db: float = 0.0, launch: bool = False, hush: list[tuple[float, float]] | None = None) -> dict | None:
     """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
     follows the story: sparse under the first lines, building to the best line, landing on the home chord
     with the last word and lifting after it. It ducks under the words and breathes back up in the pauses,
     so it moves with what is said, and it's set MUSIC_GAP dB under the voice (measured, not guessed):
-    there to be felt, never over the words. db: the plan's nudge (+ louder, - quieter)."""
+    there to be felt, never over the words. db: the plan's nudge (+ louder, - quieter). hush: lines said into silence (short's clock)."""
     try:
         from . import coldopen as co
         import wave
@@ -1108,6 +1115,13 @@ def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at
     except Exception as e:   # no synth: the short still gets made, just without music
         print(f"    (music skipped: {e})")
         return None
+    if hush:
+        t = np.arange(len(x)) / co.SR
+        still = np.ones(len(x), np.float32)
+        for a, b in hush:
+            still[(t >= a - 0.4) & (t < b + 0.7)] = 0
+        still = co.movavg(still, int(0.6 * co.SR))
+        x = x * (still[:, None] if x.ndim == 2 else still)
     raw = cdir / "music-raw.wav"
     pcm = (np.clip(x, -1, 1) * 32767).astype(np.int16)
     with wave.open(str(raw), "wb") as w:
@@ -1411,8 +1425,11 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         # the build peaks on the best line, which the picking rules put last: where the last sentence starts
         ends = [j for j, w in enumerate(cw[:-1]) if _sentence_end(w["w"])]
         peak = cw[ends[-1] + 1]["s"] if ends else 0.7 * (last_word or length)
+        # a tender clip's key line is said into silence, unless it's the one the music lands on ("hush" says otherwise)
+        quiet = clip.get("hush", (clip.get("emphasis") or []) if clip.get("mood") == "tender" else [])
+        hush = [h for h in (on_clip(a0, b0, remap) for a0, b0 in stretches(quiet, sents)) if h and h[1] < peak + 0.1]
         music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
-                          float(clip.get("music_db") or 0.0), bool(clip.get("launch")))
+                          float(clip.get("music_db") or 0.0), bool(clip.get("launch")), hush)
     out_at = min(length - 0.1, max(length - 0.35, (last_word or 0.0) + 0.25))   # never fade the last word
     fc = (f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"

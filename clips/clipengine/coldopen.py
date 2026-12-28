@@ -483,6 +483,48 @@ def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift"
     sc.ramp(max(land + 0.3, length - 0.9), length, PIANO, 100, 0)
     return sc
 
+
+PASSAGE = 45.0        # seconds: about how long the episode's music builds before it lands and starts again
+
+
+def passages(sections: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """The chapters, (start, end, mood), long ones in equal parts of about PASSAGE seconds: music that built for
+    ten minutes would never seem to move."""
+    out = []
+    for a, b, mood in sections:
+        n = max(1, round((b - a) / PASSAGE))
+        out += [(a + (b - a) * i / n, a + (b - a) * (i + 1) / n, mood) for i in range(n)]
+    return out
+
+
+def episode_score(length: float, sections: list[tuple[float, float, str]], gaps: list[tuple[float, float]] | None = None,
+                  swell_at: float | None = None) -> Score:
+    """Music that follows a whole episode: each chapter has its own mood, builds, and lands before the next one
+    begins; after the last word it opens up into the outro."""
+    sc = Score()
+
+    def add(part: Score, at: float) -> None:
+        k = sc.tick(at)
+        sc.ev += [(tk + k, kind, ch, a, b) for tk, kind, ch, a, b in part.ev]
+    for a, b, mood in passages(sections):
+        d = b - a
+        mine = [(g - a, n) for g, n in gaps or [] if a <= g < b - 2.0]
+        add(story_score(d, 0.75 * d, max(1.0, d - 1.4), mood, mine), a)
+    if swell_at is not None and length - swell_at > 1.0:
+        add(bed_score(length - swell_at, swell_at=0.0), swell_at)
+    return sc
+
+
+def episode_curve(n: int, sections: list[tuple[float, float, str]], talk_end: float) -> np.ndarray:
+    """The music's loudness under the talk, in dB per sample: each passage starts back and comes forward."""
+    t = np.arange(n) / SR
+    out = np.zeros(n, np.float32)
+    for a, b, _ in passages(sections):
+        on = (t >= a) & (t < min(b, talk_end))
+        out[on] = -5.0 + 5.0 * np.clip((t[on] - a) / max(1.0, 0.75 * (b - a)), 0, 1)
+    return out
+
+
 # ---------- picture ----------
 
 def letterbox_ass(total: float, bites_tl: list[tuple[float, dict]], words: list[dict], card_at: float) -> str:

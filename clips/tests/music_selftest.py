@@ -74,4 +74,33 @@ print("music check: 12 dB under passes, 3 dB under fails (turned down), 24 dB un
 fixed, done = quality.apply_fixes({"start": 0, "end": 5, "music_db": 0}, ["music_down", "longer_end"], [], None)
 assert fixed["music_db"] == -3 and fixed["end_beat"] == 1.2, fixed
 print("fixes: music down 3 dB, longer end beat: ok")
+# a line said into silence: the music stops for it and comes back
+import numpy as np  # noqa: E402
+with tempfile.TemporaryDirectory() as _d:
+    _d = Path(_d)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=200:duration=20", "-af", "volume=0.3",
+                    "-ar", "48000", str(_d / "v.wav")], check=True)
+    _m = shorts.music_bed(20.0, _d / "v.wav", _d, 16.0, 19.0, "tender", hush=[(8.0, 10.0)])
+    _x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", str(_m["file"]), "-ac", "1", "-ar", "8000", "-f", "f32le",
+                                       "-"], capture_output=True).stdout, np.float32)
+    _r = lambda a, b: float(np.sqrt(np.mean(_x[int(a * 8000):int(b * 8000)] ** 2)))  # noqa: E731
+    assert _r(8.2, 10.2) < 0.02 * _r(4, 7) and _r(12, 14) > 0.5 * _r(4, 7), (_r(4, 7), _r(8.2, 10.2), _r(12, 14))
+_oc = shorts.on_clip(10.0, 14.0, [(5.0, 9.0, 0.0), (10.3, 12.0, 4.0), (12.5, 13.7, 5.7)])      # trimmed pieces
+assert np.allclose(_oc, (4.0, 6.9)), _oc
+assert shorts.on_clip(20.0, 21.0, [(5.0, 9.0, 0.0)]) is None
+print("hush: ok")
+
+# an episode's music follows its chapters: it builds, lands, and starts back again
+import numpy as np  # noqa: E402
+secs = [(0.0, 40.0, "lift"), (40.0, 70.0, "tender"), (70.0, 400.0, "tender")]
+ps = co.passages(secs)
+assert ps[0] == (0.0, 40.0, "lift") and all(20 < b - a < 60 for a, b, _ in ps) and ps[-1][1] == 400.0, ps
+ep_sc = co.episode_score(412.0, secs, [(10.0, 0.9), (55.0, 1.0)], 400.3)
+on = [(e[0] / ep_sc.TPB, e[2]) for e in ep_sc.ev if e[1] == 1]
+assert max(t for t, _ in on) < 412.5 and any(t > 401 for t, _ in on), "music under the outro too"
+assert any(ch == co.BASS and 20 < t < 38 for t, ch in on) and not any(ch == co.BASS and 42 < t < 66 for t, ch in on), \
+    "a pulse in the lift, none in the tender part"
+cv = co.episode_curve(412 * co.SR, secs, 400.0)
+assert cv[2 * co.SR] < -4 and cv[36 * co.SR] == 0 and cv[41 * co.SR] < -4 and cv[405 * co.SR] == 0
+print("episode music: follows the chapters: ok")
 print("ALL OK")
