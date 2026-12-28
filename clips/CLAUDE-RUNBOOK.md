@@ -71,6 +71,14 @@ After A or B (transcript.json and clips exist in the Clips folder):
    `brew install fluidsynth` on a Mac, plus `pip install mido`). Writes hook-cold-open.mp4.
 3. Write `episode.json`: title, title_lines, host, host_role, drop_sentences (old intros,
    "I think I'm done now"), chapters [[sentence, title]...], emphasis [sentence ids].
+   A long episode keeps the person. Leave out false starts, repeats and housekeeping the viewer can't see, but keep
+   their questions, asides and how they get to the point, even when they come before the headline story. `plancheck`
+   warns when more than a quarter of the talk is cut. A cut that joins two halves into a sentence nobody said stops
+   the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant.
+   `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after: use it where the pause is the
+   point (a joke's timing, a hard thing sinking in).
+   `"side": [ids]` on a short shows those lines from camera B; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
+   the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
    the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
    cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.

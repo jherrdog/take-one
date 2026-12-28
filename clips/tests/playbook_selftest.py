@@ -51,6 +51,41 @@ print(f"shots: ok ({len(lens)}, longest {max(lens):.1f} s)")
 # batch variety in the shorts plan
 same = [{"hook": "I built " + x, "title": x, "start": 0, "end": 30} for x in "abcd"]
 assert len(plancheck.check_batch(same)) == 2
+
+# a long episode keeps the person: cutting a lot of the talk, or joining two halves of different sentences, is flagged
+_talk = [{"id": i, "s": i * 10.0, "e": i * 10.0 + 8, "text": t} for i, t in enumerate(
+    ["I built a tool.", "Let me move this lamp.", "just to be honest with you, it was hard.", "It took a year.",
+     "I asked for help.", "Then it worked.", "I still use it.", "That is the story."])]
+assert plancheck.check_long({"drop_sentences": []}, _talk) == []
+assert plancheck.check_long({"drop_sentences": [7]}, _talk) == [], "an ending may be trimmed"
+assert plancheck.joined_halves({"drop_sentences": [4, 5, 7]}, _talk) == [], "whole sentences may meet at a cut"
+_bad = plancheck.joined_halves({"drop_sentences": [1]}, _talk)
+assert len(_bad) == 1 and "a tool. just to be honest" in _bad[0], _bad
+assert plancheck.joined_halves({"drop_sentences": [1], "joins_ok": [0]}, _talk) == [], "the plan can say it's meant"
+_half = [{**_talk[0], "text": "I built a"}, *_talk[1:3], *_talk[3:]]
+assert len(plancheck.joined_halves({"drop_sentences": [1, 2]}, _half)) == 1, "a line that breaks off before a cut"
+# and the episode really isn't made
+import json as _j, subprocess as _sp, tempfile as _tf  # noqa: E401
+with _tf.TemporaryDirectory() as _d:
+    _d = Path(_d)
+    _sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:s=320x180:d=80:r=30", "-f", "lavfi", "-i",
+             "sine=f=200:d=80", "-shortest", "-preset", "ultrafast", str(_d / "v.mp4")], check=True)
+    _ws = [{"w": w, "s": s["s"] + i * 0.5, "e": s["s"] + i * 0.5 + 0.4} for s in _talk for i, w in enumerate(s["text"].split())]
+    _n, _ss = 0, []
+    for s in _talk:
+        _k = len(s["text"].split())
+        _ss.append({**s, "w0": _n, "w1": _n + _k - 1})
+        _n += _k
+    (_d / "transcript.json").write_text(_j.dumps({"duration": 80.0, "words": _ws, "sentences": _ss}))
+    (_d / "p.json").write_text(_j.dumps({"title": "T", "drop_sentences": [1], "chapters": [[0, "A"]]}))
+    _go = lambda *_x: _sp.run([sys.executable, "-m", "clipengine.episode", str(_d / "v.mp4"), "--clips", str(_d), "--plan", str(_d / "p.json"), *_x],
+                 capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1])
+    assert "cold open isn't in" in _go().stderr, "a missing cold open is found before the long render"
+    _r = _go("--no-open")
+    assert _r.returncode != 0 and "Episode not made" in _r.stderr and "nobody said" in _r.stderr, _r.stderr[-600:]
+    assert not (_d / "episode.mp4").exists()
+print("a cut that makes a sentence nobody said stops the episode: ok")
+assert any("leaves out 38%" in m for m in plancheck.check_long({"drop_sentences": [4, 5, 6]}, _talk))
 assert not plancheck.check_batch([{"hook": "Why", "start": 0, "end": 20}, {"hook": "My", "start": 0, "end": 40},
                                   {"hook": "A", "start": 0, "end": 33}])
 print("batch: ok")

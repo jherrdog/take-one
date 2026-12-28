@@ -131,8 +131,10 @@ def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
 
 
 def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
-              video: "VideoInfo | None" = None) -> list[dict]:
-    """Pieces of the source to keep, in order: [{s, e}] in source seconds."""
+              video: "VideoInfo | None" = None, hold=()) -> list[dict]:
+    """Pieces of the source to keep, in order: [{s, e}] in source seconds. hold: sentences whose pauses, inside
+    them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole."""
+    held = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(hold)]
     keep_words = []
     for s in sents:
         if s["id"] in drop:
@@ -144,6 +146,8 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
     for a, b in zip(keep_words, keep_words[1:]):
         gap = b["s"] - a["e"]
         dropped_between = any(w["s"] > a["e"] and w["e"] < b["s"] for w in words)
+        if not dropped_between and any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in held):
+            continue
         if gap > LONG_GAP or dropped_between:
             cut_out = quietest(audio, a["e"] + KEEP_TAIL, 0.08, 0.12)
             cut_in = quietest(audio, b["s"] - KEEP_LEAD, 0.12, 0.08)
@@ -828,7 +832,15 @@ def main(argv=None) -> int:
     audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
     words = real_edges(words, audio)
-    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src)
+    if not args.no_open and not (clips / "hook-cold-open.mp4").exists():     # before the long render, not after it
+        raise SystemExit(f"Episode not made: the cold open isn't in {clips} (hook-cold-open.mp4). "
+                         "Make it first with clipengine.coldopen, or pass --no-open.")
+    from .plancheck import joined_halves
+    halves = joined_halves(plan, sents)
+    if halves:
+        raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
+    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
+                       plan.get("hold") or ())
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
     shots = plan_shots(pieces, words, emph_src)

@@ -104,3 +104,26 @@ from clipengine.media import match_shadows
 assert match_shadows(15, 16) == "", "shadows that already match were changed"
 assert match_shadows(15, 30).startswith("curves="), "lifted shadows weren't matched"
 print("camera B's shadows match the main camera: ok")
+
+# a word the transcript put before a long pause, when it was said after it, is never cut out as silence
+from clipengine import episode as _ep  # noqa: E402
+_sr = 48000
+_x = np.random.default_rng(3).normal(0, 1e-4, 9 * _sr).astype(np.float32)
+_tone = lambda a, b: _x.__setitem__(slice(int(a * _sr), int(b * _sr)),  # noqa: E731
+                                    0.2 * np.sin(2 * np.pi * 200 * np.arange(int(b * _sr) - int(a * _sr)) / _sr).astype(np.float32))
+for _a, _b in ((1, 1.4), (1.45, 1.9), (1.95, 2.8), (4.6, 5.1), (5.9, 6.3), (6.35, 7.0)):
+    _tone(_a, _b)
+_x[int(5.45 * _sr):int(5.5 * _sr)] += 0.05                  # a click: not a word
+_w = [{"w": "How", "s": 1.0, "e": 1.4}, {"w": "should", "s": 1.45, "e": 1.9}, {"w": "I", "s": 1.95, "e": 2.4},
+      {"w": "pause?", "s": 2.4, "e": 4.0}, {"w": "Next", "s": 5.9, "e": 6.3}, {"w": "thing.", "s": 6.35, "e": 7.0}]
+_n = _ep.real_edges(_w, _x)
+assert abs(_n[3]["s"] - 4.6) < 0.1 and abs(_n[3]["e"] - 5.1) < 0.15, _n[3]
+assert _n[2]["e"] > 2.7, "the word before keeps the end of its own sound"
+assert _n[4]["s"] > 5.8
+_s = [{"id": 0, "w0": 0, "w1": 3, "text": "How should I pause?"}, {"id": 1, "w0": 4, "w1": 5, "text": "Next thing."}]
+_in = lambda p, a, b: any(q["s"] <= a and q["e"] >= b for q in p)  # noqa: E731
+_p = _ep.plan_edit(_n, _s, set(), _x, 9.0)
+assert _in(_p, 4.62, 5.08), ("the word said after the pause was cut out", _p)
+assert not _in(_p, 1.0, 5.0), "an ordinary long pause is still shortened"
+assert _in(_ep.plan_edit(_n, _s, set(), _x, 9.0, hold=[0]), 1.0, 5.0), "a held pause plays whole"
+print("a late word is found, and a held pause plays whole: ok")

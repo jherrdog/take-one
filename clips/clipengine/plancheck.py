@@ -127,6 +127,39 @@ def check_batch(clips: list[dict]) -> list[str]:
     return out
 
 
+MOST_CUT = 0.25     # share of the talk an episode's plan may leave out before it has to be looked at again
+
+
+def check_long(plan: dict, sentences: list[dict]) -> list[str]:
+    """What an episode's plan leaves out. A long episode keeps the person: their asides, questions and way of
+    getting there. Cut false starts, off-camera housekeeping and repeats, not the half that isn't the headline."""
+    drop, out = set(plan.get("drop_sentences") or []), []
+    long = lambda s: s["e"] - s["s"]
+    whole = sum(map(long, sentences))
+    gone = [s for s in sentences if s["id"] in drop]
+    share = sum(map(long, gone)) / whole if whole else 0
+    if share > MOST_CUT:
+        out.append(f"the episode leaves out {share:.0%} of what was said ({len(gone)} sentences; aim for {MOST_CUT:.0%} "
+                   "at most): put back anything that shows who they are")
+    return out
+
+
+def joined_halves(plan: dict, sentences: list[dict]) -> list[str]:
+    """Cuts that make a sentence nobody said: the line before a cut breaks off, or the line after it starts in the
+    middle. The episode isn't made with one, unless the plan's "joins_ok" lists the sentence before the cut."""
+    drop, fine, out = set(plan.get("drop_sentences") or []), set(plan.get("joins_ok") or []), []
+    kept = [(n, s) for n, s in enumerate(sentences) if s["id"] not in drop]
+    for (n, a), (m, b) in zip(kept, kept[1:]):
+        x, y = a["text"].strip(), b["text"].strip()
+        if m == n + 1 or a["id"] in fine or not x or not y:
+            continue
+        if y[0].islower() or x.rstrip("\"'\u201d\u2019)")[-1:] not in tuple(".?!\u2026"):
+            out.append(f"the cut from sentence {a['id']} to {b['id']} makes a sentence nobody said: "
+                       f"\"...{' '.join(x.split()[-4:])} {' '.join(y.split()[:5])}...\". Keep the line between them, move "
+                       f"the cut to a sentence's end, or add {a['id']} to \"joins_ok\" if it's meant")
+    return out
+
+
 def check_episode(root: Path) -> tuple[int, str]:
     clips_dir = root / "Clips"
     t = json.loads((clips_dir / "transcript.json").read_text())
@@ -143,6 +176,13 @@ def check_episode(root: Path) -> tuple[int, str]:
     if batch:
         lines += ["", "The batch as a whole:"] + [f"    !  {msg}" for msg in batch]
         problems += len(batch)
+    ep = clips_dir / "episode.json"
+    if ep.exists():
+        plan = json.loads(ep.read_text())
+        cut, halves = check_long(plan, t["sentences"]), joined_halves(plan, t["sentences"])
+        if cut or halves:
+            lines += ["", "The full episode:"] + [f"   FIX {msg}" for msg in halves] + [f"    !  {msg}" for msg in cut]
+            problems += len(cut) + len(halves)
     lines.append("")
     lines.append("No problems found." if not problems else
                  f"{problems} thing(s) to look at. These are the same things the quality gate scores after rendering.")

@@ -270,7 +270,7 @@ def _transcript(tjson: Path) -> dict:
 
 START_KEYS = {"start_sentence", "s"}           # a line starts on this sentence: follow its first word
 END_KEYS = {"end_sentence", "e"}               # a line ends on this sentence: follow its last word
-SPAN_KEYS = {"drop_sentences", "emphasis"}     # the whole sentence: every new sentence holding its words
+SPAN_KEYS = {"drop_sentences", "emphasis", "hold", "side"}     # the whole sentence: every new sentence holding its words
 
 
 def remap_plans(root: Path, old: dict, new: dict, log=print) -> int:

@@ -186,6 +186,29 @@ def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float
             continue
         out.append({**w, "s": max(w["s"], round(w["s"] + on[0] / 100 - 0.03, 3)),
                     "e": min(w["e"], round(w["s"] + (on[-1] + 1) / 100 + 0.05, 3))})
+    return _claim_voice(out, words, r > top - 14, a, t0, t1)
+
+
+def _claim_voice(out: list[dict], words: list[dict], voice: np.ndarray, a: float, t0: float, t1: float) -> list[dict]:
+    """Clear voice between two words belongs to a word. A transcript can put a word early, on the tail of the one
+    before a long pause ("how should I ... pause?"), and the real word would then be cut out as silence."""
+    out = list(out)
+    for i in range(len(out) - 1):
+        w, nx = out[i], out[i + 1]
+        lo, hi = w["e"], nx["s"]
+        if w["s"] < t0 or nx["e"] > t1 or hi - lo < 0.25:
+            continue
+        on = np.flatnonzero(voice[max(0, int((lo + 0.05 - a) * 100)):max(0, int((hi - 0.05 - a) * 100))])
+        runs = [q for q in np.split(on, np.flatnonzero(np.diff(on) > 5) + 1) if len(q) >= 10]
+        if not runs:                                     # a click or a breath, not a word
+            continue
+        on = np.concatenate(runs)
+        b0, b1 = lo + 0.05 + on[0] / 100 - 0.03, min(hi, lo + 0.05 + (on[-1] + 1) / 100 + 0.05)
+        if b0 - lo > 0.3 and i and words[i]["s"] - words[i - 1]["e"] < 0.05 and out[i - 1]["s"] >= t0:
+            out[i - 1] = {**out[i - 1], "e": w["e"]}     # what this word sat on was the end of the word before it
+            out[i] = {**w, "s": round(float(b0), 3), "e": round(float(b1), 3)}
+        else:
+            out[i] = {**w, "e": round(float(b1), 3)}
     return out
 
 
