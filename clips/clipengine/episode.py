@@ -683,9 +683,9 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
                               f'value={quoteattr("Step " + str(ins["step"]["n"]) + ": " + ins["label"])}/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
         if sh.get("cam") == "b" and angle2:
-            adj = ""
+            adj_b, adj = adj, ""                    # the crop belongs to camera B's picture, not to the one under it
             conn = (f'<asset-clip ref="a5" lane="1" offset="{src_t(sh["s"])}" name="Camera B" start="{src_t(sh["s"] + angle2[1])}" '
-                    f'duration="{f30(d)}" format="r2" tcFormat="NDF"><adjust-volume amount="-96dB"/></asset-clip>') + conn
+                    f'duration="{f30(d)}" format="r2" tcFormat="NDF">{adj_b}<adjust-volume amount="-96dB"/></asset-clip>') + conn
         if mic and sh["s"] + mic[1] >= 0:
             adj += '<adjust-volume amount="-96dB"/>'          # the phone's own sound off; the mic plays
             conn = (f'<asset-clip ref="a6" lane="-1" offset="{src_t(sh["s"])}" name="Mic" start="{src_t(sh["s"] + mic[1])}" '

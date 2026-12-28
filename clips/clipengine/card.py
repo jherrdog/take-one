@@ -54,7 +54,7 @@ def _started(clip: Path) -> dt.datetime | None:
         try:
             out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time", "-of",
                                   "csv=p=0", str(clip)], capture_output=True, text=True, timeout=60).stdout.strip()
-            raw = out or None
+            raw = out.split(";")[0].strip(' "') or None       # ffmpeg 9 joins a repeated tag with ";"
         except (OSError, subprocess.SubprocessError):
             raw = None
     if not raw:

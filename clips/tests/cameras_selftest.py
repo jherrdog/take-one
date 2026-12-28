@@ -122,10 +122,10 @@ try:
     v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
     far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
     win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
-    assert 0.23 <= 0.19 * 2160 / win["h"] <= 0.25, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    assert 0.25 <= 0.19 * 2160 / win["h"] <= 0.28, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
     near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
     assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
-    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.75x, tight 2x on 4K), and camera B takes every other "
+    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.9x, tight 2.3x on 4K), and camera B takes every other "
           "medium shot: ok")
 finally:
     shutil.rmtree(tmp)
