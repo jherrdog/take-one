@@ -939,6 +939,28 @@ def settle_end(end: float, last_word: float, next_word: float | None, yaws: list
     return end
 
 
+def gaps_in(voice_wav: Path, end_at: float, least: float = 0.45) -> list[tuple[float, float]]:
+    """(start, seconds) of every pause in the voice up to end_at, measured from its sound."""
+    import subprocess
+    x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", str(voice_wav), "-ac", "1", "-ar", "8000", "-f",
+                                      "f32le", "-"], capture_output=True).stdout, np.float32)
+    k = 160                                              # 20 ms
+    n = len(x) // k
+    if n < 10:
+        return []
+    r = 20 * np.log10(np.sqrt((x[:n * k].reshape(n, k) ** 2).mean(1)) + 1e-9)
+    quiet = r < np.percentile(r, 90) - 24
+    out, i = [], 0
+    while i < n:
+        j = i
+        while j < n and quiet[j]:
+            j += 1
+        if j > i and (j - i) * 0.02 >= least and i and j * 0.02 <= end_at + 0.1:
+            out.append((round(i * 0.02, 2), round((j - i) * 0.02, 2)))
+        i = max(j, i + 1)
+    return out
+
+
 def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
               db: float = 0.0, launch: bool = False) -> dict | None:
     """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
@@ -949,7 +971,7 @@ def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at
     try:
         from . import coldopen as co
         import wave
-        x = co.render_score(co.story_score(length + 0.5, peak_at, end_at, mood), cdir, "short_music", length + 0.5)
+        x = co.render_score(co.story_score(length + 0.5, peak_at, end_at, mood, gaps_in(voice_wav, end_at)), cdir, "short_music", length + 0.5)
     except Exception as e:   # no synth: the short still gets made, just without music
         print(f"    (music skipped: {e})")
         return None

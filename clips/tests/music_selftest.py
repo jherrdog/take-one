@@ -35,6 +35,11 @@ assert not any(e[1] == 1 and e[2] == co.BASS and e[0] < sc.tick(5.0) for e in sc
 print(f"story score: piano moves faster as it builds ({early} -> {late} notes per 4 s), lands on the last word: ok")
 for mood in ("tension", "tender", "unknown"):
     co.story_score(10.0, 6.0, 9.0, mood)
+# the motif answers in the pauses, never in a short one, and not twice within a few seconds
+base, ans = (co.story_score(20.0, 12.0, 18.0, "tender", g) for g in (None, [(3.0, 0.9), (5.0, 0.9), (9.0, 0.3), (11.0, 0.8)]))
+def count(s): return sum(len(v) if hasattr(v, "__len__") else 0 for v in vars(s).values())
+assert count(ans) > count(base), "no answer in the pauses"
+assert count(co.story_score(20.0, 12.0, 18.0, "tender", [(9.0, 0.3)])) == count(base), "answered in a short pause"
 print("every mood (and an unknown one) composes: ok")
 
 tmp = Path(tempfile.mkdtemp())

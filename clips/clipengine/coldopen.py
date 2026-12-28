@@ -417,15 +417,20 @@ def bed_score(length: float, swell_at: float | None = None) -> Score:
 MOODS = {
     "lift":    {"prog": [["F", "C", "Dm", "Bb"], ["Bb", "F", "C", "C"]], "span": 3.0, "pulse": 0.75, "home": "F"},
     "tension": {"prog": [["Dm", "Bb", "Gm", "A"]], "span": 2.4, "pulse": 0.375, "home": "Dm"},
-    "tender":  {"prog": [["F", "Dm", "Bb", "C"]], "span": 3.6, "pulse": None, "home": "F"},
+    "tender":  {"prog": [["F", "Dm", "Bb", "C"], ["Dm", "Bb", "F", "C"], ["Bb", "C", "F", "Dm"]], "span": 3.6, "pulse": None, "home": "F"},
 }
 
 
-def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift") -> Score:
+ANSWER_GAP, ANSWER_EVERY = 0.5, 4.0     # seconds: the shortest pause the motif answers in, and how far apart
+
+
+def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift",
+                gaps: list[tuple[float, float]] | None = None) -> Score:
     """Music that follows a short: sparse under the first lines, building toward the best line (peak_at),
     landing on the home chord with the last word (end_at) and breathing after it. It moves (the piano
     doubles its pace once the story turns, a low pulse comes in) but it never plays a tune of its own
-    over the words: the voice stays the song."""
+    over the words: the voice stays the song. gaps: (start, seconds) of the pauses between the words. The same
+    short piano motif answers in them, a step higher each time the story moves on: heard only when nobody speaks."""
     m = MOODS.get(mood) or MOODS["lift"]
     sc = Score()
     end_at = max(1.0, min(end_at, length))
@@ -452,6 +457,17 @@ def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift"
                 tt += m["pulse"]
         t += d
         k += 1
+    said = -9.0
+    for n, (g0, gd) in enumerate(g for g in gaps or [] if g[1] >= ANSWER_GAP):
+        if g0 - said < ANSWER_EVERY or g0 + gd > end_at - 0.3:       # not in every pause, and not over the landing
+            continue
+        ch = CHORDS[m["prog"][(int(g0 / m["span"]) // 4) % len(m["prog"])][int(g0 / m["span"]) % 4]]
+        x = min(1.0, g0 / peak_at)
+        notes = [ch[2] + 12, ch[3] + 12, ch[4] + 12] if x < 0.6 else [ch[3] + 12, ch[4] + 12, ch[2] + 24]
+        fit = max(2, min(3, int((gd - 0.1) / 0.22)))
+        for j, p in enumerate(notes[-fit:]):
+            sc.note(g0 + 0.08 + j * 0.22, 1.1, p, int(74 + 14 * x) + 3 * j, PIANO)
+        said = g0
     sc.ramp(0, peak_at, STRINGS, 78, 104)       # present from the first line: a build needs somewhere to start
     # the landing: the home chord on the last word, held and swelling, then gone
     home, land = CHORDS[m["home"]], max(0.0, end_at - 0.05)
