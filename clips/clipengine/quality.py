@@ -47,6 +47,7 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
+# measured on one host: measure it again on a second person's footage
 CAP_SIDE = 0.26                          # the same on a turned head: the box sits higher (0.10-0.22 seen on 30 frames)
 
 
@@ -349,6 +350,14 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         if found < 0.6:
             checks.append(_ck("presence", "He's on screen", "warn",
                               f"face found in only {found * 100:.0f}% of frames (b-roll, or turned away)"))
+
+    # the recording against the edit: a word that was said but isn't in the short
+    lost = (footage or {}).get("lost_voice")
+    if lost:
+        checks.append(_ck("lost_words", "Every word that was said is there", "fail",
+                          "clear voice was cut out near: " + "; ".join(f"\"{x['near']}\" ({x['at']:.1f} s)" for x in lost[:4])))
+    elif lost == []:
+        checks.append(_ck("lost_words", "Every word that was said is there", "pass", "no clear voice in the cuts"))
 
     # captions
     if caps:
@@ -733,6 +742,20 @@ def readme_section(name: str, res: dict) -> str:
     lines += ["", f"Why not higher: {'; '.join(q['ceiling_why'])}"
               + (f"; checks cost {q['lost']:g}." if q["lost"] else "."), ""]
     return "\n".join(lines)
+
+
+EP_MARK = "<!-- the full episode -->"
+
+
+def readme_episode(out_dir: Path, lost: list[dict]) -> None:
+    """The episode's own lines at the end of READ ME FIRST.md: any word that was said but got cut out by mistake."""
+    path = next((p for p in (out_dir / "QUALITY CHECK.md", out_dir / "READ ME FIRST.md") if p.exists()), out_dir / "READ ME FIRST.md")
+    text = path.read_text(errors="ignore").split(EP_MARK)[0].rstrip() if path.exists() else \
+        "<!-- made by the clip engine's quality check -->"
+    said = ["✓ No words lost: the finished cut was held against the recording."] if not lost else \
+        ["✗ **Words may be missing.** Clear voice was cut out of the episode near:"] + \
+        [f"  - \"{x['near']}\" (at {int(x['at'] // 60)}:{x['at'] % 60:04.1f} in the recording)" for x in lost]
+    path.write_text(text + f"\n\n{EP_MARK}\n## The full episode\n\n" + "\n".join(said) + "\n")
 
 
 def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:

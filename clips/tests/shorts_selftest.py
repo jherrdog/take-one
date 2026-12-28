@@ -30,6 +30,8 @@ _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False, "side": i in (0, 8)} fo
 _an = shorts.choose_angles(_sh, True, "tender")
 assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line gets camera B, but never the first line
 assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
+_se = {i: {"s": i * 3.0, "e": i * 3.0 + 1.5} for i in range(6)}
+assert shorts.stretches([3, 1, 2, 5, 9], _se) == [(3.0, 10.5), (15.0, 16.5)], "lines in a row are one stretch"
 _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False} for i in range(6)]
 _n = shorts.choose_angles(_sh, True, "lift").index(1)
 _sh[_n]["lens"] = True

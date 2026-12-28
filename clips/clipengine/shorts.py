@@ -190,6 +190,34 @@ def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float
     return _claim_voice(out, words, r > top - 14, a, t0, t1)
 
 
+def lost_voice(segs: list[tuple[float, float]], words: list[dict], left_out: list[tuple[float, float]],
+               x: np.ndarray, start: float) -> list[dict]:
+    """The recording held against the edit: clear voice inside a cut that no left-out line explains. x at 8000 Hz,
+    beginning at `start`. It doesn't trust the transcript's word times (a word cut out by mistake is one the
+    transcript has in the wrong place), only names the words nearest to what was lost."""
+    k = 80
+    n = len(x) // k
+    if n < 100:
+        return []
+    r = 20 * np.log10(np.sqrt((x[:n * k].reshape(n, k) ** 2).mean(1)) + 1e-9)
+    r = np.convolve(r, np.ones(3) / 3, "same")
+    t = start + np.arange(n) / 100
+    voice = (r > np.percentile(r, 92) - 16) & (t > segs[0][0]) & (t < segs[-1][1])
+    for a, b in segs:                                       # a cut's own edges may clip the end of a sound
+        voice &= ~((t >= a - 0.06) & (t <= b + 0.06))
+    for a, b in left_out:
+        voice &= ~((t >= a - 0.35) & (t <= b + 0.35))
+    on = np.flatnonzero(voice)
+    out = []
+    for q in np.split(on, np.flatnonzero(np.diff(on) > 6) + 1) if len(on) else []:
+        if len(q) < 12:                                     # a click, a breath
+            continue
+        a, b = float(t[q[0]]), float(t[q[-1]]) + 0.01
+        near = [w["w"] for w in words if w["e"] > a - 2 and w["s"] < b + 1.2]
+        out.append({"at": round(a, 2), "length": round(b - a, 2), "near": " ".join(near)[:60]})
+    return out
+
+
 def _claim_voice(out: list[dict], words: list[dict], voice: np.ndarray, a: float, t0: float, t1: float) -> list[dict]:
     """Clear voice between two words belongs to a word. A transcript can put a word early, on the tail of the one
     before a long pause ("how should I ... pause?"), and the real word would then be cut out as silence."""
@@ -264,6 +292,21 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
             out[i], out[i + 1] = (a0, ns - LEAD), (ns - LEAD, b1)
         elif best:
             out[i], out[i + 1] = (a0, best[1]), (best[2], b1)
+    return out
+
+
+def stretches(ids, sents: dict[int, dict]) -> list[tuple[float, float]]:
+    """Listed sentences as (start, end) ranges. Lines that follow each other are one range: the pause between them
+    belongs to it too, or the picture would leave and come back in the gap."""
+    out: list[tuple[float, float]] = []
+    last = None
+    for i in sorted(i for i in ids or [] if i in sents):
+        s, e = sents[i]["s"], sents[i]["e"]
+        if out and last == i - 1:
+            out[-1] = (out[-1][0], e)
+        else:
+            out.append((s, e))
+        last = i
     return out
 
 
@@ -1154,9 +1197,9 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             break
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     # "wide" lines are played on the full frame: he's showing the room, or his hands are the point
-    wide = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("wide") or [] if i in sents]
+    wide = stretches(clip.get("wide"), sents)
     # "side" lines are seen from camera B: something in camera A's picture pulls the eye (a hand on the mic, a glance off)
-    side = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("side") or [] if i in sents] if angle_b else []
+    side = stretches(clip.get("side"), sents) if angle_b else []
     shots = shots_for(segs, emph + wide + side + (held if angle_b else []))
     for sh in shots:
         mid = (sh["s"] + sh["e"]) / 2
@@ -1364,13 +1407,26 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-map_metadata", "-1", "-movflags", "+faststart",
          "-t", f"{length:.3f}", str(final)])
     _hit_loudness(final, cdir)
+    lost = []
+    try:
+        import subprocess
+        lo, hi = max(0.0, segs[0][0] - 1), segs[-1][1] + 1
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, lo + audio_offset):.3f}", "-t", f"{hi - lo:.3f}",
+                              "-i", str(audio), "-ac", "1", "-ar", "8000", "-af", "highpass=f=90", "-f", "f32le", "-"],
+                             capture_output=True).stdout
+        if len(pieces) == 1:                      # lines joined from different moments leave the rest out on purpose
+            lost = lost_voice(segs, words, stretches(clip.get("drop_sentences"), sents),
+                              np.frombuffer(raw[:len(raw) // 4 * 4], np.float32), max(0.0, lo + audio_offset) - audio_offset)
+    except Exception as e:
+        log(f"    (not checked for lost words: {e})")
+        lost = None
     thumb = out_dir / f"{name}.jpg"
     end_t = cw[-1]["e"] + 0.2 if cw else 0.3
     make_cover(video, cover_moment(video, length, stillest_moment(video, min(end_t, length - 0.6), length - 0.1)), clip.get("hook") or clip.get("title") or "", thumb, cdir)
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
-            "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
+            "lost_voice": lost, "style": "human", "angles": sorted({a + 1 for a in angles}), "look": look, "voice": voice,
             "music": music["mood"] if music else "none",
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),

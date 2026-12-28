@@ -129,3 +129,22 @@ assert _in(_ep.plan_edit(_n, _s, set(), _x, 9.0, hold=[0]), 1.0, 5.0), "a held p
 assert not _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0)], 1.0, 5.0)
 assert _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0, held=[(1.0, 5.1)])], 1.0, 5.0)
 print("a late word is found, and a held pause plays whole: ok")
+
+# the recording is held against the edit: a word the cuts lost is named, whatever the transcript says
+_x8 = _x.reshape(-1, 6).mean(axis=1).astype(np.float32)
+_segs = [(1.0, 2.9), (5.8, 7.1)]                             # the late "pause?" (4.6-5.1 s) is not in it
+_lost = s.lost_voice(_segs, _w, [], _x8, 0.0)
+assert len(_lost) == 1 and abs(_lost[0]["at"] - 4.6) < 0.1 and "pause?" in _lost[0]["near"], _lost
+assert s.lost_voice(_segs, _w, [(4.6, 5.1)], _x8, 0.0) == [], "a line left out on purpose isn't lost"
+assert s.lost_voice([(1.0, 5.2), (5.8, 7.1)], _w, [], _x8, 0.0) == []
+import tempfile as _tf  # noqa: E402
+from clipengine import quality as _q  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _q.write_readme(Path(_d), [])
+    _q.readme_episode(Path(_d), _lost)
+    _r = (Path(_d) / "READ ME FIRST.md").read_text()
+    assert "Words may be missing" in _r and "pause?" in _r
+    _q.readme_episode(Path(_d), [])
+    _r = (Path(_d) / "READ ME FIRST.md").read_text()
+    assert "Words may be missing" not in _r and _r.count("## The full episode") == 1
+print("lost words are named: ok")

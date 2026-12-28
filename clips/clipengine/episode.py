@@ -841,6 +841,12 @@ def main(argv=None) -> int:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
                        plan.get("hold") or ())
+    from .shorts import lost_voice, stretches
+    a8 = audio[:len(audio) // 6 * 6].reshape(-1, 6).mean(axis=1).astype(np.float32)
+    lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
+                      stretches(plan.get("drop_sentences"), {s["id"]: s for s in sents}), a8, 0.0)
+    for x in lost:
+        print(f"   ! clear voice was cut out near \"{x['near']}\" ({x['at']:.1f} s)")
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
     shots = plan_shots(pieces, words, emph_src)
@@ -1092,6 +1098,9 @@ def main(argv=None) -> int:
         if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
             holds.append(round(held, 2))
             held = 0.0
+    meta["lost_voice"] = lost
+    from . import quality
+    quality.readme_episode(clips, lost)
     meta.update({"speech_to_music_db": speech_to_music, "title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
                  "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds,
                  "frame": [W, H], "graphics_boxes": gfx_boxes})

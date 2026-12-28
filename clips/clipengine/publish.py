@@ -326,6 +326,13 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     # the long-form episode
     video = parts["video"]
     check("Finished episode video", video is not None, str(video.name) if video else "nothing in Episode/ yet")
+    try:
+        lost = json.loads((root / "Clips" / "episode-made.json").read_text()).get("lost_voice")
+    except (OSError, ValueError):
+        lost = None
+    if lost is not None:
+        check("No words lost in the cuts", not lost,
+              "; ".join(f"\"{x['near']}\" ({x['at']:.0f} s into the recording)" for x in lost[:5]) or "none")
     if video:
         info = stream_info(video)
         kit["video"] = {"file": str(video), **info}
