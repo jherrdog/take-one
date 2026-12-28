@@ -123,6 +123,13 @@ def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
 EP_PAUSE = 1.0
 
 
+def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
+    """How long the picture stays after the very last word: the look that follows it is part of the ending, for as
+    long as nothing else is said (a left-out word after it is never let in)."""
+    nxt = min((w["s"] for w in words if w["s"] >= last["e"] - 0.01 and w is not last), default=None)
+    return most if nxt is None else max(0.2, min(most, nxt - last["e"] - 0.3))
+
+
 def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
               video: "VideoInfo | None" = None) -> list[dict]:
     """Pieces of the source to keep, in order: [{s, e}] in source seconds."""
@@ -150,7 +157,7 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
             if cut_in - cut_out > 0.12:
                 pieces.append({"s": cur_s, "e": cut_out})
                 cur_s = cut_in
-    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + 0.6)})
+    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + end_hold(words, keep_words[-1]))})
     if video is not None and len(pieces) > 1:
         from .shorts import breathe, pose_frames
         try:
@@ -621,7 +628,8 @@ def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray |
     out = work / f"{kind}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
-         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'", *_encode_args(crf=18),
+         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (",fade=t=in:d=0.5" if kind == "outro" else ""),
+         *_encode_args(crf=18),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(out)])
     return out
 
@@ -919,8 +927,10 @@ def main(argv=None) -> int:
             cw, ch, x, y = sh["crop"]
             vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
             look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
+            # the last look sinks to black before the bright end card: a hard cut there breaks the moment
+            soft = f",fade=t=out:st={max(0.0, nf / FPS - 0.5):.3f}:d=0.5" if i == len(shots) - 1 and not args.no_outro else ""
             run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
+                 "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1{soft}",
                  "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
         vparts.append(p)
         if i % 40 == 0:
@@ -990,7 +1000,8 @@ def main(argv=None) -> int:
     t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)
     title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
                              (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
-    outro = render_card("outro", plan["title"], 12.0, work, np.zeros(int(12.0 * SR), np.float32))
+    card_len = outro_len or 8.0
+    outro = render_card("outro", plan["title"], card_len, work, np.zeros(int(card_len * SR), np.float32))
 
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"

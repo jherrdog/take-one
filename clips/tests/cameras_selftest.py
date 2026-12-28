@@ -122,6 +122,11 @@ try:
         assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
         zooms.append(3840 / cw)
     assert [round(z, 2) for z in zooms] == [1.5, 1.9, 2.3], f"framings don't each look different: {zooms}"
+    # the last word is followed by the look after it, never by a left-out word
+    last = {"w": "it.", "s": 9.0, "e": 9.4}
+    assert episode.end_hold([last], last) == 1.8
+    assert episode.end_hold([last, {"w": "So", "s": 10.4, "e": 10.6}], last) < 0.75
+    assert episode.end_hold([last, {"w": "So", "s": 9.45, "e": 9.6}], last) == 0.2
     # something to keep out of the picture: the frame ends above it, and the face stays in the upper half
     face = (1840.0, 830.0, 2160 * 0.13)
     for frame in ("wide", "medium"):
