@@ -85,13 +85,48 @@ try:
     b = video(tmp / "b.mp4", 30, colour="0x968060")          # the same face with less red
     look = media.color_match(a, b, 0.0, log=lambda *x: None)
     gains = dict(kv.split("=") for kv in look.split("=", 1)[1].split(":")) if look else {}
-    assert look.startswith("colorchannelmixer") and abs(float(gains["rr"]) - 176 / 150) < 0.04, look
-    assert abs(float(gains["gg"]) - 1) < 0.03 and abs(float(gains["bb"]) - 1) < 0.03, look
+    g = {k: float(v) for k, v in gains.items()}
+    assert look.startswith("colorchannelmixer") and g["rr"] > g["gg"] and g["rr"] > g["bb"], look
+    luma = lambda r, gg, b: 0.299 * r + 0.587 * gg + 0.114 * b
+    chroma = [g[k] / luma(g["rr"], g["gg"], g["bb"]) for k in ("rr", "gg", "bb")]
+    assert all(abs(c - 1) <= media.MAX_TINT + 0.002 for c in chroma), f"colour moved too far: {look}"
     assert media.color_match(a, a, 0.0, log=lambda *x: None) == "", "matching cameras were changed"
     out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(b), "-vf", f"{look},scale=8:8", "-frames:v", "1",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
-    assert abs(out[0] - 0xB0) <= 6, f"red after matching: {out[0]}"
-    print("camera B's colour is brought to camera A's, and cameras that match are left alone: ok")
+    assert 150 < out[0] <= 0xB0 + 6, f"red after matching: {out[0]}"
+    # a big colour difference (a coloured light on one camera's side) never tints the whole picture
+    c = video(tmp / "c.mp4", 30, colour="0x7080B4")             # B much bluer than A, as with the blue sweater
+    big = dict(kv.split("=") for kv in media.color_match(a, c, 0.0, log=lambda *x: None).split("=", 1)[1].split(":"))
+    big = {k: float(v) for k, v in big.items()}
+    chroma = [big[k] / luma(big["rr"], big["gg"], big["bb"]) for k in ("rr", "gg", "bb")]
+    assert all(abs(x - 1) <= media.MAX_TINT + 0.002 for x in chroma), f"tinted the picture: {big}"
+    print("camera B's brightness is matched and its colour nudged (never more than 2.5%), and matching cameras "
+          "are left alone: ok")
+
+    # 5. a camera set far back is cropped in to podcast framing, centred on the face, never past 4K's detail
+    from clipengine import episode
+    small = (1920.0, 800.0, 2160 * 0.16)                     # face 16% of a 4K picture's height, as at 7 ft
+    zooms = []
+    for frame in ("wide", "medium", "tight"):
+        cw, ch, x, y = episode.crop_for(frame, small, 3840, 2160)
+        assert cw >= 1920, (frame, cw)
+        assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
+        zooms.append(3840 / cw)
+    assert [round(z, 2) for z in zooms] == [1.5, 1.75, 2.0], f"framings don't each look different: {zooms}"
+    assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
+    assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
+    shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]
+    episode.assign_cameras(shots, 0.0, 999.0)
+    assert sum(sh["cam"] == "b" for sh in shots) == 2, [sh["cam"] for sh in shots]
+    from clipengine import shorts
+    v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
+    far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
+    win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
+    assert 0.23 <= 0.19 * 2160 / win["h"] <= 0.25, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
+    assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
+    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.75x, tight 2x on 4K), and camera B takes every other "
+          "medium shot: ok")
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")

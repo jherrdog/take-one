@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -251,6 +252,107 @@ def find_recording(root: Path, log=print, look_elsewhere: bool = True) -> Path |
     return None
 
 
+def _pending_old(pending: Path) -> Path | None:
+    """The old transcript a redo set aside, while its plans aren't remapped yet (None when there's none)."""
+    try:
+        return Path(json.loads(pending.read_text())["old"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _transcript(tjson: Path) -> dict:
+    try:
+        d = json.loads(tjson.read_text())
+        return d if d.get("sentences") and d.get("words") else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+START_KEYS = {"start_sentence", "s"}           # a line starts on this sentence: follow its first word
+END_KEYS = {"end_sentence", "e"}               # a line ends on this sentence: follow its last word
+SPAN_KEYS = {"drop_sentences", "emphasis"}     # the whole sentence: every new sentence holding its words
+
+
+def remap_plans(root: Path, old: dict, new: dict, log=print) -> int:
+    """A redone transcript can split sentences differently, so ids after a change shift. Move every plan's
+    sentence ids with the WORDS: the old and new word lists are aligned, and a start follows its sentence's
+    first word, an end its last word, a cut or emphasis every new sentence holding its words. All plans are
+    kept in Leftovers first. Returns how many ids changed."""
+    import difflib
+    os_, ns = old.get("sentences") or [], new.get("sentences") or []
+    if [(x["id"], x["text"]) for x in os_] == [(x["id"], x["text"]) for x in ns] or not ns:
+        return 0
+    ow, nw = old["words"], new["words"]
+    norm = lambda w: re.sub(r"[^a-z0-9']", "", w["w"].lower())
+    wmap = {}
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [norm(w) for w in ow], [norm(w) for w in nw],
+                                                       autojunk=False).get_opcodes():
+        for k in range(i2 - i1):
+            wmap[i1 + k] = j1 + min(k, max(0, j2 - j1 - 1)) if j2 > j1 else None
+
+    def new_sent(j):                       # the new sentence a new word belongs to (by index: back-to-back
+        return next((x["id"] for x in ns if x["w0"] <= j <= x["w1"]), None)   # sentences share an edge time)
+
+    def words_of(sid):                     # old word indexes of an old sentence
+        o = next((x for x in os_ if x["id"] == sid), None)
+        return list(range(o["w0"], o["w1"] + 1)) if o is not None else []
+
+    def mapped(sid, which):
+        idx = [wmap.get(i) for i in words_of(sid)]
+        idx = [j for j in idx if j is not None]
+        if not idx:
+            return [sid]
+        if which in ("first", "last"):
+            n = new_sent(idx[0] if which == "first" else idx[-1])
+            return [sid if n is None else n]          # (sentence 0 is a real id)
+        return sorted({new_sent(j) for j in idx} - {None}) or [sid]
+
+    changed = 0
+
+    def one(v, which):
+        nonlocal changed
+        out = mapped(v, which)
+        changed += out != [v]
+        return out
+
+    def walk(v, key=None):
+        if isinstance(v, dict):
+            return {k: walk(x, k) for k, x in v.items()}
+        if isinstance(v, list):
+            if key == "chapters":
+                return [[one(c[0], "first")[0], *c[1:]] if isinstance(c, list) and c and isinstance(c[0], int)
+                        else c for c in v]
+            if key == "piece_sentences":
+                return [[one(c[0], "first")[0], one(c[1], "last")[0]] if isinstance(c, list) and len(c) == 2
+                        else c for c in v]
+            if key in SPAN_KEYS:
+                return sorted({y for x in v for y in (one(x, "all") if isinstance(x, int) and not isinstance(x, bool)
+                                                      else [x])}, key=str)
+            return [walk(x, key) for x in v]
+        if isinstance(v, int) and not isinstance(v, bool) and key in START_KEYS | END_KEYS:
+            return one(v, "first" if key in START_KEYS else "last")[0]
+        return v
+
+    keep = root / "Leftovers" / f"Plans before the transcript was redone {now()[:16].replace(':', '.')}"
+    outs = {}
+    for k in PLANS:
+        p = plan_path(root, k)
+        if p.exists() and k != "publish":
+            try:
+                outs[p] = walk(json.loads(p.read_text()))
+            except ValueError:
+                pass
+    if not outs:
+        return 0
+    keep.mkdir(parents=True, exist_ok=True)
+    for p, out in outs.items():
+        shutil.copy2(p, keep / p.name)             # every plan, changed or not
+        p.write_text(json.dumps(out, indent=1))
+    log(f"  the transcript was redone: {changed} sentence id(s) in the plans moved with their words (old plans in "
+        f"{keep.relative_to(root)}). Check the plans' lines before the next step.")
+    return changed
+
+
 def plan_path(root: Path, key: str) -> Path:
     folder, name, _ = PLANS[key]
     return root / folder / name
@@ -350,10 +452,30 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
         rec_marker = rec / "take.json" if rec.is_dir() else rec
 
     # 2. transcript
+    pending = r.clips / ".remap-pending.json"     # set while a redone transcript's plans aren't remapped yet
     if stale(tjson, rec_marker) or r.interrupted("transcript"):
+        note = _pending_old(pending)
+        if note is None and _transcript(tjson):  # set the old one aside, so it's really redone (and kept)
+            aside = root / "Leftovers" / f"Transcript before it was redone {now()[:19].replace(':', '.')}"
+            note = aside / tjson.name
+            pending.write_text(json.dumps({"old": str(note)}))      # the note first: a crash can't lose it
+        if note is not None:
+            if not note.exists() and _transcript(tjson):            # cut off before the old one was moved
+                note.parent.mkdir(parents=True, exist_ok=True)
+                for f in (tjson, tjson.with_suffix(".txt")):
+                    if f.exists():
+                        shutil.move(str(f), str(note.parent / f.name))
+            else:                                                    # a half-made new one: redo it
+                tjson.unlink(missing_ok=True)
         if not r.step("transcript", py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model,
                                           "--transcribe-only"]):
             return 1
+    note = _pending_old(pending)
+    if note is not None and note.exists() and _transcript(tjson) and not r.interrupted("transcript"):
+        old = _transcript(note)                  # plans follow the redone transcript (also after a cut-off redo)
+        if old:
+            remap_plans(root, old, _transcript(tjson), r.log)
+        pending.unlink(missing_ok=True)
 
     # 3. plans
     moments = plan_path(root, "moments")
