@@ -178,6 +178,9 @@ All of these are in the code, with self-tests. Plan keys are in backticks.
   neighbors and can read 1 to 2 frames off by chance.
 - Where lines are left out of an episode, a finished thought gets up to 0.75 s before the next one, from the host's own
   silence there (`TURN_PAUSE`). A quarter second at every join is what makes talk sound assembled.
+- `"tempo": [[id, 0.6], [id, 1.7]]` in a short plays a line slower or faster (0.5 to 2), picture, voice and captions together,
+  the music steady. Only when the words ask for it ("should I slow down?"): the edit answers the line, and that's the joke.
+  Blind test: 4.5 without it, 6.5 with it. Never use it to squeeze or stretch ordinary talk.
 
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 

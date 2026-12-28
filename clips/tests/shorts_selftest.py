@@ -50,6 +50,7 @@ for _t2, _bad in (("I want you to teach me and tell me what I should do.", "teac
                   ("I was not sure he would become the kind of cook that he is.", "kind | of"),
                   ("And the reason he had to go was simple enough.", "had | to"),
                   ("The most powerful people in town were the ones most at odds with him.", "were | the"),
+                  ("It took so long and then here we are in a hurry.", "here | we"),
                   ("It is about to be a part of the world we know.", "be | a")):
     _q = " | ".join(" ".join(x["w"] for x in p) for p in shorts.phrases(_say(_t2)))
     assert _bad not in _q, _q

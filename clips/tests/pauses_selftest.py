@@ -4,6 +4,8 @@
 """
 import re
 import sys
+import tempfile
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -47,8 +49,23 @@ def main():
     assert abs(turn("One.", 4.0, 5.0, 6.5, 0) - 0.26) < 0.01, "only when it's asked for"
     print("two thoughts with lines left out between them get a breath: ok")
 
+    # 1b3. a line that plays slower or faster: everything after it moves by the same amount, on every clock
+    ws = [w("One.", 0.2, 1.0), w("Slow?", 1.4, 2.0), w("Fast?", 2.4, 3.0)]
+    sp = s.tempo_spans([[1, 0.5], [2, 2.0], [9, 0.5]], {0: ws[0], 1: ws[1], 2: ws[2]}, ws, [(0.0, 3.4, 0.0)], 3.4)
+    assert [(round(a, 1), round(b, 1), f) for a, b, f in sp] == [(1.2, 2.2, 0.5), (2.2, 3.1, 2.0)], sp
+    assert abs(s.tempo_time(1.0, sp) - 1.0) < 1e-6 and abs(s.tempo_time(2.2, sp) - 3.2) < 0.02
+    assert abs(s.tempo_time(3.4, sp) - (3.4 + 1.0 - 0.45)) < 0.05, s.tempo_time(3.4, sp)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "v.wav"
+        media.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:r=48000:d=3.4", str(src)])
+        media.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=90x160:r=30:d=3.4", str(src.with_suffix(".mp4"))])
+        for ext, vid in ((".wav", False), (".mp4", True)):
+            got = media.probe(s.retime(src.with_suffix(ext), Path(tmp) / f"out{ext}", sp, 3.4, vid)).duration if vid else \
+                wave.open(str(s.retime(src, Path(tmp) / "out.wav", sp, 3.4, False))).getnframes() / 48000
+            assert abs(got - s.tempo_time(3.4, sp)) < 0.06, (ext, got)
+    print("a line can play slower or faster, voice and picture together: ok")
+
     # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
-    import tempfile, wave
     with tempfile.TemporaryDirectory() as tmp:
         sr, x = 8000, np.random.default_rng(1).normal(0, 1e-4, 8000 * 5)
         for a, b in ((1.0, 1.4), (3.0, 3.4)):

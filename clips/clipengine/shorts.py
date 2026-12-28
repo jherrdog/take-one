@@ -687,6 +687,8 @@ def _page_break(a: dict, b: dict, c: dict | None = None, before: dict | None = N
         return min(cost, 0.6)                    # "a lot of it / wasn't his fault": all of the subject, then what's said of it
     if nxt == "of" and bare in _OF_PAIR:
         return cost + 3.0 * lean
+    if bare in ("here", "there") and nxt in _CLAUSE | {"is", "are", "was", "were"}:
+        return cost + 3.0 * lean                 # "here we are", never "here / we are"
     if bare in _DANGLES or _holds_on(a["w"]):
         cost += 3.0 * lean
     elif nxt in _OBJECTS:
@@ -1208,6 +1210,54 @@ def on_clip(a0: float, b0: float, remap: list[tuple[float, float, float]]) -> tu
     return (min(x for x, _ in hit), max(y for _, y in hit)) if hit else None
 
 
+def tempo_spans(tempo, sents: dict, words: list[dict], remap: list[tuple[float, float, float]],
+                length: float) -> list[tuple[float, float, float]]:
+    """Plan "tempo": [[sentence, factor], ...] as (start, end, factor) on the short's own clock, from halfway through
+    the pause before the line to halfway through the one after it."""
+    out = []
+    for i, f in tempo or []:
+        at = on_clip(sents[i]["s"], sents[i]["e"], remap) if i in sents else None
+        mine = [w for w in words if at and at[0] - 0.05 <= (w["s"] + w["e"]) / 2 <= at[1] + 0.05]
+        if not mine or abs(float(f) - 1) < 0.02:
+            continue
+        a, b = mine[0]["s"], mine[-1]["e"]
+        before = max((w["e"] for w in words if w["e"] <= a + 0.01 and w is not mine[0]), default=0.0)
+        after = min((w["s"] for w in words if w["s"] >= b - 0.01 and w is not mine[-1]), default=min(length, b + 0.2))
+        out.append((round((before + a) / 2 * FPS) / FPS, round((b + after) / 2 * FPS) / FPS, max(0.5, min(2.0, float(f)))))
+    return sorted(out)
+
+
+def tempo_time(t: float, spans: list[tuple[float, float, float]]) -> float:
+    """Where a moment lands once the spans play slower or faster."""
+    moved = 0.0
+    for a, b, f in spans:
+        moved += (min(max(t, a), b) - a) * (1 / f - 1)
+    return t + moved
+
+
+def retime(src: Path, dst: Path, spans: list[tuple[float, float, float]], length: float, video: bool) -> Path:
+    """The picture (or the voice, at its own pitch) with those spans slower or faster."""
+    edges, at = [], 0.0
+    for a, b, f in spans:
+        edges += [(at, a, 1.0), (a, b, f)]
+        at = b
+    edges = [(a, b, f) for a, b, f in [*edges, (at, length, 1.0)] if b - a > 1 / FPS / 2]
+    n = len(edges)
+    if video:
+        fc = f"[0:v]split={n}" + "".join(f"[i{k}]" for k in range(n)) + ";" + ";".join(
+            f"[i{k}]trim={a:.4f}:{b:.4f},setpts=(PTS-STARTPTS)/{f:.4f}[o{k}]" for k, (a, b, f) in enumerate(edges))
+        fc += ";" + "".join(f"[o{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=0[x]"
+        enc = ["-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p"]
+    else:
+        fc = f"[0:a]asplit={n}" + "".join(f"[i{k}]" for k in range(n)) + ";" + ";".join(
+            f"[i{k}]atrim={a:.4f}:{b:.4f},asetpts=PTS-STARTPTS" + (f",atempo={f:.4f}" if f != 1 else "") + f"[o{k}]"
+            for k, (a, b, f) in enumerate(edges))
+        fc += ";" + "".join(f"[o{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1[x]"
+        enc = ["-c:a", "pcm_s16le"]
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-filter_complex", fc, "-map", "[x]", *enc, str(dst)])
+    return dst
+
+
 def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
               db: float = 0.0, launch: bool = False, hush: list[tuple[float, float]] | None = None) -> dict | None:
     """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
@@ -1508,12 +1558,22 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
     if cw and cw[0]["w"][:1].islower():   # a short that starts partway into a sentence still starts with a capital
         cw[0] = {**cw[0], "w": cw[0]["w"][:1].upper() + cw[0]["w"][1:]}
+    # lines that ask for it play slower or faster ("Should I slow down?"): picture, voice and captions together
+    spans, voice_length = tempo_spans(clip.get("tempo"), sents, cw, remap, length), length
+    if spans:
+        video = retime(video, cdir / "video-tempo.mp4", spans, length, True)
+        length = tempo_time(length, spans)
+        cw = [{**w, "s": tempo_time(w["s"], spans), "e": tempo_time(w["e"], spans)} for w in cw]
+
+    def heard(a0, b0):
+        got = on_clip(a0, b0, remap)
+        return got and (tempo_time(got[0], spans), tempo_time(got[1], spans))
     ass = cdir / "captions.ass"
     ass.write_text(caption_ass(cw, length, clip.get("keywords"), bool(clip.get("launch")),
                                cw[-1]["e"] if cw else None, None,     # one layer of writing: captions only
                                max_chars=int(clip.get("cap_chars") or 19), hook_y=int(clip.get("hook_y") or HOOK_Y),
-                               min_page=float(clip.get("cap_min_page") or 0.0), cuts=[p0 for _, _, p0 in remap[1:]],
-                               held=[x for x in (on_clip(*sp, remap) for sp in stretches(clip.get("hold"), sents)) if x]))
+                               min_page=float(clip.get("cap_min_page") or 0.0), cuts=[tempo_time(p0, spans) for _, _, p0 in remap[1:]],
+                               held=[x for x in (heard(*sp) for sp in stretches(clip.get("hold"), sents)) if x]))
 
     # the voice on the short's own clock, as its own file: the music is set against it
     chain, labels = [], []
@@ -1536,8 +1596,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                  "aformat=channel_layouts=stereo" + (",apad" if rest else "") + "[voice]")
     vwav = cdir / "voice.wav"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(audio), "-filter_complex", ";".join(chain), "-map", "[voice]",
-         "-t", f"{length:.3f}", str(vwav)])
+         "-t", f"{voice_length:.3f}", str(vwav)])
     soften_file(vwav)
+    if spans:
+        retime(vwav, cdir / "voice-tempo.wav", spans, voice_length, False).replace(vwav)
     last_word = max((w["e"] for w in cw), default=None)
     music = None
     if (clip.get("music") or "bed") != "none":
@@ -1546,8 +1608,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         peak = cw[ends[-1] + 1]["s"] if ends else 0.7 * (last_word or length)
         # a tender clip's key line is said into silence, unless it's the one the music lands on ("hush" says otherwise)
         quiet = clip.get("hush", (clip.get("emphasis") or []) if clip.get("mood") == "tender" else [])
-        hush = [h for h in (on_clip(a0, b0, remap) for a0, b0 in stretches(quiet, sents)) if h and h[1] < peak + 0.1]
-        hush = [(a - 0.4, b + 0.7) for a, b in hush] + held_silence(cw, [h for h in (on_clip(*sp, remap) for sp in stretches(
+        hush = [h for h in (heard(a0, b0) for a0, b0 in stretches(quiet, sents)) if h and h[1] < peak + 0.1]
+        hush = [(a - 0.4, b + 0.7) for a, b in hush] + held_silence(cw, [h for h in (heard(*sp) for sp in stretches(
             clip.get("hold"), sents)) if h])
         music = music_bed(length, vwav, cdir, peak, last_word or length, clip.get("mood") or "lift",
                           float(clip.get("music_db") or 0.0), bool(clip.get("launch")), hush)
