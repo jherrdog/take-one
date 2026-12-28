@@ -193,3 +193,8 @@ allows it, and stretching thoughts to 60 s would break the host's "don't force t
 ## Day 11 - 2026-12-28, 10 AM ET (long form, last day)
 Wrap-up: merged latest main, all 20 selftests pass. Wrote "What the 10 days built" in README.md (25 rules:
 15 A, 8 B, 2 C; what is measured; what is still a guess). No new rule today.
+
+## Day 11 - 2026-12-28, 11 AM ET (shorts, last day)
+Wrap-up. No new rule: the summary in README.md covers the shorts side. Open for later (needs the host's
+phone or Mac): caption height and badge on real phone screenshots; measured caption sizes and cut rates of
+top podcast-clip channels. The study's scheduled runs are switched off after today.
