@@ -45,3 +45,34 @@ for p in c["posts"]:
 assert not kit["episode_posts"]["youtube"]["issues"], kit["episode_posts"]["youtube"]
 assert (root / "Publish" / "APPROVE AND POST.md").exists()
 print("publish selftest ok:", [(x["name"], x["ok"]) for x in kit["checks"] if not x["ok"]])
+
+# platform limits: a clip over a platform's length or file-size cap is flagged before upload, never silently
+import tempfile as _tf  # noqa: E402
+from clipengine import publish as _pub  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _big = Path(_d) / "big.mp4"
+    with open(_big, "wb") as _fh:
+        _fh.truncate(310 * 1000 * 1000)            # sparse: 310 MB on paper, nothing on disk
+    _posts = _pub.clip_posts({"length": 150, "path": str(_big), "caption": "c", "title": "t"}, 1, {},
+                             ["x", "bluesky", "shorts"], "Ep")["posts"]
+    assert any("140s" in i for i in _posts["x"]["issues"]), _posts["x"]
+    assert any("MB" in i for i in _posts["bluesky"]["issues"]), _posts["bluesky"]
+    assert not any("longer" in i for i in _posts["bluesky"]["issues"] + _posts["shorts"]["issues"])
+print("platform limits: ok")
+
+# posting a Short names the one step YouTube offers no API for: its Related video link to the episode
+import contextlib as _cl, io as _io  # noqa: E402,E401
+from clipengine import post as _post  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _ep = Path(_d) / "Ep"
+    (_ep / "Publish").mkdir(parents=True)
+    _clip = _ep / "c1.mp4"
+    _clip.write_bytes(b"0")
+    (_ep / "Publish" / "approval.json").write_text(json.dumps(
+        {"episode_id": "t", "items": {"clip1.shorts": {"platform": "shorts", "file": str(_clip), "text": "hi"}}}))
+    os.environ["CLIPENGINE_POST_DRY"] = "1"
+    _out = _io.StringIO()
+    with _cl.redirect_stdout(_out):
+        _post.main([str(_ep)])
+    assert "Related video" in _out.getvalue(), _out.getvalue()
+print("related video note: ok")

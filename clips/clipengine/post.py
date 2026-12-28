@@ -186,6 +186,12 @@ def relocate(obj, root: Path):
     return obj
 
 
+def related_video_note(n: int) -> str:
+    return (f"in YouTube Studio > Content, open {'each of the ' + str(n) + ' Shorts' if n > 1 else 'the Short'}, "
+            "set Related video to the full episode, Save. It puts a tap-through link under the Short; YouTube "
+            "offers no way to set it automatically.")
+
+
 def main(argv=None) -> int:
     ap_ = argparse.ArgumentParser(prog="clipengine.post", description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -252,6 +258,12 @@ def main(argv=None) -> int:
         if not a.rehearsal:       # a rehearsal doesn't count as the real post
             posted[k] = entry
             apf.write_text(json.dumps(ap, indent=1))
+    shorts = [k for k in keys if k != "youtube" and (items[k] or {}).get("platform") == "shorts"]
+    if shorts and not a.rehearsal:
+        # YouTube's "Related video" link under a Short (to the full episode) can only be set in YouTube
+        # Studio: there is no API for it (playbook SH-RELATED-VIDEO). Say so plainly, every time.
+        report["related_video"] = related_video_note(len(shorts))
+        print("\nOne step by hand: " + report["related_video"], flush=True)
     if a.dry_run:
         print(f"\nDry run: {len(keys)} post(s) would go out (listed above). Nothing was sent.")
     print(json.dumps(report, indent=1))
