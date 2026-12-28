@@ -612,7 +612,7 @@ def main(argv=None) -> int:
     for i, (p0, b, nf) in enumerate(tl):
         fc = face_center(samples, b["start"], b["end"], src.width, src.height)
         frame = b.get("frame", "wide")
-        cw, ch, x, y = crop_for(frame, fc, src.width, src.height)
+        cw, ch, x, y = crop_for(frame, fc, src.width, src.height, plan.get("keep_out"))
         out = work / f"bite{i:02d}.mp4"
         grade = {"mono": "hue=s=0,eq=contrast=1.14:brightness=-0.03,",
                  "warm": "eq=saturation=1.12,colorbalance=rs=0.05:gs=0.01:bs=-0.05,"}.get(b.get("grade"), "")

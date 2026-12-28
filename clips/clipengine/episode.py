@@ -310,16 +310,33 @@ FACE = {"wide": 0.25, "medium": 0.32, "tight": 0.40, "xtight": 0.48}
 ROOM_SHARE = {"wide": 0.75, "medium": 0.95, "tight": 1.15, "xtight": 1.2}
 
 
-def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
+def crop_for(frame: str, fc, src_w: int, src_h: int, keep_out=None) -> tuple[int, int, int, int]:
+    """The picture's crop for one framing. keep_out: [x0, y0, x1, y1] (shares of the whole picture) around
+    something that shouldn't show low in the frame, such as a lit logo: the frame ends above it when it can,
+    by closing in a little and lifting. The face always comes first."""
     cx, cy, fh = fc
     room = max(1.0, src_w / W)                      # how far in the source can go and stay sharp
     want = FACE[frame] * src_h / fh if fh else 1.0
-    z = max(ZOOM[frame], min(want, room * ROOM_SHARE[frame]))
+    share = ROOM_SHARE[frame]
+    if keep_out and frame == "medium":
+        share = 1.05                                # the wide closes in to lose it: keep the two clearly apart
+    z = max(ZOOM[frame], min(want, room * share))
     cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
     if z <= 1.0001:
         return cw, ch, 0, 0
     x = int(np.clip(cx - cw / 2, 0, src_w - cw))
     y = int(np.clip(cy - ch * 0.38, 0, src_h - ch))
+    if keep_out and fh:
+        kx0, ky0, kx1 = keep_out[0] * src_w, keep_out[1] * src_h, keep_out[2] * src_w
+        most = max(z, min(z * 1.3, room * max(ROOM_SHARE.values())))
+        for z2 in np.arange(z, most + 1e-6, 0.02):
+            w2, h2 = int(src_w / z2) // 2 * 2, int(src_h / z2) // 2 * 2
+            x2, y2 = int(np.clip(cx - w2 / 2, 0, src_w - w2)), int(np.clip(cy - h2 * 0.38, 0, src_h - h2))
+            if x2 + w2 <= kx0 or x2 >= kx1 or y2 + h2 <= ky0:
+                return w2, h2, x2, y2                     # not in this frame
+            y3 = int(ky0) - h2
+            if y3 >= 0 and cy - y3 <= h2 * 0.45:          # lifted, with the face still in the upper half
+                return w2, h2, x2, y3
     return cw, ch, x, y
 
 
@@ -864,7 +881,7 @@ def main(argv=None) -> int:
             sh["src_w"], sh["src_h"] = b_src.width, b_src.height
             continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
-        sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
+        sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height, plan.get("keep_out"))
         sh["src_w"], sh["src_h"] = src.width, src.height
 
     # screen recordings: cut to the build whenever he talks about it

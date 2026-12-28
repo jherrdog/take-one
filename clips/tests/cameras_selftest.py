@@ -122,6 +122,14 @@ try:
         assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
         zooms.append(3840 / cw)
     assert [round(z, 2) for z in zooms] == [1.5, 1.9, 2.3], f"framings don't each look different: {zooms}"
+    # something to keep out of the picture: the frame ends above it, and the face stays in the upper half
+    face = (1840.0, 830.0, 2160 * 0.13)
+    for frame in ("wide", "medium"):
+        cw, ch, x, y = episode.crop_for(frame, face, 3840, 2160, [0.64, 0.70, 0.71, 0.78])
+        assert y + ch <= 0.70 * 2160 + 2, (frame, y + ch)
+        assert face[1] - y <= ch * 0.45, "the face sank in the frame"
+    assert episode.crop_for("wide", face, 3840, 2160, [0.64, 0.45, 0.71, 0.5]) == episode.crop_for("wide", face, 3840, 2160), \
+        "it can't be framed out: leave the framing as it was"
     assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
     assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
     shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]

@@ -952,6 +952,7 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
     return out
 
 
+OPEN_LIFT = 5.0    # dB the music's quiet opening is raised, easing to 0 as it builds
 MUSIC_GAP = 12.0   # dB the music sits under the voice while they talk ("2/3 the video, 1/3 music")
 END_BEAT = 0.8     # seconds kept after the last word, so it lands instead of being cut off
 
@@ -1072,7 +1073,9 @@ def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at
     run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-i", str(voice_wav), "-filter_complex",
          "[0:a]aresample=48000,aformat=channel_layouts=stereo[m];[1:a]aformat=channel_layouts=stereo[k];"
          "[m][k]sidechaincompress=threshold=0.1:ratio=2:attack=40:release=600:makeup=1[d];"
-         f"[d]volume='if(gte(t,{lift:.2f}),1+{up}*min(1,(t-{lift:.2f})/0.6),1)':eval=frame,afade=t=in:d=0.4[o]",
+         # felt from the first line: the sparse opening is lifted, and the lift eases away as the music builds
+         f"[d]volume='pow(10,{OPEN_LIFT / 20:.4f}*max(0,1-t/{max(1.0, 0.7 * peak_at):.2f}))"
+         f"*if(gte(t,{lift:.2f}),1+{up}*min(1,(t-{lift:.2f})/0.6),1)':eval=frame,afade=t=in:d=0.4[o]",
          "-map", "[o]", "-t", f"{length:.3f}", str(out)])
     gap = MUSIC_GAP - db
     v, m = _integrated(voice_wav, end_at), _integrated(out, end_at)
