@@ -143,6 +143,8 @@ def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
 # a pause in a conversation is part of it: a long one is shortened, in proportion, never to nothing
 # (every pause cut to the same quarter second reads as "machine-gun" talk)
 EP_PAUSE = 1.0
+# where lines were left out, a finished thought still gets a breath before the next one
+TURN_PAUSE = 0.75
 
 
 def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
@@ -191,7 +193,7 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
         except Exception as e:                      # only makes the cuts smoother: never a reason to stop
             print(f"  (cuts placed by sound only: {e})")
             pics = None
-        segs = breathe([(p["s"], p["e"]) for p in pieces], words, EP_PAUSE, pics, LONG_GAP, fps=10)
+        segs = breathe([(p["s"], p["e"]) for p in pieces], words, EP_PAUSE, pics, LONG_GAP, fps=10, turn=TURN_PAUSE)
         pieces = [{"s": a, "e": b} for a, b in segs]
     # snap to frames
     out = []

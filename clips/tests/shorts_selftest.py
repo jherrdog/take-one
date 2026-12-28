@@ -47,7 +47,10 @@ for _t2, _bad in (("I want you to teach me and tell me what I should do.", "teac
                   ("And a lot of it wasn't worry about him.", "wasn't | worry"),
                   ("And a lot of it wasn't worry about him.", "worry | about"),
                   ("And here's the funny thing is I'm a night owl.", "| is"),
-                  ("I was not sure he would become the kind of cook that he is.", "kind | of")):
+                  ("I was not sure he would become the kind of cook that he is.", "kind | of"),
+                  ("And the reason he had to go was simple enough.", "had | to"),
+                  ("The most powerful people in town were the ones most at odds with him.", "were | the"),
+                  ("It is about to be a part of the world we know.", "be | a")):
     _q = " | ".join(" ".join(x["w"] for x in p) for p in shorts.phrases(_say(_t2)))
     assert _bad not in _q, _q
 _q = shorts.phrases([{"w": "How", "s": 0, "e": 0.3}, {"w": "I", "s": 0.3, "e": 0.8}, {"w": "pause?", "s": 2.5, "e": 3.0}])

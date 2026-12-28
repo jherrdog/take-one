@@ -35,6 +35,18 @@ def main():
     assert out[1][0] - out[0][1] > alone[1][0] - alone[0][1], "eight long pauses were each kept as long as one"
     print("the pauses of a short don't add up to a drag: ok")
 
+    # 1b2. lines left out between two thoughts: a breath from the speaker's own silence, clear of the left-out words
+    def turn(first, g0, g1, ns, want=0.75):
+        ws = [w(first, 0.5, 1.0), w("Left", g0, g0 + 0.3), w("out.", g1 - 0.3, g1), w("Next.", ns, ns + 0.5)]
+        a, b = s.breathe([(0.4, 1.12), (ns - 0.14, ns + 0.6)], ws, 1.0, turn=want)
+        assert a[1] <= g0 - 0.1 and b[0] >= g1 + 0.1, ("the left-out words were let in", a, b)
+        return (a[1] - 1.0) + (ns - b[0])
+    assert abs(turn("One.", 4.0, 5.0, 6.5) - 0.75) < 0.02, "a finished thought gets its breath"
+    assert abs(turn("One.", 1.25, 5.0, 6.5) - 0.75) < 0.02, "from before the next line, when that's where it is"
+    assert abs(turn("One", 4.0, 5.0, 6.5) - 0.26) < 0.01, "not in the middle of a sentence"
+    assert abs(turn("One.", 4.0, 5.0, 6.5, 0) - 0.26) < 0.01, "only when it's asked for"
+    print("two thoughts with lines left out between them get a breath: ok")
+
     # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
     import tempfile, wave
     with tempfile.TemporaryDirectory() as tmp:

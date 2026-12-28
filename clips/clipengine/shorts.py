@@ -289,10 +289,11 @@ def _claim_voice(out: list[dict], words: list[dict], voice: np.ndarray, a: float
 
 
 def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, frames: dict | None = None,
-            max_gap: float = MAX_GAP, fps: int = 15) -> list[tuple[float, float]]:
+            max_gap: float = MAX_GAP, fps: int = 15, turn: float = 0.0) -> list[tuple[float, float]]:
     """Give each shortened pause a length that follows the real one, and put the cut where the speaker's pose
     is most alike on both sides (the pause is longer than what's kept, so there is room to choose): the jump
-    is hard to see, without a zoom or an effect to hide it. Cuts where words were left out stay as they are."""
+    is hard to see, without a zoom or an effect to hide it. Where words were left out, a finished sentence gets up to
+    `turn` seconds before the next thought, from the speaker's own silence on either side (0: those cuts stay)."""
     out = [tuple(x) for x in segs]
     # how much shorter every pause must be for the whole to stay under QUIET_SHARE (the longest give the most)
     kept = []
@@ -311,7 +312,11 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
             continue
         last, nxt = max(before, key=lambda w: w["e"]), min(after, key=lambda w: w["s"])
         le, ns = last["e"], nxt["s"]
-        if any(le - 0.01 <= (w["s"] + w["e"]) / 2 <= ns + 0.01 and w is not last and w is not nxt for w in words):
+        gone = [w for w in words if le - 0.01 <= (w["s"] + w["e"]) / 2 <= ns + 0.01 and w is not last and w is not nxt]
+        if gone:
+            if turn and _sentence_end(last["w"]):
+                out[i], out[i + 1] = _turn(out[i], out[i + 1], le, ns, min(w["s"] for w in gone),
+                                           max(w["e"] for w in gone), turn, frames or {}, fps)
             continue
         gap = ns - le
         base = LEAD + (SENTENCE_TAIL if _sentence_end(last["w"]) else TAIL)
@@ -340,6 +345,27 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
         elif best:
             out[i], out[i + 1] = (a0, best[1]), (best[2], b1)
     return out
+
+
+def _turn(a: tuple, b: tuple, le: float, ns: float, g0: float, g1: float, want: float, frames: dict,
+          fps: int) -> tuple[tuple, tuple]:
+    """A breath between two thoughts that had words between them (g0..g1, left out): `want` seconds of the speaker's
+    own silence, or what there is of it, split where the picture matches best. Never less than was there."""
+    clear = 0.12                                       # stay this far from the left-out words
+    after = max(a[1] - le, min(want, g0 - clear - le))
+    before = max(ns - b[0], min(want, ns - g1 - clear))
+    total = min(want, after + before)
+    if total <= (a[1] - le) + (ns - b[0]) + 0.05:
+        return a, b
+    best = None
+    for tail in np.arange(max(a[1] - le, total - before), min(after, total - (ns - b[0])) + 1e-6, 1 / fps):
+        t1, t2 = le + tail, ns - (total - tail)
+        fa, fb = frames.get(round(t1 * fps)), frames.get(round(t2 * fps))
+        cost = 0.0 if fa is None or fb is None else float(np.abs(fa - fb).mean())
+        cost -= 0.5 * min(tail, 0.5)                   # the beat belongs after the thought that just ended
+        if best is None or cost < best[0]:
+            best = (cost, t1, t2)
+    return ((a[0], best[1]), (best[2], b[1])) if best else (a, b)
 
 
 def stretches(ids, sents: dict[int, dict]) -> list[tuple[float, float]]:
@@ -633,7 +659,8 @@ def _balance(ws: list[str]) -> int:
 # words that lean on the next one: a page never ends on them while there's a choice
 _DANGLES = WEAK | set("if he she we they you it who whose when where what how why which because while would could should "
                       "can will might must may can't won't don't didn't not wasn't isn't aren't weren't doesn't couldn't wouldn't shouldn't there's here's he's she's they're we're you're "
-                      "i've we've i'd i'll we'll going gonna every some any no more less than really also even as".split())
+                      "i've we've i'd i'll we'll going gonna every some any no more less than really also even as "
+                      "be been were have has had his their its these those".split())
 _OBJECTS = set("me him us them myself himself herself themselves".split())      # belong to the verb before them
 
 

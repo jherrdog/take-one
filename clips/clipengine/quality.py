@@ -668,7 +668,7 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
     back what still isn't the bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
     import shutil
     plan = dict(clip)
-    history, best, prev_fails = [], None, None
+    history, best, prev_fails, prev_fx = [], None, None, None
     for attempt in range(max_rerenders + 1):
         res = render(plan)
         qa = res.pop("_qa", {})
@@ -691,10 +691,10 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
             best = (rank, attempt, res, rep, saved, list(history))
         fx = [f for f in fixes_for(rep) if f != "loudness"]
         fails = sorted(c["id"] for c in rep["checks"] if c["level"] != "pass")
-        if history and best[1] != attempt and prev_fails == fails:
+        if history and best[1] != attempt and (prev_fails == fails or (fx and fx == prev_fx)):
             log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate): no better, stopping")
             break                     # the fix changed nothing that matters: don't spend another render
-        prev_fails = fails
+        prev_fails, prev_fx = fails, fx
         log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate)"
             + (f", fixing: {', '.join(fx)}" if fx and attempt < max_rerenders else ""))
         if not fx or attempt == max_rerenders:

@@ -176,6 +176,8 @@ All of these are in the code, with self-tests. Plan keys are in backticks.
   moment (`thumbnail_at`, seconds in the camera file) or the mood (`thumbnail_mood`: "smile" or "serious").
 - **Lip sync:** check it from movement in the finished file, against the camera's own sound. A still picture matches its
   neighbors and can read 1 to 2 frames off by chance.
+- Where lines are left out of an episode, a finished thought gets up to 0.75 s before the next one, from the host's own
+  silence there (`TURN_PAUSE`). A quarter second at every join is what makes talk sound assembled.
 
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 
