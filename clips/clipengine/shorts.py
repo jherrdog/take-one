@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -502,6 +503,7 @@ def _clean(w: str) -> str:
 CAP_MAX_PX = 1080 - 2 * 162
 
 
+@lru_cache(maxsize=4096)
 def _cap_px(text: str) -> float:
     """Width of a caption line in pixels as libass draws it (the quality gate's own measure)."""
     try:
@@ -536,135 +538,92 @@ def _balance(ws: list[str]) -> int:
     return min(range(1, len(ws)), key=lambda i: _break_cost(ws, i)) if len(ws) > 1 else 1
 
 
+# words that lean on the next one: a page never ends on them while there's a choice
+_DANGLES = WEAK | set("if he she we they you it who whose when where what how why which because while would could should "
+                      "can will might must may can't won't don't didn't not there's here's he's she's they're we're you're "
+                      "i've we've i'd i'll we'll going gonna every some any no more less than really also even as".split())
+_OBJECTS = set("me him us them myself himself herself themselves".split())      # belong to the verb before them
+
+
+def _page_break(a: dict, b: dict) -> float:
+    """How badly a caption reads when one page ends on a and the next starts on b."""
+    gap = b["s"] - a["e"]
+    if re.search(r"[.?!,;:]$", a["w"]):
+        return 0.0
+    bare, nxt = (re.sub(r"[^a-z0-9'-]", "", x["w"].lower()) for x in (a, b))
+    lean = 1.0 if gap < 0.28 else 0.85 if gap < 0.6 else 0.2         # only a real pause excuses it
+    cost = 1.2 - 4 * min(max(gap, 0.0), 0.25)
+    if bare in _DANGLES or _holds_on(a["w"]):
+        cost += 3.0 * lean
+    elif nxt in _OBJECTS:
+        cost += 3.0 * lean
+    elif nxt in _BREAK_BEFORE:
+        cost -= 0.5
+    return cost
+
+
 def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page: float = 0.0,
             two_lines_from: float = 0.0) -> list[list[dict]]:
-    """Caption pages that follow how he talks: break on punctuation and pauses; when a run is
-    too long, split it where he breathes (the biggest gap), never after a weak word."""
+    """Caption pages that follow how they talk. Every way of cutting the words into pages is weighed at once
+    (does it break where the phrase does, does it fit, is there time to read it), so one good break is never
+    bought with a bad one next to it."""
     ws = [w for w in words if re.sub(r"[^a-z']", "", w["w"].lower()) not in FILLERS]
-    runs, cur = [], []
-    for i, w in enumerate(ws):
-        cur.append(w)
-        nxt = ws[i + 1] if i + 1 < len(ws) else None
-        if re.search(r"[.?!,;:]$", w["w"]) or nxt is None or nxt["s"] - w["e"] > 0.28:
-            runs.append(cur)
-            cur = []
-    if cur:
-        runs.append(cur)
-
-    def fits(p):
-        return len(p) <= max_words and sum(len(x["w"]) + 1 for x in p) - 1 <= max_chars + 2
-
-    def split(run):
-        if fits(run):
-            return [run]
-        best, score = None, -9.0
-        for k in range(1, len(run)):
-            left, right = run[:k], run[k:]
-            gap = right[0]["s"] - left[-1]["e"]
-            bare = re.sub(r"[^a-z']", "", left[-1]["w"].lower())
-            sc = min(gap, 0.25) * 8 - (3 if bare in WEAK or _holds_on(left[-1]["w"]) else 0) - abs(len(left) - len(right)) * 0.9
-            if len(left) == 1 or len(right) == 1:
-                sc -= 2
-            if sc > score:
-                best, score = k, sc
-        return split(run[:best]) + split(run[best:])
-
-    out = []
-    for r in runs:
-        out += split(r)
-    # a one- or two-word page next to a close neighbour reads choppy: join them when it still fits
-    merged = []
-    for p in out:
-        if merged:
-            prev = merged[-1]
-            both = prev + p
-            gap = p[0]["s"] - prev[-1]["e"]
-            short = len(prev) <= 2 or len(p) <= 2
-            if (short and gap < 0.6 and not re.search(r"[.?!,;:]$", prev[-1]["w"]) and len(both) <= max_words + 1
-                    and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2):
-                merged[-1] = both
-                continue
-        merged.append(p)
-    # a page on screen for under min_page (fast talk, tight jump cuts) can't be read: join it to the
-    # next page, or the one before, when the result still fits on one line
+    if not ws:
+        return []
     min_page = max(min_page, MIN_PAGE)
 
-    def shown(i, pages):
-        end = pages[i + 1][0]["s"] if i + 1 < len(pages) else pages[i][-1]["e"] + 0.45
-        return min(end, pages[i][-1]["e"] + 0.45) - pages[i][0]["s"]
+    def page(i: int, j: int) -> float | None:
+        """Cost of showing words i..j-1 as one page; None when it can't be done."""
+        p = ws[i:j]
+        n, texts = len(p), [x["w"] for x in p]
+        text = " ".join(texts)
+        cost = 0.8                                                   # fewer page flips are calmer
+        if n > 1:
+            for a, b in zip(p, p[1:]):
+                gap = b["s"] - a["e"]
+                if gap > 0.6:
+                    return None                                      # the words after a pause wait for it
+                cost += 5 * max(0.0, gap - 0.28)
+                if re.search(r"[.?!]$", a["w"]):
+                    cost += 5
+                elif re.search(r"[,;:]$", a["w"]):
+                    cost += 1.0
+            if not (len(text) <= max_chars + 2 or (n <= max_words + 3 and _cap_px(text) <= CAP_MAX_PX)):
+                if p[0]["s"] < two_lines_from or n > 2 * max_words:  # the headline is still up: one line only
+                    return None
+                k = _balance(texts)
+                lines = [" ".join(texts[:k]), " ".join(texts[k:])]
+                if max(map(len, lines)) > max_chars + 2 and max(map(_cap_px, lines)) > CAP_MAX_PX:
+                    return None
+                cost += 0.9
+            cost += 0.4 * max(0, n - max_words - 1)
+        elif not re.search(r"[.?!,;:]$", texts[0]):
+            cost += 1.0                                              # one word alone reads choppy
+        end = p[-1]["e"] + 0.45
+        if j < len(ws):
+            end = min(end, ws[j]["s"])
+        d = end - p[0]["s"]
+        need = max(min_page if n > 1 else min_page * 0.7, n / 6.0)
+        if d < need:
+            cost += 3 + 12 * (need - d)                              # gone before it's read
+        return cost + 0.6 * max(0.0, d - 2.8)
 
-    def joinable(p, q):
-        # one line when it fits; else two balanced lines (only for pages too quick to read alone)
-        both = p + q
-        if re.search(r"[.?!]$", p[-1]["w"]) and len(p) > 1 and len(q) > 1:
-            return False                     # never run two sentences into one page
-        if len(both) <= max_words + 2 and sum(len(x["w"]) + 1 for x in both) - 1 <= max_chars + 2:
-            return True
-        if len(both) <= max_words + 3 and _cap_px(" ".join(x["w"] for x in both)) <= CAP_MAX_PX:
-            return True                      # still one line: measured, it fits the frame
-        if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
-            return False
-        k = _balance([x["w"] for x in both])
-        lines = [" ".join(x["w"] for x in part) for part in (both[:k], both[k:])]
-        return len(both) <= 2 * max_words and (max(map(len, lines)) <= max_chars + 2
-                                               or max(map(_cap_px, lines)) <= CAP_MAX_PX)     # measured: it fits
-
-    def readable(merged):
-        changed = True
-        while changed:
-            changed = False
-            for i in range(len(merged)):
-                n = len(merged[i])
-                d = shown(i, merged)
-                if d >= (min_page if n > 1 else min_page * 0.7) and n / max(0.01, d) <= 6.0:
+    best: list[tuple[float, int]] = [(0.0, 0)] + [(1e9, 0)] * len(ws)
+    for j in range(1, len(ws) + 1):
+        for i in range(max(0, j - 2 * max_words), j):
+            c = page(i, j)
+            if c is None:
+                if j - i > 1:
                     continue
-                if i + 1 < len(merged) and joinable(merged[i], merged[i + 1]) \
-                        and merged[i + 1][0]["s"] - merged[i][-1]["e"] < 0.6:
-                    merged[i:i + 2] = [merged[i] + merged[i + 1]]
-                elif i > 0 and joinable(merged[i - 1], merged[i]) and merged[i][0]["s"] - merged[i - 1][-1]["e"] < 0.6:
-                    merged[i - 1:i + 1] = [merged[i - 1] + merged[i]]
-                else:
-                    continue
-                changed = True
-                break
-        return merged
-
-    # tidying can leave a page too quick to read: checked again after it
-    return readable(_tidy_ends(readable(merged), max_words, max_chars, two_lines_from))
-
-
-_DANGLES = WEAK | {"if", "he", "she", "we", "they", "you", "it", "who", "when", "because", "would", "could", "there's"}
-
-
-def _tidy_ends(pages: list[list[dict]], max_words: int, max_chars: int, two_lines_from: float) -> list[list[dict]]:
-    """No page ends on a word that leans on the next one ("wasn't sure if" / "I could do it."): it moves over to
-    the phrase it belongs to, when that still fits and the words are said close together."""
-    def fits(p):
-        ws = [x["w"] for x in p]
-        if len(ws) <= max_words + 3 and _cap_px(" ".join(ws)) <= CAP_MAX_PX:
-            return True
-        k = _balance(ws)
-        return (p[0]["s"] >= two_lines_from and len(ws) <= 2 * max_words
-                and max(len(" ".join(ws[:k])), len(" ".join(ws[k:]))) <= max_chars + 2)
-    def ends(p):
-        return bool(re.search(r"[.?!,;:]$", p[-1]["w"]))
-    out = [list(p) for p in pages]
-    i = 0
-    while i < len(out) - 1:
-        a, b = out[i], out[i + 1]
-        n = 0
-        while (n < min(3, len(a)) and not re.search(r"[.?!,;:]$", a[-1 - n]["w"])
-               and re.sub(r"[^a-z']", "", a[-1 - n]["w"].lower()) in _DANGLES):
-            n += 1
-        if n and n < len(a) and b[0]["s"] - a[-1]["e"] < 1.2 and fits(a[-n:] + b):
-            rest, before = a[:-n], out[i - 1] if i else None
-            if len(rest) > 1:
-                out[i], out[i + 1] = rest, a[-n:] + b
-            elif before and not ends(before) and rest[0]["s"] - before[-1]["e"] < 0.6 and fits(before + rest):
-                out[i - 1:i + 2] = [before + rest, a[-n:] + b]     # one word left over: back to its own phrase
-                continue
-        i += 1
-    return out
+                c = 9.0
+            c += best[i][0] + (_page_break(ws[j - 1], ws[j]) if j < len(ws) else 0.0)
+            if c < best[j][0]:
+                best[j] = (c, i)
+    out, j = [], len(ws)
+    while j:
+        out.append(ws[best[j][1]:j])
+        j = best[j][1]
+    return out[::-1]
 
 
 def _key_index(page: list[dict], keywords: set[str]) -> int | None:
