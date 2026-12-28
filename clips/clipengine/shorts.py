@@ -636,14 +636,25 @@ _DANGLES = WEAK | set("if he she we they you it who whose when where what how wh
 _OBJECTS = set("me him us them myself himself herself themselves".split())      # belong to the verb before them
 
 
-def _page_break(a: dict, b: dict) -> float:
-    """How badly a caption reads when one page ends on a and the next starts on b."""
+_CLAUSE = set("i i'm i've i'd i'll we we're we've you you're he he's she she's they they're it's there's".split())
+_OF_PAIR = set("kind kinds sort type lot lots bit couple rest most part one some out because".split())      # "kind of", never "kind / of"
+
+
+def _page_break(a: dict, b: dict, c: dict | None = None) -> float:
+    """How badly a caption reads when one page ends on a and the next starts on b (c: the word after b)."""
     gap = b["s"] - a["e"]
     if re.search(r"[.?!,;:]$", a["w"]):
         return 0.0
     bare, nxt = (re.sub(r"[^a-z0-9'-]", "", x["w"].lower()) for x in (a, b))
     lean = 1.0 if gap < 0.28 else 0.85 if gap < 0.6 else 0.2         # only a real pause excuses it
     cost = 1.2 - 4 * min(max(gap, 0.0), 0.25)
+    # "here's the thing is / I'm tired": the "is" belongs to what's before it when a whole new sentence follows
+    if bare in ("is", "was") and nxt in _CLAUSE:
+        return min(cost, 0.4)
+    if nxt in ("is", "was") and c is not None and re.sub(r"[^a-z']", "", c["w"].lower()) in _CLAUSE:
+        return cost + 3.0 * lean
+    if nxt == "of" and bare in _OF_PAIR:
+        return cost + 3.0 * lean
     if bare in _DANGLES or _holds_on(a["w"]):
         cost += 3.0 * lean
     elif nxt in _OBJECTS:
@@ -707,7 +718,7 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 if j - i > 1:
                     continue
                 c = 9.0
-            c += best[i][0] + (_page_break(ws[j - 1], ws[j]) if j < len(ws) else 0.0)
+            c += best[i][0] + (_page_break(ws[j - 1], ws[j], ws[j + 1] if j + 1 < len(ws) else None) if j < len(ws) else 0.0)
             if c < best[j][0]:
                 best[j] = (c, i)
     out, j = [], len(ws)

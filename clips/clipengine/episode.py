@@ -764,7 +764,7 @@ def sub_cues(words: list[dict]) -> list[list[dict]]:
                                     and (i == 0 or held or re.search(r"[.?!]$", words[i - 1]["w"]))):
                 cost += 4                                                # one word alone, unless it's all they said
             if j < n:
-                cost += 1.5 * _page_break(words[j - 1], words[j])
+                cost += 1.5 * _page_break(words[j - 1], words[j], words[j + 1] if j + 1 < n else None)
             if best[i][0] + cost < best[j][0]:
                 best[j] = (best[i][0] + cost, i)
     out, j = [], n
@@ -783,7 +783,7 @@ def sub_text(cue: list[dict]) -> str:
 
     def bad(k: int) -> float:
         a, b = (" ".join(w["w"] for w in x) for x in (cue[:k], cue[k:]))
-        return 50 * max(0, max(len(a), len(b)) - SUB_LINE) + abs(len(a) - len(b)) / 10 + 2 * _page_break(cue[k - 1], cue[k])
+        return 50 * max(0, max(len(a), len(b)) - SUB_LINE) + abs(len(a) - len(b)) / 10 + 2 * _page_break(cue[k - 1], cue[k], cue[k + 1] if k + 1 < len(cue) else None)
     if len(cue) < 2:
         return text
     k = min(range(1, len(cue)), key=bad)

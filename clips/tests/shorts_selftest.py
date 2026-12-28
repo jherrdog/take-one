@@ -43,7 +43,9 @@ assert all(len(p.split()) <= 8 for p in pages), pages
 _say = lambda t, step=0.24: [{"w": w, "s": i * step, "e": i * step + step - 0.03} for i, w in enumerate(t.split())]  # noqa: E731
 for _t2, _bad in (("I want you to teach me and tell me what I should do.", "teach | me"),
                   ("I basically took two weeks and built it all out.", "basically | took"),
-                  ("And here is the amazing thing about it all.", "the | amazing")):
+                  ("And here is the amazing thing about it all.", "the | amazing"),
+                  ("And here's the funny thing is I'm a night owl.", "| is"),
+                  ("I was not sure he would become the kind of cook that he is.", "kind | of")):
     _q = " | ".join(" ".join(x["w"] for x in p) for p in shorts.phrases(_say(_t2)))
     assert _bad not in _q, _q
 _q = shorts.phrases([{"w": "How", "s": 0, "e": 0.3}, {"w": "I", "s": 0.3, "e": 0.8}, {"w": "pause?", "s": 2.5, "e": 3.0}])
