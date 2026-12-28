@@ -716,25 +716,79 @@ def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray |
 
 # ---------- outputs ----------
 
-def srt(words_edit: list[dict], path: Path, offset: float) -> None:
+SUB_LINE = 42          # characters a subtitle line holds (the broadcast and streaming norm)
+SUB_MAX = 6.0          # seconds one subtitle may stay
+
+
+def sub_cues(words: list[dict]) -> list[list[dict]]:
+    """The words as subtitles: up to two lines each, broken where the phrases break, never one word left over.
+    Every way of cutting them is weighed at once, so a good break is never bought with a bad one next to it."""
+    from .shorts import _page_break
+    n = len(words)
+    best: list[tuple[float, int]] = [(0.0, 0)] + [(1e9, 0)] * n
+    for j in range(1, n + 1):
+        for i in range(j - 1, -1, -1):
+            c = words[i:j]
+            chars = len(" ".join(w["w"] for w in c))
+            d = c[-1]["e"] - c[0]["s"]
+            if len(c) > 1 and (chars > 2 * SUB_LINE - 4 or d > SUB_MAX):
+                break
+            cost = 1.0
+            for a, b in zip(c, c[1:]):
+                cost += 6 * max(0.0, b["s"] - a["e"] - 0.9)              # words after a real pause wait for it
+                if re.search(r"[.?!]$", a["w"]):
+                    # two whole short sentences may share one; the tail of one never runs into the next
+                    cost += 1.2 if i == 0 or re.search(r"[.?!]$", words[i - 1]["w"]) else 6.0
+            shown = (words[j]["s"] if j < n else c[-1]["e"] + 1.0) - c[0]["s"]
+            cost += 3 * max(0.0, 1.0 - shown) + 0.25 * max(0.0, chars / max(shown, 0.1) - 17)      # time to read it
+            held = i > 0 and c[0]["s"] - words[i - 1]["e"] > 0.9               # one word after a held pause lands alone
+            if len(c) == 1 and not (re.search(r"[.?!]$", c[0]["w"])
+                                    and (i == 0 or held or re.search(r"[.?!]$", words[i - 1]["w"]))):
+                cost += 4                                                # one word alone, unless it's all they said
+            if j < n:
+                cost += 1.5 * _page_break(words[j - 1], words[j])
+            if best[i][0] + cost < best[j][0]:
+                best[j] = (best[i][0] + cost, i)
+    out, j = [], n
+    while j:
+        out.append(words[best[j][1]:j])
+        j = best[j][1]
+    return out[::-1]
+
+
+def sub_text(cue: list[dict]) -> str:
+    """One subtitle's words, on two balanced lines when they don't fit on one."""
+    from .shorts import _page_break
+    text = " ".join(w["w"] for w in cue)
+    if len(text) <= SUB_LINE:
+        return text
+
+    def bad(k: int) -> float:
+        a, b = (" ".join(w["w"] for w in x) for x in (cue[:k], cue[k:]))
+        return 50 * max(0, max(len(a), len(b)) - SUB_LINE) + abs(len(a) - len(b)) / 10 + 2 * _page_break(cue[k - 1], cue[k])
+    if len(cue) < 2:
+        return text
+    k = min(range(1, len(cue)), key=bad)
+    return " ".join(w["w"] for w in cue[:k]) + "\n" + " ".join(w["w"] for w in cue[k:])
+
+
+def srt(words_edit: list[dict], path: Path, offset: float, opening: list[dict] | None = None) -> None:
+    """The episode's subtitles. opening: the cold open's words on its own clock, which starts the episode."""
     def ts(t):
-        ms = int(round((t + offset) * 1000))
+        ms = int(round(t * 1000))
         h, ms = divmod(ms, 3600000)
         m, ms = divmod(ms, 60000)
         s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-    cues, cur = [], []
-    for w in words_edit:
-        cur.append(w)
-        text = " ".join(x["w"] for x in cur)
-        if len(text) > 38 or re.search(r"[.?!]$", w["w"]):
-            cues.append(cur)
-            cur = []
-    if cur:
-        cues.append(cur)
+    main = [{**w, "s": w["s"] + offset, "e": w["e"] + offset} for w in words_edit]
+    cues = sub_cues(sorted(opening or [], key=lambda w: w["s"])) + sub_cues(main)
     lines = []
-    for i, c in enumerate(cues, 1):
-        lines += [str(i), f"{ts(c[0]['s'])} --> {ts(c[-1]['e'] + 0.15)}", " ".join(x["w"] for x in c), ""]
+    for i, c in enumerate(cues):
+        # up long enough to read, and gone before the next one starts
+        end = max(c[-1]["e"] + 0.3, c[0]["s"] + 1.0)
+        if i + 1 < len(cues):
+            end = min(end, cues[i + 1][0]["s"] - 0.04)
+        lines += [str(i + 1), f"{ts(c[0]['s'])} --> {ts(max(end, c[0]['s'] + 0.1))}", sub_text(c), ""]
     path.write_text("\n".join(lines))
 
 
@@ -1171,7 +1225,10 @@ def main(argv=None) -> int:
     master(joined, mix, episode)
 
     offset = hook_len + title_len
-    srt(words_edit, clips / "episode.srt", offset)
+    opening = [] if args.no_open or not co_meta.exists() else json.loads(co_meta.read_text()).get("words") or []
+    if hook_len and not opening:
+        print("  ! the cold open has no subtitles: it was made before its words were saved. Make it again to add them")
+    srt(words_edit, clips / "episode.srt", offset, opening)
     # LF-CHAPTERS: YouTube shows no chapters at all if one breaks its rules (0:00 first, 3+, 10 s+ each)
     yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, "Cold open")])
                                             + [(t + offset, n) for t, n in chapters_edit])

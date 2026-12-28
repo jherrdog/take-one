@@ -780,7 +780,9 @@ def main(argv=None) -> int:
          "[1:a]loudnorm=I=-14:TP=-1.0:LRA=14,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
          "-ar", "48000", "-movflags", "+faststart", "-t", f"{total:.3f}", str(final)])
-    (clips / "coldopen-made.json").write_text(json.dumps({"length": round(total, 2), "title_at": round(card_at, 2),
+    said = [{"w": x["w"], "s": round(x["s"] - b["start"] + p, 3), "e": round(x["e"] - b["start"] + p, 3)}
+            for p, b, _ in tl for x in tr["words"] if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]
+    (clips / "coldopen-made.json").write_text(json.dumps({"words": said,"length": round(total, 2), "title_at": round(card_at, 2),
                                                      "title_card": bool(title_lines),
                                                      "lines": [b["text"] for _, b, _ in tl]}, indent=1))
     print(f"wrote {final}")
