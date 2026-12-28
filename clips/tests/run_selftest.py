@@ -102,26 +102,43 @@ check("drip: clip 3 on day three", when_for("clip3.youtube", {"clip": 3}, ap) ==
 check("drip: the episode keeps its own time", when_for("episode.youtube", {}, ap) == "2099-01-01T09:00")
 check("a time already past means now", when_for("clip1.x", {"clip": 1, "at": "2001-01-01T00:00"}, ap) is None)
 print("ALL OK" if ok else "SOME FAILED")
-# a redone transcript that splits sentences differently: the plans' sentence ids follow the words
+# a redone transcript that splits sentences differently: the plans' sentence ids follow the WORDS
+# (studio test 12-28: "My" moved from before a pause to after it, which joined two sentences)
 import tempfile as _tf, json as _json
 from pathlib import Path as _P
 from clipengine import run as _run
+from clipengine.transcribe import sentences as _sents
+
+
+def _tr(spec):
+    ws = [{"w": w, "s": s, "e": s + 0.3} for w, s in spec]
+    return {"words": ws, "sentences": _sents(ws)}
+
+
+_old = _tr([("Gone", 0.0), ("in", 0.4), ("a", 0.8), ("flash.", 1.2), ("My", 1.6), ("car", 4.0), ("is", 4.4),
+            ("fixed.", 4.8), ("A", 6.0), ("lot", 6.4), ("of", 6.8), ("doubts.", 7.2), ("Yes.", 9.0)])
+_new = _tr([("Gone", 0.0), ("in", 0.4), ("a", 0.8), ("flash.", 1.2), ("My", 3.6), ("car", 4.0), ("is", 4.4),
+            ("fixed.", 4.8), ("A", 6.0), ("lot", 6.4), ("of", 6.8), ("doubts.", 7.2), ("Yes.", 9.0)])
+_txt = lambda tr, i: next(x["text"] for x in tr["sentences"] if x["id"] == i)
+_my = next(x["id"] for x in _old["sentences"] if x["text"].startswith("My"))
+_doubt = next(x["id"] for x in _old["sentences"] if "doubts" in x["text"])
+assert len(_old["sentences"]) != len(_new["sentences"]), "the test needs the split to change"
 _root = _P(_tf.mkdtemp()) / "Ep"
 (_root / "Clips").mkdir(parents=True)
-_old = [{"id": 1, "s": 0.0, "e": 2.0, "text": "A b."}, {"id": 2, "s": 2.5, "e": 4.0, "text": "My"},
-        {"id": 3, "s": 6.0, "e": 8.0, "text": "car is fixed."}, {"id": 4, "s": 9.0, "e": 10.0, "text": "Yes."}]
-_new = [{"id": 1, "s": 0.0, "e": 2.0, "text": "A b."}, {"id": 2, "s": 5.9, "e": 8.0, "text": "My car is fixed."},
-        {"id": 3, "s": 9.0, "e": 10.0, "text": "Yes."}]
-(_root / "Clips" / "moments.json").write_text(_json.dumps({"clips": [{"start_sentence": 3, "end_sentence": 4,
+(_root / "Clips" / "moments.json").write_text(_json.dumps({"clips": [{"start_sentence": _my, "end_sentence": _doubt,
                                                                        "start": 6.5}]}))
-(_root / "Clips" / "episode.json").write_text(_json.dumps({"drop_sentences": [4], "chapters": [[1, "Intro"], [4, "End"]]}))
-assert _run.remap_plans(_root, _old, _new, log=lambda *a: None) == 4
+(_root / "Clips" / "coldopen.json").write_text(_json.dumps({"bites": [{"s": _doubt, "e": _doubt}]}))
+(_root / "Clips" / "episode.json").write_text(_json.dumps({"drop_sentences": [_doubt], "chapters": [[1, "Intro"]]}))
+_run.remap_plans(_root, _old, _new, log=lambda *a: None)
 _m = _json.loads((_root / "Clips" / "moments.json").read_text())["clips"][0]
+_b = _json.loads((_root / "Clips" / "coldopen.json").read_text())["bites"][0]
 _e = _json.loads((_root / "Clips" / "episode.json").read_text())
-assert (_m["start_sentence"], _m["end_sentence"], _m["start"]) == (2, 3, 6.5), _m
-assert _e["drop_sentences"] == [3] and _e["chapters"] == [[1, "Intro"], [3, "End"]], _e
-assert list((_root / "Leftovers").glob("*/moments.json")), "old plans not kept"
+assert _txt(_new, _m["start_sentence"]).startswith("My"), _m
+assert "doubts" in _txt(_new, _m["end_sentence"]) and _m["start"] == 6.5, _m
+assert _b["s"] == _b["e"] and "doubts" in _txt(_new, _b["s"]), _b            # never played twice
+assert all("doubts" in _txt(_new, i) for i in _e["drop_sentences"]), _e
+assert len(list((_root / "Leftovers").glob("*/*.json"))) == 3, "every plan kept, changed or not"
 assert _run.remap_plans(_root, _new, _new, log=lambda *a: None) == 0
-print("a redone transcript moves the plans' sentence ids with the words, old plans kept: ok")
+print("a redone transcript moves the plans' sentence ids with their words, every old plan kept: ok")
 
 sys.exit(0 if ok else 1)
