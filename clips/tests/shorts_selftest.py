@@ -29,6 +29,15 @@ _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False, "side": i in (0, 8)} fo
 _an = shorts.choose_angles(_sh, True, "tender")
 assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line gets camera B, but never the first line
 assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
+_w = {"x": 1300.0, "y": 0.0, "w": 1214, "h": 2160, "fx": 0.6}
+assert shorts.pull_view(-1, _w, 3840, 2160, 0.6) == (1300.0, 0.0, 1214)                # starts on the shot's own crop
+_x, _y, _v = shorts.pull_view(2, _w, 3840, 2160, 0.6)
+assert abs(_v - 2700) < 1 and _y < 0 <= _x <= 3840 - _v and abs((1300 + 0.6 * 1214 - _x) / _v - 0.6) < 0.01
+_g = [shorts.pull_view(u / 10, _w, 3840, 2160, 0.6)[2] for u in range(11)]
+assert _g == sorted(_g), "a pull-back never closes in again"
+_rm = [{**x, "room": i in (0, len(_sh) - 1)} for i, x in enumerate(_sh)]
+_ra = shorts.choose_angles(_rm, True, "lift")
+assert _ra[0] == _ra[-1] == 1 and shorts.choose_angles(_rm, False, "lift")[0] == 0   # showing the place: first or last too
 _se = {i: {"s": i * 3.0, "e": i * 3.0 + 1.5} for i in range(6)}
 assert shorts.stretches([3, 1, 2, 5, 9], _se) == [(3.0, 10.5), (15.0, 16.5)], "lines in a row are one stretch"
 assert shorts.stretches([5, [3.2, 4.1]], _se) == [(3.2, 4.1), (15.0, 16.5)], "part of a line, by its seconds"

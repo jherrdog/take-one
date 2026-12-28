@@ -400,6 +400,12 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
     return f"colorchannelmixer=rr={g[0]:.3f}:gg={g[1]:.3f}:bb={g[2]:.3f}"
 
 
+def room_look(look: str) -> str:
+    """Camera B's look for a shot that shows the room: skin and clothes still match camera A, but its shadows stay
+    as filmed (matching them to a camera facing a dark wall hides the very place that's being shown)."""
+    return look.split(",")[0] if look.startswith("colorchannelmixer=") else look
+
+
 # ---------------------------------------------------------------- HDR / log footage
 
 HDR_TRANSFERS = {"arib-std-b67": "HLG", "smpte2084": "HDR10/Dolby Vision (PQ)"}

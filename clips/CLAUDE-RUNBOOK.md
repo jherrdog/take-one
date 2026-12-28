@@ -83,11 +83,16 @@ After A or B (transcript.json and clips exist in the Clips folder):
    tender when not said). Each chapter's music builds and lands; it stops for each `emphasis` line but the last, or for
    the lines in `"hush": [ids]`, and comes back after (a tender short does the same). A pause over a second inside a `hold` line is silent too (in a short, its half-said caption waits with dots that arrive one by one), and
    the music comes back on the word that breaks it.
-   `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, and
+   `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, a request to the viewer ("teach me", "tell me"), and
    anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera
    that never sees their eyes takes turns of about 7 s, not 12.
    `"side": [ids]` (a short or the episode) shows those lines from camera B (`[start, end]` in seconds for part of a
-   line). Never in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
+   line). `"room": [ids]` shows them on camera B's WHOLE picture: use it whenever the host shows or talks about the
+   place ("this is my studio"), even first or last in a short (`"room_face": 0.65` puts the face that far across a short, to leave space for
+   what they show). `"pull_back": [id]` does the same and opens the picture up from the host to the whole place on
+   the line's last words: the payoff of "and I built this". `"pull_face"`: where the face
+   ends up across it. Once in a short at most. Look at camera B's full frame before writing any plan:
+   the best picture of the shoot can be there. Otherwise never B in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
    the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
    the camera file> --mac-dir <Mac folder>` (an unchanged picture is used again by itself, so changing only the opening,

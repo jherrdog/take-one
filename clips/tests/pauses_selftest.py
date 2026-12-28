@@ -141,6 +141,9 @@ if __name__ == "__main__":
 from clipengine.media import match_shadows
 assert match_shadows(15, 16) == "", "shadows that already match were changed"
 assert match_shadows(15, 30).startswith("curves="), "lifted shadows weren't matched"
+from clipengine.media import room_look
+assert room_look("colorchannelmixer=rr=1:gg=1," + match_shadows(15, 30)) == "colorchannelmixer=rr=1:gg=1", "the room stayed dark"
+assert room_look("") == ""
 print("camera B's shadows match the main camera: ok")
 
 # a word the transcript put before a long pause, when it was said after it, is never cut out as silence

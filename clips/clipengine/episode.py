@@ -30,7 +30,7 @@ import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import color_match, file_key, movavg, probe, run, shot_name, together
+from .media import color_match, file_key, movavg, probe, room_look, run, shot_name, together
 from .reframe import whole_track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
@@ -1085,8 +1085,10 @@ def main(argv=None) -> int:
     # said to the viewer: the plan's "lens" lines, and the line that leads up to each key line
     said = list(plan.get("lens") or []) + [i - k for i in plan.get("emphasis") or [] for k in (0, 1)]
     side_on = bool(b_src) and is_profile(b_src)
+    # "room" lines: camera B's whole picture, when the host is showing the place
+    room = stretches(plan.get("room"), by_id)
     nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0, B_SIDE if side_on else B_STAY,
-                        stretches(said, by_id), stretches(plan.get("side"), by_id))
+                        stretches(said, by_id), stretches(plan.get("side"), by_id) + room)
     if b_src:
         print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it"
               + (" (it sees the host from the side, so its turns are short)" if side_on else ""))
@@ -1099,7 +1101,10 @@ def main(argv=None) -> int:
         if sh["cam"] == "b":
             # the side camera is framed like the main one: off the empty desk and the floor, on the host
             fb = face_center(b_samples, sh["s"] + b_off, sh["e"] + b_off, b_src.width, b_src.height)
-            sh["crop"] = crop_for("medium", fb, b_src.width, b_src.height)
+            shows = sum(max(0.0, min(sh["e"], y) - max(sh["s"], x)) for x, y in room) > 0.5 * (sh["e"] - sh["s"])
+            sh["room"] = shows
+            sh["crop"] = (b_src.width // 2 * 2, b_src.height // 2 * 2, 0, 0) if shows else \
+                crop_for("medium", fb, b_src.width, b_src.height)
             sh["src_w"], sh["src_h"] = b_src.width, b_src.height
             continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
@@ -1138,7 +1143,8 @@ def main(argv=None) -> int:
         nf = round((sh["e"] - sh["s"]) * FPS)
         cw, ch, x, y = sh["crop"]
         vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
-        look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
+        look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
+        look = look and (room_look(look) if sh.get("room") else look) + ","
         # the last look sinks to black before the bright end card: a hard cut there breaks the moment
         soft = f",fade=t=out:st={max(0.0, nf / FPS - 0.5):.3f}:d=0.5" if i == len(shots) - 1 and not args.no_outro else ""
         cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),

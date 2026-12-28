@@ -40,16 +40,18 @@ broll ([{"at": sentence id or seconds, "video": path, "dur": s}]), look, voice, 
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
+import subprocess
 from functools import lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 
 from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, concat_line, file_key, run, text_key, together
+from .media import VideoInfo, concat_line, file_key, room_look, run, text_key, together
 from .reframe import track
 from .transcribe import FILLERS
 from .voice import soften_file, talk_gain_file
@@ -575,6 +577,57 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
          "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
 
 
+PULL_LEAD, PULL_TIME = 0.7, 0.9     # the picture opens up this long before the line's last word ends, over this long
+PULL_WIDE = 1.25                    # how much of the wide picture it ends on: its width as a share of the source's height
+
+
+def pull_view(u: float, win: dict, src_w: int, src_h: int, face_at: float) -> tuple[float, float, float]:
+    """The view at one moment of a pull-back (u: 0 = the shot's own crop, 1 = the place): (left, top, width) in
+    source pixels. The view is always 9:16, so once it's taller than the source there's black above and below."""
+    u = min(1.0, max(0.0, u))
+    u = u * u * (3 - 2 * u)
+    w1 = max(float(win["w"]), min(float(src_w), src_h * PULL_WIDE))
+    face = win["x"] + win["fx"] * win["w"]
+    x1 = min(max(0.0, face - face_at * w1), src_w - w1)
+    y1 = -max(0.0, w1 * H / W - src_h) * 0.4                    # a little above the middle: captions sit under it
+    w = win["w"] * (w1 / win["w"]) ** u
+    q = (w - win["w"]) / (w1 - win["w"]) if w1 > win["w"] else 0.0
+    return win["x"] + (x1 - win["x"]) * q, win["y"] + (y1 - win["y"]) * q, w
+
+
+def render_pull(vid: VideoInfo, src_t: float, n_frames: int, win: dict, starts: float, face_at: float, out: Path,
+                grade: str) -> None:
+    """One shot that opens up from the host to the whole place, `starts` seconds in: the reveal of "I built this"."""
+    import cv2
+    sw, sh, n = vid.width, vid.height, max(1, n_frames)
+    read = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, src_t):.3f}", "-i", str(vid.path), "-vf",
+                             f"{vid.look + ',' if vid.look else ''}fps={FPS}:start_time=0,scale={sw}:{sh}", "-frames:v", str(n),
+                             "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
+    write = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
+                              "-r", str(FPS), "-i", "-", "-vf", f"setsar=1{grade}", "-c:v", "libx264", "-preset", "veryfast",
+                              "-crf", "14", "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)], stdin=subprocess.PIPE)
+    rows, last = np.arange(H, dtype=np.float32), None
+    for i in range(n):
+        raw = read.stdout.read(sw * sh * 3)
+        if len(raw) == sw * sh * 3:
+            last = np.frombuffer(raw, np.uint8).reshape(sh, sw, 3)
+        if last is None:
+            break
+        x, y, w = pull_view((i / FPS - starts) / PULL_TIME, win, sw, sh, face_at)
+        s = W / w
+        f = cv2.warpAffine(last, np.float32([[s, 0, -x * s], [0, s, -y * s]]), (W, H), flags=cv2.INTER_AREA)
+        top, end = -y * s, (sh - y) * s
+        if top > 0.5 or end < H - 0.5:                          # its edges melt into the black instead of ending in a line
+            soft = min(110.0, 0.5 * max(top, H - end) + 1)
+            f = (f * np.clip(np.minimum((rows - top) / soft, (end - rows) / soft), 0, 1)[:, None, None]).astype(np.uint8)
+        write.stdin.write(f.tobytes())
+    write.stdin.close()
+    read.stdout.close()
+    read.wait()
+    if write.wait() or last is None:
+        raise RuntimeError(f"the pull-back shot at {src_t:.1f} s couldn't be made")
+
+
 GRADE = (",eq=contrast=1.05:saturation=1.04:gamma=0.99,"
          "colorbalance=rs=0.015:gs=0.005:bs=-0.02:rm=0.01:bm=-0.01,"
          "unsharp=5:5:0.35:5:5:0")
@@ -1083,7 +1136,9 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
         at += d
         first, last = i == 0, i == len(shots) - 1
         cur = out[-1] if out else 0
-        if first or last or sh["emph"] or (sh.get("lens") and not sh.get("side")):
+        if sh.get("room"):                        # the place itself is the point: even first or last
+            pick = 1
+        elif first or last or sh["emph"] or (sh.get("lens") and not sh.get("side")):
             pick = 0
         elif sh.get("side"):                      # the plan asked for it
             pick = 1
@@ -1415,7 +1470,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     start, end = pieces[0][0], pieces[-1][1]
     # they turn away on the first line: let the picture start on their eyes, silent until the first word
     sound_from = segs[0][0] if segs else 0.0
-    for v, off in sources:
+    # "room" lines are seen on camera B's whole picture: the host is showing the place (or looks into that camera)
+    pulls = stretches(clip.get("pull_back"), sents) if angle_b else []     # these open up to the whole place on the last word
+    room = stretches(clip.get("room"), sents) + pulls if angle_b else []
+    for v, off in [] if any(a - 0.1 <= sound_from + 0.3 <= b for a, b in room) else sources:
         if segs and off + 0.6 <= sound_from and sound_from + 1.1 <= off + v.duration:
             try:
                 lead = eye_lead(sound_from, [(t + off, y) for t, y in
@@ -1437,11 +1495,12 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     side = stretches(clip.get("side"), sents) if angle_b else []
     # "lens" lines (the personal ones) stay on the camera they look into, and so do held pauses
     lens = held + stretches(clip.get("lens"), sents) if angle_b else []
-    shots = shots_for(segs, emph + wide + side + lens)
+    shots = shots_for(segs, emph + wide + side + room + lens)
     for sh in shots:
         mid = (sh["s"] + sh["e"]) / 2
         sh["emph"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in emph)
-        sh["side"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in side)
+        sh["room"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in room)
+        sh["side"] = sh["room"] or any(x - 0.1 <= mid <= y + 0.2 for x, y in side)
         sh["lens"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in lens)
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
@@ -1506,7 +1565,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     def key(i):
         sh = shots[i]
         mid = (sh["s"] + sh["e"]) / 2
-        return angles[i], sh["emph"], any(x - 0.1 <= mid <= y + SETTLE for x, y in wide)
+        return angles[i], sh["emph"], sh.get("room"), any(x - 0.1 <= mid <= y + SETTLE for x, y in wide)
     take, i = {}, 0
     while i < len(shots):
         j = i
@@ -1538,10 +1597,21 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         win = window(cam_samples[k], t_from, t_to, vid, z0, cam_cx[k], head,
                      0.01 if show else home_face if k and home_face else None,
                      min(1.6, float(clip.get("wide_zoom") or 0)) if show else 0.0)
+        if k and sh.get("room"):
+            win = window(cam_samples[k], t_from, t_to, vid, 1.0, cam_cx[k], head, 0.01, 1.0)
+            vid = copy.copy(vid)
+            vid.look = room_look(vid.look or "")
+            # room_face: how far across the frame the face sits (0 to 1), to leave space for what they show
+            at = float(np.clip(win["x"] + (win["fx"] - float(clip.get("room_face") or win["fx"])) * win["w"], 0, vid.width - win["w"]))
+            moved = (win["x"] - at) / win["w"]
+            win.update(x=at, fx=win["fx"] + moved, px=float(np.clip(win["px"] + moved, 0, 1)))
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
-        jobs.append(partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
+        pull = [b for a, b in pulls if sh.get("room") and k and a - 0.1 <= (sh["s"] + sh["e"]) / 2 <= b + SETTLE]
+        jobs.append(partial(render_pull, vid, fa / FPS - off, nf, win, pull[0] - PULL_LEAD - fa / FPS,
+                            float(clip.get("pull_face") or clip.get("room_face") or 0.5), p, grade) if pull else
+                    partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
