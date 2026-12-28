@@ -28,6 +28,7 @@ phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywh
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 import sys
@@ -513,7 +514,7 @@ def ceiling(footage: dict) -> tuple[float, list[str]]:
 def score(checks: list[dict], footage: dict) -> dict:
     top, why = ceiling(footage)
     lost = sum(PENALTY[c["level"]] for c in checks)
-    est = max(1.0, round((top - lost) * 2) / 2)
+    est = max(1.0, math.floor((top - lost) * 2 + 1e-9) / 2)   # to the half point below: never rounded up past the top
     held = [c for c in checks if c["level"] == "fail" and c["id"] in BLOCKING]
     return {"score": est, "ceiling": top, "ceiling_why": why, "lost": round(lost, 1),
             "passed": all(c["level"] != "fail" for c in checks), "hold_back": bool(held),

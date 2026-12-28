@@ -13,7 +13,8 @@ tmp = Path(tempfile.mkdtemp())
 # 1. the score: estimates, capped by the footage
 ok = [{"id": "x", "label": "x", "level": "pass", "detail": ""}]
 assert quality.score(ok, {})["score"] == 6.5
-assert quality.score(ok, {"look": "studio", "voice": "mv7", "angles": [1, 2]})["score"] == 8.5
+st = quality.score(ok, {"look": "studio", "voice": "mv7", "angles": [1, 2]})
+assert st["score"] == 8.0 and st["score"] <= st["ceiling"], st   # top ~8.3: never rounded up past it
 assert quality.score([{"id": "badge", "label": "", "level": "fail", "detail": ""}], {})["hold_back"]
 print("score: ok")
 
