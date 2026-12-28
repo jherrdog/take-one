@@ -65,6 +65,9 @@ def main():
             assert abs(got - s.tempo_time(3.4, sp)) < 0.06, (ext, got)
     print("a line can play slower or faster, voice and picture together: ok")
 
+    assert s.clusters([(215.0, 217.0), (262.0, 264.0), (266.0, 270.0)]) == [(215.0, 217.0), (262.0, 270.0)]
+    assert s.clusters([(5.0, 6.0), (1.0, 2.0)]) == [(1.0, 6.0)], "pieces can come out of order"
+
     # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
     with tempfile.TemporaryDirectory() as tmp:
         sr, x = 8000, np.random.default_rng(1).normal(0, 1e-4, 8000 * 5)
@@ -84,6 +87,11 @@ def main():
     assert 0.3 <= s.eye_lead(10.0, [(t, 0.05 if t < 9.95 else 0.7) for t in ts]) <= 0.5
     assert s.eye_lead(10.0, [(t, 0.05) for t in ts]) == 0, "facing the lens already"
     assert s.eye_lead(10.0, [(t, 0.7) for t in ts]) == 0, "never faced the lens"
+    ey = lambda shut: [(round(9.6 + i / 15, 2), 0.0 if any(a <= 9.6 + i / 15 <= b for a, b in shut) else 0.9)  # noqa: E731
+                       for i in range(10)]
+    assert 0.25 <= s.blink_lead(10.0, ey([(9.98, 10.1)])) <= 0.35, "the first word lands on a blink"
+    assert s.blink_lead(10.0, ey([])) == 0, "eyes open already"
+    assert s.blink_lead(10.0, ey([(9.5, 10.1)])) == 0, "shut long before it too"
     print("a short opens on the speaker's eyes when they turn away on the first line: ok")
 
     # 2. the cut lands where the picture is the same on both sides

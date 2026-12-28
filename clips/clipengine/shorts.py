@@ -458,6 +458,18 @@ def _several_people(path: Path, lo: float, hi: float) -> bool:
     return bool(n) and float(np.median(n)) >= 2
 
 
+def clusters(segs: list[tuple[float, float]], apart: float = 10.0) -> list[tuple[float, float]]:
+    """The stretches of the recording a set of pieces really uses: what lies in a long gap between them is never
+    scanned (a first line from a minute earlier used to cost a scan of the whole minute)."""
+    out: list[tuple[float, float]] = []
+    for a, b in sorted(segs):
+        if out and a - out[-1][1] <= apart:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
     said = [(w["w"], w["s"], w["e"]) for w in words or [] if lo - 1 <= w["s"] <= hi + 1]      # who's talking decides whose face
@@ -1122,15 +1134,15 @@ def end_beat(segs: list[tuple[float, float]], words: list[dict], sources, beat: 
 SETTLE = 3.2       # the longest an ending waits for the speaker to face the lens again
 
 
-def lens_yaw(vid: VideoInfo, t0: float, t1: float, fps: float = 6.0) -> list[tuple[float, float | None]]:
-    """How far the speaker is turned from this camera at each moment (0 = facing it; None = no face seen)."""
+def _face_values(vid: VideoInfo, t0: float, t1: float, fps: float, value, width: int = 960) -> list[tuple[float, float | None]]:
+    """value(frame, face) at each moment of a stretch; None where no face is seen."""
     import subprocess
     try:
         import cv2
         from .reframe import YUNET
         if not YUNET.exists():
             return []
-        w, h = 960, int(960 * vid.height / vid.width) // 2 * 2
+        w, h = width, int(width * vid.height / vid.width) // 2 * 2
         raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t0):.3f}", "-t", f"{t1 - t0:.3f}", "-i",
                               str(vid.path), "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24",
                               "-"], capture_output=True).stdout
@@ -1144,9 +1156,23 @@ def lens_yaw(vid: VideoInfo, t0: float, t1: float, fps: float = 6.0) -> list[tup
         y = None
         if found is not None and len(found):
             b = max(found, key=lambda r: r[2] * r[3] * r[-1])
-            y = float((b[8] - (b[4] + b[6]) / 2) / max(1.0, abs(b[6] - b[4])))
+            y = value(f, b)
         out.append((t0 + i / fps, y))
     return out
+
+
+def lens_yaw(vid: VideoInfo, t0: float, t1: float, fps: float = 6.0) -> list[tuple[float, float | None]]:
+    """How far the speaker is turned from this camera at each moment (0 = facing it; None = no face seen)."""
+    return _face_values(vid, t0, t1, fps,
+                        lambda f, b: float((b[8] - (b[4] + b[6]) / 2) / max(1.0, abs(b[6] - b[4]))))
+
+
+def eyes_open(vid: VideoInfo, t0: float, t1: float, fps: float = 15.0) -> list[tuple[float, float | None]]:
+    """How open the speaker's eyes are at each moment (0 shut, 1 open)."""
+    import cv2
+    from .thumbnail import _eyes_open
+    return _face_values(vid, t0, t1, fps, lambda f, b: _eyes_open(cv2.cvtColor(np.ascontiguousarray(f), cv2.COLOR_BGR2GRAY),
+                                                                  b[4:14].reshape(5, 2), b[2]), width=1600)      # an eye is a few pixels in a small picture
 
 
 def settle_end(end: float, last_word: float, next_word: float | None, yaws: list[tuple[float, float | None]],
@@ -1322,6 +1348,21 @@ def eye_lead(first: float, yaws: list[tuple[float, float]], most: float = 0.5) -
     return round(lead, 2) if lead >= 0.2 else 0.0
 
 
+def blink_lead(first: float, eyes: list[tuple[float, float | None]], most: float = 0.35) -> float:
+    """How much earlier the picture may start when the first word lands on a blink: the first frame is what a
+    scroller judges, and it's also the cover until they press play. 0 when the eyes are open, or shut before it too."""
+    eyes = [(t, v) for t, v in eyes if v is not None]
+    if not any(first - 0.04 <= t <= first + 0.2 and v < 0.3 for t, v in eyes):
+        return 0.0
+    lead = 0.0
+    for t, v in sorted(((t, v) for t, v in eyes if first - most <= t < first), reverse=True):
+        if v >= 0.45:
+            lead = first - t
+        elif lead or first - t > 0.15:                       # shut again further back, or shut all along
+            break
+    return round(lead, 2) if lead >= 0.12 else 0.0
+
+
 def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], audio: Path, audio_offset: float,
                  words: list[dict], work: Path, out_dir: Path, name: str, log=print,
                  sentences: list[dict] | None = None, angle_b: list[tuple[VideoInfo, float]] | None = None,
@@ -1379,6 +1420,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             try:
                 lead = eye_lead(sound_from, [(t + off, y) for t, y in
                                               lens_yaw(v, sound_from - 0.55 - off, sound_from + 1.1 - off, 12.0)])
+                lead = lead or blink_lead(sound_from, [(t + off, y) for t, y in
+                                                       eyes_open(v, sound_from - 0.4 - off, sound_from + 0.25 - off)])
             except Exception as e:                # only a nicer opening: never a reason to stop
                 log(f"    (opening left as it was: {e})")
                 lead = 0.0
@@ -1425,12 +1468,12 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             mine = [(a, b) for a, b in segs if off - 0.01 <= a and b <= off + v.duration + 0.01]
             if not mine:
                 continue
-            lo = max(off, min(a for a, _ in mine) - 0.5)
-            hi = min(off + v.duration, max(b for _, b in mine) + 0.5)
-            tr = _cached_track(v.path, lo - off, hi - off, cdir,
-                               [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if lo <= w["s"] <= hi])
-            smp += [(t + off, d) for t, d in tr]
-            fnd += sum(1 for _, d in tr if d)
+            for g0, g1 in clusters(mine):
+                lo, hi = max(off, g0 - 0.5), min(off + v.duration, g1 + 0.5)
+                tr = _cached_track(v.path, lo - off, hi - off, cdir,
+                                   [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in words if lo <= w["s"] <= hi])
+                smp += [(t + off, d) for t, d in tr]
+                fnd += sum(1 for _, d in tr if d)
         smp.sort(key=lambda x: x[0])
         return smp, fnd
 
