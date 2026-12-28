@@ -131,6 +131,13 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
         if gap > LONG_GAP or dropped_between:
             cut_out = quietest(audio, a["e"] + KEEP_TAIL, 0.08, 0.12)
             cut_in = quietest(audio, b["s"] - KEEP_LEAD, 0.12, 0.08)
+            if dropped_between:
+                # the left-out words can run right up to the kept ones: never let their first or last sound in
+                gone = [w for w in words if w["s"] >= a["e"] - 0.01 and w["e"] <= b["s"] + 0.01 and w is not a and w is not b]
+                if gone and gone[0]["s"] - a["e"] < KEEP_TAIL + 0.1:
+                    cut_out = quietest(audio, a["e"], 0.04, max(0.03, min(0.12, gone[0]["s"] - a["e"] + 0.05)))
+                if gone and b["s"] - gone[-1]["e"] < KEEP_LEAD + 0.1:
+                    cut_in = quietest(audio, b["s"], 0.03, min(0.2, 0.4 * (b["e"] - b["s"])))
             if cut_in - cut_out > 0.12:
                 pieces.append({"s": cur_s, "e": cut_out})
                 cur_s = cut_in
@@ -178,11 +185,19 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
             aim = t + rng.uniform(6.5, 10.5)
             t = round(min(cands, key=lambda x: abs(x - aim)) * FPS) / FPS
             bounds.append(t)
+        # a line that matters gets its own framing, from its first word to its last
+        for es, ee in emphasis_times:
+            for t in (es - 0.06, ee + 0.3):
+                t = round(t * FPS) / FPS
+                if p["s"] + 0.7 < t < p["e"] - 0.7 and all(abs(t - x) > 0.7 for x in bounds):
+                    bounds.append(t)
+        bounds = sorted(bounds)
         bounds.append(p["e"])
         for a, b in zip(bounds, bounds[1:]):
             before = [w for w in words if w["e"] <= a + 0.05]
             shots.append({"s": a, "e": b, "jump": a == p["s"],
-                          "thought": not before or bool(re.search(r"[.?!]$", before[-1]["w"]))})
+                          "thought": not before or bool(re.search(r"[.?!]$", before[-1]["w"])),
+                          "breath": bool(before) and bool(re.search(r"[,;:]$", before[-1]["w"]))})
     # framing: alternate wide / medium; emphasis lines go tight
     look = ["wide", "medium"]
     k, held = 0, 0.0
@@ -191,7 +206,9 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
         prev = shots[i - 1] if i else None
         # the camera changes on a new thought, after the last one has had time to land. A cut inside a thought
         # keeps the framing: it was placed where the pose matches, so it needs no zoom to hide it.
-        if prev and not (tight and prev["frame"] != "tight") and (held < MIN_HOLD or not sh["thought"]) \
+        # (a very long sentence may change it at a comma, so one picture never sits there for half a minute)
+        turn = sh["thought"] or (sh["breath"] and held > 11.0)
+        if prev and not (tight and prev["frame"] != "tight") and (held < MIN_HOLD or not turn) \
                 and not (prev["frame"] == "tight" and not tight and sh["thought"]):
             sh["frame"], sh["same"] = prev["frame"], True
             held += sh["e"] - sh["s"]
@@ -440,6 +457,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for es, ee in emphasis_edit:
         rel = [w for w in words_edit if w["s"] >= es - 0.02 and w["e"] <= ee + 0.02]
         pg = captions.pages(rel, max_words=5, max_chars=30)
+        if len(pg) > 1 and len(pg[-1]) == 1 and sum(len(w["w"]) + 1 for w in pg[-2] + pg[-1]) <= 34:
+            pg[-2:] = [pg[-2] + pg[-1]]                 # never one word alone at the end of a line that matters
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else min(total, page[-1]["e"] + 0.45)
             # the whole phrase, still: no word-by-word flashing

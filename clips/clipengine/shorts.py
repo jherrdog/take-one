@@ -135,6 +135,9 @@ PAUSE_MAX = {"tender": 0.95, "tension": 0.75, "lift": 0.55}
 PAUSE_SHARE = 0.2       # of every second over max_gap, this much is kept
 
 
+POSE_MATCH = 1.2        # mean grey-level difference (0-255) of the whole small picture above which a cut shows
+
+
 def pose_frames(sources, lo: float, hi: float, fps: int = 15):
     """Small grey frames of the recording between lo and hi: {frame number at `fps`: picture}."""
     from .media import gray_frames
@@ -176,14 +179,19 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
                 t1, t2 = le + (k - lead), ns - lead
                 if t2 - t1 < 0.08 or k > gap:
                     continue
+                seen = 0.0
                 cost = abs(k - keep) * 4 + abs(lead - 0.12)      # without pictures: keep the beat after the words
                 fa, fb = (frames or {}).get(round(t1 * fps)), (frames or {}).get(round(t2 * fps))
                 if fa is not None and fb is not None:
                     d = np.abs(fa - fb)
+                    seen = float(d.mean())
                     cost += float(d.mean()) + 0.15 * float(np.percentile(d, 98))
                 if best is None or cost < best[0]:
-                    best = (cost, t1, t2)
-        if best:
+                    best = (cost, t1, t2, seen)
+        if best and best[3] > POSE_MATCH and gap - keep < 0.9:
+            # hands or head on the move all through a shortish pause: no cut would hide, so let it play
+            out[i], out[i + 1] = (a0, ns - LEAD), (ns - LEAD, b1)
+        elif best:
             out[i], out[i + 1] = (a0, best[1]), (best[2], b1)
     return out
 
@@ -332,14 +340,14 @@ WALL_SAT, WALL_DIM = 0.5, 0.86
 
 
 def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: float, out: Path,
-                grade: str, calm_wall: bool = False) -> None:
+                grade: str, calm_wall: bool = False, z0: float = 1.0) -> None:
     """One shot: crop the window, then a slow eased push (zoom 1 -> z1, anchored at the top of
     his cap and the middle of his face so nothing ever gets cut), scaled to 1080x1920."""
     n = max(1, n_frames)
     if z1 <= 1.0005:
         zexpr = "1"
     else:
-        zexpr = f"1+{z1 - 1:.5f}*(on/{n})"   # linear push: steady, like a slider
+        zexpr = f"{z0:.5f}+{z1 - z0:.5f}*(on/{n})"   # linear push: steady, like a slider
     px, py = win["px"], win["py"]
     # zoompan moves in whole input pixels: give it ~1.6x the output size so a slow push is smooth
     k = max(1.0, 1.6 * W / win["w"])
@@ -736,6 +744,34 @@ def stillest_moment(video: Path, t0: float, t1: float) -> float:
     return t0 + int(np.argmin(score)) / 10
 
 
+def cover_moment(video: Path, length: float, fallback: float, step: float = 0.4) -> float:
+    """The best face anywhere in the clip for its cover: turned to us, sharp, not mid-word. The end of a clip is
+    often a turned head or a reach for the desk, so the last second is only the fallback (no face found)."""
+    import subprocess
+    try:
+        from PIL import Image
+        from .thumbnail import score_frame
+        w, h = 540, 960
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-t", f"{max(0.5, length - 0.1):.2f}", "-vf",
+                              f"fps={1 / step:.3f},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             capture_output=True).stdout
+        fr = np.frombuffer(raw[:len(raw) // (w * h * 3) * w * h * 3], np.uint8).reshape(-1, h, w, 3)
+        best = (0.0, None)
+        for i, f in enumerate(fr):
+            d: dict = {}
+            sc, box = score_frame(Image.fromarray(f), d)
+            if box and d["facing"] > 0.45:
+                sc *= 0.4 + 0.6 * d["facing"]
+                if sc > best[0]:
+                    best = (sc, i * step)
+        if best[1] is None:
+            return fallback
+        # the calmest frame right around it, so a blink or a blur a tenth of a second away isn't the one kept
+        return stillest_moment(video, best[1] - 0.1, best[1] + 0.2)
+    except Exception:
+        return fallback
+
+
 def make_cover(video: Path, t: float, words: str, out: Path, cdir: Path) -> None:
     """Cover picture for the post (Reels/TikTok grid, Shorts picker): a clean frame of him from the
     end beat (usually a real smile), the hook in the show's poster type, and the badge."""
@@ -793,20 +829,28 @@ def split_for_angles(shots: list[dict], words: list[dict], min_len: float = 2.6)
     return out
 
 
-def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
+def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]:
     """Camera A (eye level, he talks to you) is home. Camera B (30-45 degrees) comes in for a new thought
     after he has held A for a while, and never for the opening line, an emphasis line or the last line:
-    those are said to the viewer, so they belong on the lens he is looking into. B never runs long."""
+    those are said to the viewer, so they belong on the lens he is looking into. B never runs long.
+    A tender clip is told to one person: B is one or two short looks (a fifth of it at most), and never in the
+    last third, where the point lands."""
     if not two_cam:
         return [0] * len(shots)
-    out, on_a, on_b = [], 0.0, 0.0
+    tender = mood == "tender"
+    hold_a = 7.0 if tender else 3.0
+    whole = sum(x["e"] - x["s"] for x in shots)
+    out, on_a, on_b, all_b, at = [], 0.0, 0.0, 0.0, 0.0
     for i, sh in enumerate(shots):
         d = sh["e"] - sh["s"]
+        at += d
         first, last = i == 0, i == len(shots) - 1
         cur = out[-1] if out else 0
         if first or last or sh["emph"]:
             pick = 0
-        elif cur == 0 and on_a >= 3.0 and d >= 2.0:
+        elif tender and (all_b + d > 0.2 * whole or at > 0.67 * whole):
+            pick = 0
+        elif cur == 0 and on_a >= hold_a and d >= 2.0:
             pick = 1
         elif cur == 1 and (on_b >= 4.5 or d > 7.0):
             pick = 0
@@ -816,6 +860,7 @@ def choose_angles(shots: list[dict], two_cam: bool) -> list[int]:
             on_a, on_b = (on_a + d if cur == 0 else d), 0.0
         else:
             on_b, on_a = (on_b + d if cur == 1 else d), 0.0
+            all_b += d
         out.append(pick)
     return out
 
@@ -987,7 +1032,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     two_cam = bool(angle_b)
     if two_cam:
         shots = split_for_angles(shots, words)
-    angles = choose_angles(shots, two_cam)
+    angles = choose_angles(shots, two_cam, str(clip.get("mood") or ""))
     look = look or clip.get("look") or ("studio" if two_cam else "phone")
     grade, calm = LOOKS.get(look, LOOKS["phone"])
     if clip.get("calm_wall") is not None:
@@ -1030,8 +1075,27 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     people_mode = any(d and len(d) > 3 for _, d in cam_samples[0])
     if people_mode:
         shots = split_at_speakers(shots, cam_samples[0])
-        angles = choose_angles(shots, two_cam)
+        angles = choose_angles(shots, two_cam, str(clip.get("mood") or ""))
         log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
+
+    # shots in a row on the same camera and framing are one take to the viewer: one window and one push that
+    # carries on through the cuts. (A push that starts again at each cut makes even a matched cut jump.)
+    def key(i):
+        sh = shots[i]
+        mid = (sh["s"] + sh["e"]) / 2
+        return angles[i], sh["emph"], any(x - 0.1 <= mid <= y + SETTLE for x, y in wide)
+    take, i = {}, 0
+    while i < len(shots):
+        j = i
+        while j + 1 < len(shots) and key(j + 1) == key(i):
+            j += 1
+        whole = max(0.04, sum(x["e"] - x["s"] for x in shots[i:j + 1]))
+        at = 0.0
+        for k in range(i, j + 1):
+            d = shots[k]["e"] - shots[k]["s"]
+            take[k] = (shots[i]["s"], shots[j]["e"], whole, at / whole, min(1.0, (at + d) / whole))
+            at += d
+        i = j + 1
 
     parts, remap, pos, home_face = [], [], 0.0, None
     for i, sh in enumerate(shots):
@@ -1042,17 +1106,18 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         z0 = float(clip.get("emph_zoom") or EMPH_ZOOM) if sh["emph"] else BASE_ZOOM
         d = nf / FPS
         pmax = float(clip["push"]) if clip.get("push") is not None else PUSH
-        push = pmax * min(1.0, d / 6.0) if not sh["emph"] else min(0.03, pmax) * min(1.0, d / 4.0)
+        t_from, t_to, whole, p_from, p_to = take[i]
+        push = pmax * min(1.0, whole / 6.0) if not sh["emph"] else min(0.03, pmax) * min(1.0, whole / 4.0)
         k = angles[i]
         vid, off = source(fa / FPS, fb / FPS, k)
         head = float(clip.get("headroom") or HEADROOM)
         show = any(x - 0.1 <= (sh["s"] + sh["e"]) / 2 <= y + SETTLE for x, y in wide)
-        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k], head,
+        win = window(cam_samples[k], t_from, t_to, vid, z0, cam_cx[k], head,
                      0.01 if show else home_face if k and home_face else None)
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
-        render_shot(vid, fa / FPS - off, nf, win, 1 + push, p, grade, calm)
+        render_shot(vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from)
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
@@ -1153,7 +1218,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     _hit_loudness(final, cdir)
     thumb = out_dir / f"{name}.jpg"
     end_t = cw[-1]["e"] + 0.2 if cw else 0.3
-    make_cover(video, stillest_moment(video, min(end_t, length - 0.6), length - 0.1), clip.get("hook") or clip.get("title") or "", thumb, cdir)
+    make_cover(video, cover_moment(video, length, stillest_moment(video, min(end_t, length - 0.6), length - 0.1)), clip.get("hook") or clip.get("title") or "", thumb, cdir)
     log(f"    {sum(b - a for a, b in pieces):.1f}s of talk -> {length:.1f}s, {len(segs)} pieces, {len(parts)} shots")
     return {**clip, "file": final.name, "thumbnail": thumb.name, "length": round(length, 2),
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),

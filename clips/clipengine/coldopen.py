@@ -436,13 +436,13 @@ def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift"
         d = min(m["span"], end_at - t)
         x = min(1.0, t / peak_at)                     # 0 -> 1 as the story builds
         for p in ch[1:4]:
-            sc.note(t, d + 0.1, p, int(44 + 26 * x), STRINGS)
+            sc.note(t, d + 0.1, p, int(52 + 20 * x), STRINGS)
         sc.note(t, d + 0.1, ch[0] - 12, int(40 + 24 * x), CELLO)
         step = 0.75 if x < 0.45 else 0.375            # movement: the figure picks up once the story turns
         fig = [ch[2] + 12, ch[4] + 12, ch[3] + 12, ch[4] + 12]
         tt, n = t, 0
         while tt < t + d - 0.05:
-            sc.note(tt, step * 1.8, fig[n % 4], int(48 + 16 * x) - (5 if n % 2 else 0), PIANO)
+            sc.note(tt, step * 1.8, fig[n % 4], int(55 + 12 * x) - (5 if n % 2 else 0), PIANO)
             tt += step
             n += 1
         if m["pulse"] and x >= 0.5:                   # a low pulse under the build, never under the first lines
@@ -452,7 +452,7 @@ def story_score(length: float, peak_at: float, end_at: float, mood: str = "lift"
                 tt += m["pulse"]
         t += d
         k += 1
-    sc.ramp(0, peak_at, STRINGS, 55, 100)
+    sc.ramp(0, peak_at, STRINGS, 78, 104)       # present from the first line: a build needs somewhere to start
     # the landing: the home chord on the last word, held and swelling, then gone
     home, land = CHORDS[m["home"]], max(0.0, end_at - 0.05)
     hold = max(0.6, length - land + 0.3)
