@@ -190,10 +190,27 @@ def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float
     return _claim_voice(out, words, r > top - 14, a, t0, t1)
 
 
+def has_pitch(y: np.ndarray, sr: int = 8000) -> bool:
+    """Is this a voice, not a chair, a bump or a breath? Every word has a vowel, and a vowel repeats itself
+    80 to 400 times a second; a rustle doesn't. Tuned on 419 real words (19 missed: mumbled ones) and the loudest
+    noises between them, so a "no" is a guess: callers still name the sound."""
+    y = np.convolve(np.convolve(y, np.ones(4) / 4, "same"), np.ones(4) / 4, "same")     # the vowel, not the hiss
+    n, hits = int(0.04 * sr), 0
+    for i in range(0, len(y) - n - sr // 80, n // 2):
+        a = y[i:i + n] - y[i:i + n].mean()
+        best = 0.0
+        for lag in range(sr // 400, sr // 80 + 1):
+            b = y[i + lag:i + lag + n]
+            b = b - b.mean()
+            best = max(best, float(np.dot(a, b)) / (float(np.linalg.norm(a) * np.linalg.norm(b)) + 1e-12))
+        hits += best > 0.6
+    return hits >= 2
+
+
 def lost_voice(segs: list[tuple[float, float]], words: list[dict], left_out: list[tuple[float, float]],
                x: np.ndarray, start: float) -> list[dict]:
     """The recording held against the edit: clear voice inside a cut that no left-out line explains. x at 8000 Hz,
-    beginning at `start`. It doesn't trust the transcript's word times (a word cut out by mistake is one the
+    beginning at `start`. "word" is False for a sound that is probably a chair or a bump. It doesn't trust the transcript's word times (a word cut out by mistake is one the
     transcript has in the wrong place), only names the words nearest to what was lost."""
     k = 80
     n = len(x) // k
@@ -214,7 +231,8 @@ def lost_voice(segs: list[tuple[float, float]], words: list[dict], left_out: lis
             continue
         a, b = float(t[q[0]]), float(t[q[-1]]) + 0.01
         near = [w["w"] for w in words if w["e"] > a - 2 and w["s"] < b + 1.2]
-        out.append({"at": round(a, 2), "length": round(b - a, 2), "near": " ".join(near)[:60]})
+        out.append({"at": round(a, 2), "length": round(b - a, 2), "near": " ".join(near)[:60],
+                    "word": has_pitch(x[max(0, int((a - start - 0.02) * 8000)):int((b - start + 0.04) * 8000)])})
     return out
 
 

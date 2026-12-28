@@ -137,6 +137,9 @@ _lost = s.lost_voice(_segs, _w, [], _x8, 0.0)
 assert len(_lost) == 1 and abs(_lost[0]["at"] - 4.6) < 0.1 and "pause?" in _lost[0]["near"], _lost
 assert s.lost_voice(_segs, _w, [(4.6, 5.1)], _x8, 0.0) == [], "a line left out on purpose isn't lost"
 assert s.lost_voice([(1.0, 5.2), (5.8, 7.1)], _w, [], _x8, 0.0) == []
+_x9 = np.where((np.arange(len(_x8)) / 8000 > 3.2) & (np.arange(len(_x8)) / 8000 < 3.8),
+               np.convolve(np.random.default_rng(5).normal(0, 0.12, len(_x8)), np.ones(6) / 6, "same"), _x8).astype(np.float32)
+assert [x["word"] for x in s.lost_voice(_segs, _w, [], _x9, 0.0)] == [False, True], "a loud rustle isn't a word, but is named"
 import tempfile as _tf  # noqa: E402
 from clipengine import quality as _q  # noqa: E402
 with _tf.TemporaryDirectory() as _d:
@@ -144,6 +147,9 @@ with _tf.TemporaryDirectory() as _d:
     _q.readme_episode(Path(_d), _lost)
     _r = (Path(_d) / "READ ME FIRST.md").read_text()
     assert "Words may be missing" in _r and "pause?" in _r
+    _q.readme_episode(Path(_d), [{**_lost[0], "word": False}])
+    _r = (Path(_d) / "READ ME FIRST.md").read_text()
+    assert "Words may be missing" not in _r and "probably a chair" in _r
     _q.readme_episode(Path(_d), [])
     _r = (Path(_d) / "READ ME FIRST.md").read_text()
     assert "Words may be missing" not in _r and _r.count("## The full episode") == 1

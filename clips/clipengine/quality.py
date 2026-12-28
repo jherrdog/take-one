@@ -353,6 +353,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
 
     # the recording against the edit: a word that was said but isn't in the short
     lost = (footage or {}).get("lost_voice")
+    lost = [x for x in lost if x.get("word", True)] if lost is not None else None
     if lost:
         checks.append(_ck("lost_words", "Every word that was said is there", "fail",
                           "clear voice was cut out near: " + "; ".join(f"\"{x['near']}\" ({x['at']:.1f} s)" for x in lost[:4])))
@@ -752,9 +753,13 @@ def readme_episode(out_dir: Path, lost: list[dict]) -> None:
     path = next((p for p in (out_dir / "QUALITY CHECK.md", out_dir / "READ ME FIRST.md") if p.exists()), out_dir / "READ ME FIRST.md")
     text = path.read_text(errors="ignore").split(EP_MARK)[0].rstrip() if path.exists() else \
         "<!-- made by the clip engine's quality check -->"
+    maybe = [x for x in lost if not x.get("word", True)]
+    lost = [x for x in lost if x.get("word", True)]
     said = ["✓ No words lost: the finished cut was held against the recording."] if not lost else \
         ["✗ **Words may be missing.** Clear voice was cut out of the episode near:"] + \
         [f"  - \"{x['near']}\" (at {int(x['at'] // 60)}:{x['at'] % 60:04.1f} in the recording)" for x in lost]
+    said += [f"- A sound was cut out near \"{x['near']}\" (at {int(x['at'] // 60)}:{x['at'] % 60:04.1f} in the recording): "
+             "probably a chair or a bump, not a word." for x in maybe]
     path.write_text(text + f"\n\n{EP_MARK}\n## The full episode\n\n" + "\n".join(said) + "\n")
 
 

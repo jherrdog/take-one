@@ -331,6 +331,7 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     except (OSError, ValueError):
         lost = None
     if lost is not None:
+        lost = [x for x in lost if x.get("word", True)]
         check("No words lost in the cuts", not lost,
               "; ".join(f"\"{x['near']}\" ({x['at']:.0f} s into the recording)" for x in lost[:5]) or "none")
     if video:

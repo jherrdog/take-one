@@ -846,7 +846,7 @@ def main(argv=None) -> int:
     lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
                       stretches(plan.get("drop_sentences"), {s["id"]: s for s in sents}), a8, 0.0)
     for x in lost:
-        print(f"   ! clear voice was cut out near \"{x['near']}\" ({x['at']:.1f} s)")
+        print(f"   ! {'clear voice' if x['word'] else 'a sound (probably not a word)'} was cut out near \"{x['near']}\" ({x['at']:.1f} s)")
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
     shots = plan_shots(pieces, words, emph_src)
