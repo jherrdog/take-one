@@ -42,7 +42,8 @@ assert count(ans) > count(base), "no answer in the pauses"
 assert count(co.story_score(20.0, 12.0, 18.0, "tender", [(9.0, 0.3)])) == count(base), "answered in a short pause"
 print("every mood (and an unknown one) composes: ok")
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 
 
 def tone(path, freq, db):

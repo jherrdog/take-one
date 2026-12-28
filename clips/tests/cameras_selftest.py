@@ -4,7 +4,6 @@ import datetime as dt
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,7 +26,8 @@ def video(path: Path, seconds: float, colour: str = "0x808080", brand: str = "",
     return path
 
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 try:
     # 1. which camera made a file
     sony = video(tmp / "C0001.MP4", 3, brand="XAVC")

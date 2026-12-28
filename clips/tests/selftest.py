@@ -2,7 +2,6 @@
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +12,8 @@ from clipengine.media import probe  # noqa: E402
 from clipengine.render import _write_wav  # noqa: E402
 from clipengine.sync import find_offset  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 sr = 48000
 rng = np.random.default_rng(0)
 # 40 s of bursty "speech-like" noise with a clap at 2 s

@@ -3,7 +3,6 @@ measures itself, and its checks catch too many words, small letters and a missin
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,7 +14,8 @@ assert th.spec_for({"problem": "Day 1", "answer": "Day 171"}) == {"problem": "Da
 assert th.word_count(th.spec_for({"problem": "Day 1", "answer": "Day 171"})) == 4
 print("words: ok")
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 vid = tmp / "v.mp4"
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=12",
                 "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(vid)], check=True)

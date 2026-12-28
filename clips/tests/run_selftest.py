@@ -7,7 +7,8 @@ says which; it then runs every step in order, pings once, and re-running does no
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 os.environ["HOME"] = str(home)
 os.environ["CLIPENGINE_NO_NOTIFY"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -191,7 +192,7 @@ _txt = lambda tr, i: next(x["text"] for x in tr["sentences"] if x["id"] == i)
 _my = next(x["id"] for x in _old["sentences"] if x["text"].startswith("My"))
 _doubt = next(x["id"] for x in _old["sentences"] if "doubts" in x["text"])
 assert len(_old["sentences"]) != len(_new["sentences"]), "the test needs the split to change"
-_root = _P(_tf.mkdtemp()) / "Ep"
+_root = _P(scratch()) / "Ep"
 (_root / "Clips").mkdir(parents=True)
 (_root / "Clips" / "moments.json").write_text(_json.dumps({"clips": [{"start_sentence": _my, "end_sentence": _doubt,
                                                                        "start": 6.5}]}))

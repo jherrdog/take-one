@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +16,8 @@ from clipengine import cues, episode, journey, moments, phones  # noqa: E402
 from clipengine.__main__ import NeedPhones, read_markers, resolve_inputs, start_after_clap  # noqa: E402
 from clipengine.render import _write_wav  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 os.environ["HOME"] = str(tmp / "home")
 (tmp / "home" / "Downloads").mkdir(parents=True)
 sr = 48000

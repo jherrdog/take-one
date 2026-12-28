@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -16,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from clipengine import coldopen, episode, publish, run as runner, shorts, thumbnail  # noqa: E402
 from clipengine.media import probe  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 SR = 48000
 
 

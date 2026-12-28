@@ -3,11 +3,11 @@ deletes, skips keys and locks, remembers the drive, --auto waits 20 h, and the t
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parents[1]
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 ws, drive = home / "Take One Studio", home / "Drive"
 (ws / "Settings").mkdir(parents=True)
 (ws / "Settings" / "studio.json").write_text("{}")

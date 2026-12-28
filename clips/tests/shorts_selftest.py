@@ -2,7 +2,6 @@
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -57,7 +56,8 @@ assert SHOW_NAME in ass and "different" in ass
 print("captions:", " | ".join(pages))
 
 # a tiny render: a 16:9 "camera" with a face-ish blob, audio, launch tag, badge
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 cam = tmp / "cam.mp4"
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={t + 2:.1f}",
                 "-f", "lavfi", "-i", f"sine=f=220:d={t + 2:.1f}", "-c:v", "libx264", "-preset", "ultrafast",

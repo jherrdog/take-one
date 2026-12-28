@@ -1,14 +1,14 @@
 """Checks for the quality gate (clipengine.quality): a bad short is caught, fixes change the plan, READ ME."""
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from clipengine import quality, shorts  # noqa: E402
 from clipengine.media import probe  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 
 # 1. the score: estimates, capped by the footage
 ok = [{"id": "x", "label": "x", "level": "pass", "detail": ""}]
