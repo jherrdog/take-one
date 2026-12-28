@@ -551,10 +551,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # letterbox bars for the whole cold open (not over the title card)
     for y in (0, H - BAR):
         L.append(f"Dialogue: 3,{captions._ts(0)},{captions._ts(card_at)},Box,,0,0,0,,{{\\pos(0,{y})\\p1}}m 0 0 l {W} 0 {W} {BAR} 0 {BAR}{{\\p0}}")
-    for pos, b in bites_tl:
-        rel = [{**x, "s": x["s"] - b["start"] + pos, "e": x["e"] - b["start"] + pos} for x in words
+    for n, (pos, b) in enumerate(bites_tl):
+        # never before its own shot: a hair's overlap with the last caption makes the player stack them
+        rel = [{**x, "s": max(pos, x["s"] - b["start"] + pos), "e": x["e"] - b["start"] + pos} for x in words
                if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]
         end_t = pos + (b["end"] - b["start"])
+        if n + 1 < len(bites_tl):
+            end_t = min(end_t, bites_tl[n + 1][0])      # shots are whole frames: a line can end a hair after its own
         if b.get("kw"):                     # big keyword text in place of rolling captions
             keys = {k.lower(): v for k, v in b["kw"].items()}
             hits = [(x["s"], keys[re.sub(r"[^a-z']", "", x["w"].lower())]) for x in rel
@@ -786,8 +789,8 @@ def main(argv=None) -> int:
          "[1:a]loudnorm=I=-14:TP=-1.0:LRA=14,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
          "-ar", "48000", "-movflags", "+faststart", "-t", f"{total:.3f}", str(final)])
-    said = [{"w": x["w"], "s": round(x["s"] - b["start"] + p, 3), "e": round(x["e"] - b["start"] + p, 3)}
-            for p, b, _ in tl for x in tr["words"] if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]
+    said = [{"w": x["w"], "s": round(x["s"] - b["start"] + p, 3), "e": round(x["e"] - b["start"] + p, 3), "bite": k}
+            for k, (p, b, _) in enumerate(tl) for x in tr["words"] if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]
     (clips / "coldopen-made.json").write_text(json.dumps({"words": said,"length": round(total, 2), "title_at": round(card_at, 2),
                                                      "title_card": bool(title_lines),
                                                      "lines": [b["text"] for _, b, _ in tl]}, indent=1))

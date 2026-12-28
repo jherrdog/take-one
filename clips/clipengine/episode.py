@@ -23,6 +23,7 @@ import re
 import subprocess
 import tempfile
 import wave
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -799,7 +800,13 @@ def srt(words_edit: list[dict], path: Path, offset: float, opening: list[dict] |
         s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
     main = [{**w, "s": w["s"] + offset, "e": w["e"] + offset} for w in words_edit]
-    cues = sub_cues(sorted(opening or [], key=lambda w: w["s"])) + sub_cues(main)
+    # each line of the opening comes from its own place in the talk: two of them never share a subtitle
+    cues = []
+    for _, line in groupby(sorted(opening or [], key=lambda w: w["s"]), key=lambda w: w.get("bite", 0)):
+        line = list(line)
+        line[-1] = {**line[-1], "w": re.sub(r"[,;:]$", ".", line[-1]["w"])}
+        cues += sub_cues(line)
+    cues += sub_cues(main)
     lines = []
     for i, c in enumerate(cues):
         # up long enough to read, and gone before the next one starts

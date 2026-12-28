@@ -248,6 +248,9 @@ def _cover(img: Image.Image, box: tuple | None, w: int, h: int, face_h: float, c
     return img.crop((left, top, left + w, top + h))
 
 
+ACCENT_GROW = 1.6       # how much bigger than the first line a short last line may get
+
+
 def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int, y: int, accent=None) -> tuple:
     """Draw up to 2 lines of huge outlined words; returns (bbox, cap height px)."""
     from PIL import ImageColor
@@ -270,9 +273,21 @@ def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int
         if best is None or size > best[0]:
             best = (size, way, f)
     size, lines, f = best
+    # the accent line is the word that sells it: when it's the shorter one, it grows toward the other's width
+    fonts = [f] * len(lines)
+    if accent_last and len(lines) == 2:
+        box = lambda ln, ft: d.textbbox((0, 0), ln, font=ft)                            # noqa: E731
+        width, first = (box(lines[0], f)[2] - box(lines[0], f)[0]), (box(lines[0], f)[3] - box(lines[0], f)[1])
+        big = size
+        while big + 8 <= size * ACCENT_GROW:
+            b = box(lines[1], ImageFont.truetype(str(DISPLAY_FILE), big + 8))
+            if b[2] - b[0] > width or first + 18 + b[3] - b[1] > max_h:
+                break
+            big += 8
+        fonts[1] = ImageFont.truetype(str(DISPLAY_FILE), big)
     stroke = max(6, size // 18)
     cy, top_all, cap = y, None, 0
-    for i, ln in enumerate(lines):
+    for i, (ln, f) in enumerate(zip(lines, fonts)):
         b = d.textbbox((0, 0), ln, font=f)
         fill = (accent or RED) if (accent_last and i == len(lines) - 1) else "#FFFFFF"
         d.text((x - b[0] + 6, cy - b[1] + 8), ln, font=f, fill="#000000")              # drop shadow

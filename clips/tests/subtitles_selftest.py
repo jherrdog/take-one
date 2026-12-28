@@ -42,6 +42,12 @@ for c in cues:
     assert len(text.split()) > 1 or text == "Yes.", ("a word left on its own", text)
     assert text.split()[-1].lower() not in {"a", "the", "and", "to", "of", "i"}, ("ends on a dangling word", text)
 assert " ".join(" ".join(c[2:]) for c in cues) == " ".join(w["w"] for w in opening + talk), "every word, in order"
+# two lines of the opening, taken from different places in the talk, never share a subtitle
+_two = [{**w, "bite": 0} for w in said("We open the garden this week,", 0.1)] + [{**w, "bite": 1} for w in said("I was not sure.", 1.7)]
+with tempfile.TemporaryDirectory() as d:
+    episode.srt(talk, Path(d) / "e.srt", 10.0, _two)
+    _c = [" ".join(b.split("\n")[2:]) for b in (Path(d) / "e.srt").read_text().strip().split("\n\n")]
+assert _c[:2] == ["We open the garden this week.", "I was not sure."], _c[:2]
 # a word held back for effect lands on its own, and never shares a subtitle with the next sentence
 held = said("How long should I") + said("wait? What are the things that I should try next?", 4.0)
 got = [" ".join(w["w"] for w in c) for c in episode.sub_cues(held)]
@@ -54,3 +60,13 @@ _w = [{"w": "And", "s": 1.0, "e": 1.5}, {"w": "so.", "s": 1.5, "e": 2.0}, {"w": 
 _h = heard_words(_w, [{"s": 1.2, "e": 2.1}], lambda t: t - 1.2)
 assert [w["w"] for w in _h] == ["And", "so."] and abs(_h[0]["s"]) < 1e-6, _h
 print("heard words: ok")
+# the opening's captions never overlap, even when a line's first word is timed a hair before its own shot
+from clipengine import coldopen  # noqa: E402
+_w = said("We open the garden this week.", 5.0)
+_v = said("It was not easy at all.", 9.0)
+_b = [{"start": 5.0, "end": _w[-1]["e"], "calm": True}, {"start": 9.008, "end": _v[-1]["e"] + 0.3, "calm": True}]
+_len = _b[0]["end"] - _b[0]["start"]
+_a = [ln.split(",")[1:3] for ln in coldopen.letterbox_ass(12.0, [(0.0, _b[0]), (_len - 0.012, _b[1])], _w + _v, 11.0).splitlines()
+      if ln.startswith("Dialogue") and ",Cap," in ln]
+assert len(_a) >= 2 and all(b[0] >= a[1] for a, b in zip(_a, _a[1:])), _a
+print("opening captions and subtitles: ok")
