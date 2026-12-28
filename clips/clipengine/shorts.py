@@ -67,7 +67,8 @@ BASE_ZOOM = 1.0
 PUSH = 0.035            # slow push over a long shot
 EMPH_ZOOM = 1.14        # held tighter frame for an emphasis line
 HEADROOM = 0.055        # space above the top of his cap, as a share of the frame height
-SHORT_FACE = 0.24       # the face's share of a short's height at least (a far camera is cropped in to it)
+SHORT_FACE = 0.27       # the face's share of a short's height at least (a far camera is cropped in to it)
+MAX_ENLARGE = 1.35      # how far a short may be enlarged past the source's own detail to reach SHORT_FACE
 
 # layout (1080x1920). Safe area: top ~200 px and bottom ~480 px are covered by app UI.
 BADGE_SIZE = 150
@@ -126,6 +127,65 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
         if e0 - s0 >= MIN_PIECE or (e0 - s0 > 0.1 and len(r) >= 1):
             segs.append((s0, e0))
     return segs
+
+
+# how long a cut pause may still run, by mood: a pause people feel is part of what's said (a heavy line needs
+# its silence), so a 3 s pause is shortened to more than a 0.6 s one, never flattened to the same beat
+PAUSE_MAX = {"tender": 0.95, "tension": 0.75, "lift": 0.55}
+PAUSE_SHARE = 0.2       # of every second over max_gap, this much is kept
+
+
+def pose_frames(sources, lo: float, hi: float, fps: int = 15):
+    """Small grey frames of the recording between lo and hi: {frame number at `fps`: picture}."""
+    from .media import gray_frames
+    out = {}
+    for v, off in sources:
+        a, b = max(lo, off), min(hi, off + v.duration)
+        if b - a < 0.2:
+            continue
+        for t, g in gray_frames(v.path, a - off, b - a, fps, width=160):
+            out[round((t + off) * fps)] = np.asarray(g, np.float32)
+    return out
+
+
+def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, frames: dict | None = None,
+            max_gap: float = MAX_GAP, fps: int = 15) -> list[tuple[float, float]]:
+    """Give each shortened pause a length that follows the real one, and put the cut where the speaker's pose
+    is most alike on both sides (the pause is longer than what's kept, so there is room to choose): the jump
+    is hard to see, without a zoom or an effect to hide it. Cuts where words were left out stay as they are."""
+    out = [tuple(x) for x in segs]
+    for i in range(len(out) - 1):
+        (a0, a1), (b0, b1) = out[i], out[i + 1]
+        before = [w for w in words if a0 <= (w["s"] + w["e"]) / 2 <= a1]
+        after = [w for w in words if b0 <= (w["s"] + w["e"]) / 2 <= b1]
+        if not before or not after:
+            continue
+        last, nxt = max(before, key=lambda w: w["e"]), min(after, key=lambda w: w["s"])
+        le, ns = last["e"], nxt["s"]
+        if any(le - 0.01 <= (w["s"] + w["e"]) / 2 <= ns + 0.01 and w is not last and w is not nxt for w in words):
+            continue
+        gap = ns - le
+        base = LEAD + (SENTENCE_TAIL if _sentence_end(last["w"]) else TAIL)
+        keep = min(max(base, min(cap, base + PAUSE_SHARE * max(0.0, gap - max_gap))), gap)
+        if gap - keep < 0.12:                       # nothing worth cutting: play it as it was said
+            out[i], out[i + 1] = (a0, ns - LEAD), (ns - LEAD, b1)
+            continue
+        best = None
+        for k in np.arange(keep - 0.1, keep + 0.101, 1 / fps):
+            for lead in np.arange(LEAD, max(LEAD, k - 0.12) + 1e-6, 1 / fps):
+                t1, t2 = le + (k - lead), ns - lead
+                if t2 - t1 < 0.08 or k > gap:
+                    continue
+                cost = abs(k - keep) * 4 + abs(lead - 0.12)      # without pictures: keep the beat after the words
+                fa, fb = (frames or {}).get(round(t1 * fps)), (frames or {}).get(round(t2 * fps))
+                if fa is not None and fb is not None:
+                    d = np.abs(fa - fb)
+                    cost += float(d.mean()) + 0.15 * float(np.percentile(d, 98))
+                if best is None or cost < best[0]:
+                    best = (cost, t1, t2)
+        if best:
+            out[i], out[i + 1] = (a0, best[1]), (best[2], b1)
+    return out
 
 
 def shots_for(segs: list[tuple[float, float]], emph: list[tuple[float, float]]) -> list[dict]:
@@ -221,13 +281,15 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict
 
 
 def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float,
-           headroom: float = HEADROOM) -> dict:
+           headroom: float = HEADROOM, face: float | None = None) -> dict:
     """Crop window in source pixels: centred on his face, cap fully in frame with headroom. A camera set far
     back (the face small in the frame) is cropped in to SHORT_FACE, up to a little past the source's detail."""
     cx, cy, fh = _face_stats(samples, t0, t1)
     if any(d for _, d in samples):                   # a real face (not the no-face default)
-        room = max(1.0, vid.height / H) * 1.12        # at most ~12% enlargement on top of the source's own size
+        room = max(1.0, vid.height / H) * MAX_ENLARGE   # a little past the source's own size: a phone screen doesn't show it
         zoom = max(zoom, min(SHORT_FACE / fh, room))   # face share of the crop's height = fh x zoom
+        if face:                                       # a second camera shows the face at the main one's size
+            zoom = max(BASE_ZOOM, min(face / fh, room))
     ch = vid.height / zoom
     cw = ch * 9 / 16
     if cw > vid.width:
@@ -338,6 +400,17 @@ then than as if not no up out into because very really""".split())
 WEAK = set("a an the to of and or but so very my your our is am are was i i'm it's that this for with in on at like just".split())
 
 
+# a number belongs with what it counts ("two weeks"), an adjective like "full-time" with its noun
+COUNTS = set("one two three four five six seven eight nine ten twelve twenty thirty forty fifty hundred thousand "
+             "million first second third last next every each some many few".split())
+
+
+def _holds_on(w: str) -> bool:
+    """Would ending a caption page on this word split it from the word it belongs to?"""
+    bare = re.sub(r"[^a-z0-9'-]", "", w.lower())
+    return bare in WEAK or bare in COUNTS or bare.isdigit() or bare.endswith("-time")
+
+
 def _clean(w: str) -> str:
     w = w.replace("{", "(").replace("}", ")").replace("\\", "/")
     return re.sub(r"[,;:]+$", "", w)
@@ -409,7 +482,7 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
             left, right = run[:k], run[k:]
             gap = right[0]["s"] - left[-1]["e"]
             bare = re.sub(r"[^a-z']", "", left[-1]["w"].lower())
-            sc = min(gap, 0.25) * 8 - (3 if bare in WEAK else 0) - abs(len(left) - len(right)) * 0.9
+            sc = min(gap, 0.25) * 8 - (3 if bare in WEAK or _holds_on(left[-1]["w"]) else 0) - abs(len(left) - len(right)) * 0.9
             if len(left) == 1 or len(right) == 1:
                 sc -= 2
             if sc > score:
@@ -772,6 +845,53 @@ def end_beat(segs: list[tuple[float, float]], words: list[dict], sources, beat: 
     return segs[:-1] + [(s0, want)], mute
 
 
+SETTLE = 3.2       # the longest an ending waits for the speaker to face the lens again
+
+
+def lens_yaw(vid: VideoInfo, t0: float, t1: float, fps: float = 6.0) -> list[tuple[float, float | None]]:
+    """How far the speaker is turned from this camera at each moment (0 = facing it; None = no face seen)."""
+    import subprocess
+    try:
+        import cv2
+        from .reframe import YUNET
+        if not YUNET.exists():
+            return []
+        w, h = 960, int(960 * vid.height / vid.width) // 2 * 2
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t0):.3f}", "-t", f"{t1 - t0:.3f}", "-i",
+                              str(vid.path), "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                              "-"], capture_output=True).stdout
+        fr = np.frombuffer(raw[:len(raw) // (w * h * 3) * w * h * 3], np.uint8).reshape(-1, h, w, 3)
+        det = cv2.FaceDetectorYN.create(str(YUNET), "", (w, h), 0.6)
+    except Exception:
+        return []
+    out = []
+    for i, f in enumerate(fr):
+        _, found = det.detect(np.ascontiguousarray(f))
+        y = None
+        if found is not None and len(found):
+            b = max(found, key=lambda r: r[2] * r[3] * r[-1])
+            y = float((b[8] - (b[4] + b[6]) / 2) / max(1.0, abs(b[6] - b[4])))
+        out.append((t0 + i / fps, y))
+    return out
+
+
+def settle_end(end: float, last_word: float, next_word: float | None, yaws: list[tuple[float, float | None]],
+               beat: float = END_BEAT) -> float:
+    """End on the speaker facing the lens. If they've turned away on the closing beat, wait (up to SETTLE s
+    after the last word, never into their next words) until they've been facing the lens for half a second;
+    if they never do, keep the ending as it was."""
+    ok = [(t, y is not None and abs(y) < 0.25) for t, y in yaws]
+    near = [g for t, g in ok if end - 0.4 <= t <= end + 0.05]
+    if not near or all(near):
+        return end
+    top = min(last_word + SETTLE, (next_word - 0.1) if next_word else 1e9)
+    for i, (t, _) in enumerate(ok):
+        run_ = [g for u, g in ok if t - 0.55 <= u <= t]
+        if end < t <= top and len(run_) >= 3 and all(run_):
+            return min(top, t + 0.25)
+    return end
+
+
 def music_bed(length: float, voice_wav: Path, cdir: Path, peak_at: float, end_at: float, mood: str = "lift",
               db: float = 0.0, launch: bool = False) -> dict | None:
     """The show's own music under a short (composed here note by note, so it's safe on YouTube). It
@@ -822,11 +942,39 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     segs = []
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0
-        segs += segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, end_hold=hold)
+        gap = float(clip.get("max_gap") or MAX_GAP)
+        got = segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, max_gap=gap, end_hold=hold)
+        if len(got) > 1:
+            cap = float(clip.get("pause_max") or PAUSE_MAX.get(clip.get("mood") or "lift", 0.55))
+            try:
+                pics = pose_frames(sources, got[0][0], got[-1][1])
+            except Exception as e:            # the pictures only make the cuts smoother: never a reason to stop
+                log(f"    (cuts placed by sound only: {e})")
+                pics = None
+            got = breathe(got, words, cap, pics, gap)
+        segs += got
     segs, mute_at = end_beat(segs, words, sources, float(clip.get("end_beat") or END_BEAT))
+    if segs and mute_at is None:
+        s9, e9 = segs[-1]
+        said = [w["e"] for w in words if s9 <= (w["s"] + w["e"]) / 2 <= e9]
+        for v, off in sources:
+            if said and off - 0.01 <= s9 and e9 <= off + v.duration:
+                le = max(said)
+                nxt = min((w["s"] for w in words if w["s"] >= le and w["e"] > e9), default=None)
+                far = min(off + v.duration - 0.1, le + SETTLE + 0.2)
+                e10 = settle_end(e9, le, nxt, [(t + off, y) for t, y in lens_yaw(v, e9 - 0.6 - off, far - off)])
+                if e10 > e9 + 0.05:
+                    log(f"    ending held {e10 - e9:.1f} s longer, until the speaker is back on the lens")
+                    segs[-1] = (s9, e10)
+                break
     start, end = pieces[0][0], pieces[-1][1]
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
-    shots = shots_for(segs, emph)
+    # "wide" lines are played on the full frame: he's showing the room, or his hands are the point
+    wide = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("wide") or [] if i in sents]
+    shots = shots_for(segs, emph + wide)
+    for sh in shots:
+        mid = (sh["s"] + sh["e"]) / 2
+        sh["emph"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in emph)
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
 
@@ -885,7 +1033,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         angles = choose_angles(shots, two_cam)
         log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
 
-    parts, remap, pos = [], [], 0.0
+    parts, remap, pos, home_face = [], [], 0.0, None
     for i, sh in enumerate(shots):
         fa, fb = round(sh["s"] * FPS), round(sh["e"] * FPS)
         nf = fb - fa
@@ -897,8 +1045,12 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         push = pmax * min(1.0, d / 6.0) if not sh["emph"] else min(0.03, pmax) * min(1.0, d / 4.0)
         k = angles[i]
         vid, off = source(fa / FPS, fb / FPS, k)
-        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k],
-                     float(clip.get("headroom") or HEADROOM))
+        head = float(clip.get("headroom") or HEADROOM)
+        show = any(x - 0.1 <= (sh["s"] + sh["e"]) / 2 <= y + SETTLE for x, y in wide)
+        win = window(cam_samples[k], fa / FPS, fb / FPS, vid, z0, cam_cx[k], head,
+                     0.01 if show else home_face if k and home_face else None)
+        if k == 0 and not sh["emph"] and not show:
+            home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
         render_shot(vid, fa / FPS - off, nf, win, 1 + push, p, grade, calm)
         parts.append(p)

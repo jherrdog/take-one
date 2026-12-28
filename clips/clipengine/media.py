@@ -218,6 +218,47 @@ def _skin(rgb) -> "np.ndarray | None":
     return patch.mean(0) if len(patch) > 50 else None
 
 
+def _clothes(rgb) -> "np.ndarray | None":
+    """Median R, G, B of the lit part of the host's top (below the face): the second colour both cameras share."""
+    import numpy as np
+    from .reframe import detect
+    gray = (rgb @ np.array([0.299, 0.587, 0.114])).astype(np.uint8)
+    f = detect(gray, None)
+    if not f:
+        return None
+    cx, cy, fh = f
+    h, w = gray.shape
+    fp = fh * h
+    x, y = cx * w, cy * h
+    p = rgb[int(min(h, y + 1.25 * fp)):int(min(h, y + 1.9 * fp)), int(max(0, x - 0.45 * fp)):int(min(w, x + 0.35 * fp))]
+    p = p.reshape(-1, 3).astype(np.float32)
+    if len(p) < 200:
+        return None
+    lum = p.mean(1)
+    p = p[(lum >= np.percentile(lum, 55)) & (lum <= np.percentile(lum, 90)) & (p.max(1) < 252)]
+    return np.median(p, 0) if len(p) > 50 and np.median(p) > 40 else None
+
+
+def fit_look(skin_a, skin_b, top_a, top_b) -> "np.ndarray | None":
+    """The 3x3 colour matrix (saturation, then a gain per channel) that best takes camera B's skin AND clothes
+    to camera A's. One gain per channel can't do both when B is simply more saturated (a phone next to a
+    camera): it fixes the face and turns a grey sweater blue. None when even this doesn't fit well."""
+    import numpy as np
+    B = np.array([skin_b, top_b], float)
+    A = np.array([skin_a, top_a], float)
+    w = np.array([1.0, 1.0])[:, None]
+    lum = np.array([0.299, 0.587, 0.114])
+    best = None
+    for s in np.arange(0.55, 1.21, 0.01):
+        m = s * np.eye(3) + (1 - s) * np.tile(lum, (3, 1))
+        x = B @ m.T
+        g = np.clip((w * A * x).sum(0) / (w * x * x).sum(0), 0.75, 1.3)
+        err = float(np.abs(x * g - A).max()) + 4 * abs(1 - s)      # the smallest change that does the job
+        if best is None or err < best[0]:
+            best = (err, np.diag(g) @ m, float(np.abs(x * g - A).max()))
+    return best[1] if best[2] < 16 else None
+
+
 MAX_TINT = 0.025    # most a colour channel may move against the others when matching camera B
                     # (0.06 left the first studio test's grey sweater visibly blue on the iPhone)
 
@@ -233,15 +274,27 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
     lo, hi = max(0.0, -offset) + 5, min(va.duration, vb.duration - offset) - 5
     if hi - lo < 10:
         return ""
-    ratios = []
+    ratios, tops = [], []
     for t in np.linspace(lo, hi, samples + 2)[1:-1]:
         fa, fb = _frame(a, t), _frame(b, t + offset)
         sa, sb = (_skin(fa) if fa is not None else None), (_skin(fb) if fb is not None else None)
         if sa is not None and sb is not None and sb.min() > 1:
             ratios.append(sa / sb)
+            ca, cb = _clothes(fa), _clothes(fb)
+            if ca is not None and cb is not None:
+                tops.append((sa, sb, ca, cb))
     if len(ratios) < 3:
         log("  ! couldn't compare the two cameras' colour (the face wasn't found on both): camera B is as filmed")
         return ""
+    if len(tops) >= 3:                 # skin and clothes both seen on both cameras: match the two together
+        m = fit_look(*(np.median([x[k] for x in tops], 0) for k in range(4)))
+        if m is not None:
+            if np.abs(m - np.eye(3)).max() < 0.03:
+                log("  camera B's colour already matches camera A")
+                return ""
+            log("  camera B's colour matched to camera A on skin and clothes")
+            return "colorchannelmixer=" + ":".join(
+                f"{o}{i}={m[a][b]:.3f}" for a, o in enumerate("rgb") for b, i in enumerate("rgb"))
     g = np.median(np.array(ratios), 0)
     # brightness may move freely (within reason), colour only a little: a face lit by a coloured light on one
     # side reads as a colour difference, and pulling the whole picture to cancel it tints everything else

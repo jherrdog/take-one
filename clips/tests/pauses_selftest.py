@@ -1,0 +1,70 @@
+"""Pauses, endings, caption breaks and two-camera colour in the shorts (made-up timings, no footage).
+
+    python3 clips/tests/pauses_selftest.py
+"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from clipengine import media, shorts as s  # noqa: E402
+
+
+def w(t, a, b):
+    return {"w": t, "s": a, "e": b}
+
+
+def main():
+    # 1. a long pause keeps more than a short one, and never more than the mood's limit
+    kept = []
+    for gap in (0.6, 1.5, 4.0):
+        words = [w("One.", 0.5, 1.0), w("Two.", 1.0 + gap, 1.5 + gap)]
+        segs = s.segments(words, 0.4, 1.6 + gap)
+        out = s.breathe(segs, words, s.PAUSE_MAX["tender"])
+        kept.append((out[0][1] - 1.0) + (1.0 + gap - out[1][0]))
+    assert kept[0] < kept[1] < kept[2] <= s.PAUSE_MAX["tender"] + 0.11, kept
+    print("a cut pause follows the real one:", [round(x, 2) for x in kept], "ok")
+
+    # 2. the cut lands where the picture is the same on both sides
+    words = [w("One.", 0.5, 1.0), w("Two.", 5.0, 5.5)]
+    pics = {n: np.full((9, 16), float((n * 37) % 200), np.float32) for n in range(0, 100)}
+    pics[round(1.4 * 15)] = pics[round(4.8 * 15)] = np.full((9, 16), 90.0, np.float32)
+    out = s.breathe(s.segments(words, 0.4, 5.6), words, 0.9, pics)
+    fa, fb = pics[round(out[0][1] * 15)], pics[round(out[1][0] * 15)]
+    assert np.abs(fa - fb).mean() < 5, out
+    print("the cut is placed where the pose matches: ok")
+
+    # 3. words left out on purpose stay out
+    words = [w("One.", 0.5, 1.0), w("Um.", 2.0, 2.3), w("Two.", 4.0, 4.5)]
+    segs = [(0.4, 1.3), (3.9, 4.6)]
+    assert s.breathe(segs, words, 0.9) == segs
+    print("a cut around dropped words isn't moved: ok")
+
+    # 4. an ending waits for the speaker to face the lens, never into their next words
+    yaws = [(i / 6, 0.6 if i / 6 < 11.0 else 0.05) for i in range(54, 84)]
+    end = s.settle_end(10.8, 10.0, None, yaws)
+    assert 11.3 < end < 12.2, end
+    assert s.settle_end(10.8, 10.0, 11.2, yaws) <= 11.1
+    assert s.settle_end(10.8, 10.0, None, [(t, 0.6) for t, _ in yaws]) == 10.8
+    assert s.settle_end(12.5, 11.7, None, yaws) == 12.5
+    print("endings come back to the lens, and stop before the next words: ok")
+
+    # 5. a number stays with what it counts
+    ws = [w(x, i * 0.4, i * 0.4 + 0.35) for i, x in enumerate("I basically took two weeks and built it".split())]
+    pages = [" ".join(x["w"] for x in p) for p in s.phrases(ws)]
+    assert not any(p.endswith(" two") for p in pages), pages
+    print("captions keep a number with its noun:", pages, "ok")
+
+    # 6. a more saturated second camera: skin and a grey top both land on camera A's
+    skin_a, top_a = np.array([200.0, 150, 138]), np.array([222.0, 223, 233])
+    m = media.fit_look(skin_a, np.array([211.0, 136, 108]), top_a, np.array([231.0, 230, 226]))
+    assert m is not None
+    assert np.abs(m @ [211.0, 136, 108] - skin_a).max() < 16 and np.abs(m @ [231.0, 230, 226] - top_a).max() < 16
+    x = m @ [231.0, 230, 226]
+    assert x.max() - x.min() < 16, f"a grey top was tinted: {x}"
+    print("camera B matched on skin and clothes together: ok")
+
+
+if __name__ == "__main__":
+    main()
