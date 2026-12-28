@@ -33,3 +33,22 @@ near, far = th.face_place(0.7), th.face_place(0.52)
 assert near[1] > far[1] and near[2] > far[2] and th.face_place(3)[0] == th.FACE_CLOSE
 print("render + checks: ok")
 print("thumbnail selftest ok")
+
+# the fill light: a shadow across the cheek comes up part of the way; lit skin, the background and detail stay
+import numpy as _np
+from PIL import Image as _I, ImageDraw as _D
+from clipengine import thumbnail as _t
+_im = _I.new("RGB", (640, 360), (12, 12, 14))
+_d = _D.Draw(_im)
+_d.ellipse((220, 40, 420, 320), fill=(205, 165, 140))
+_d.ellipse((345, 180, 400, 250), fill=(130, 98, 80))                    # the shadow
+_d.line((260, 220, 300, 220), fill=(150, 115, 95), width=1)             # a line on the lit side
+_box = (220 / 640, 40 / 360, 200 / 640, 280 / 360)
+_o = _t.fill_light(_im, _box)
+_g = lambda im, x, y: _np.asarray(im)[y - 3:y + 4, x - 3:x + 4].mean()
+assert _g(_o, 372, 215) > _g(_im, 372, 215) * 1.1, (_g(_im, 372, 215), _g(_o, 372, 215))
+assert _g(_o, 372, 215) < _g(_im, 280, 180) * 0.95                       # still a shadow, not flat
+assert abs(_g(_o, 280, 180) - _g(_im, 280, 180)) < 3 and abs(_g(_o, 60, 60) - _g(_im, 60, 60)) < 0.5
+assert _o.getpixel((280, 220))[0] < _o.getpixel((280, 205))[0] - 35      # the line is still there
+assert _t.fill_light(_im, _box, 0) is _im and _t.fill_light(_im, None) is _im
+print("fill light: ok")

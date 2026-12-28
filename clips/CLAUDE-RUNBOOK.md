@@ -189,6 +189,7 @@ All of these are in the code, with self-tests. Plan keys are in backticks.
 - **Thumbnails and covers:** facing the lens, eyes open, not mid-word, all three measured. `episode.json` can name the
   moment (`thumbnail_at`, seconds in the camera file) or the mood (`thumbnail_mood`: "smile" or "serious"), and how close the face is (`thumbnail_face`: 0.58 unless
   you say; 0.7 for a quiet, serious face, which needs its eyes to carry it and pushes a microphone out of the way).
+  A broad shadow across the face (a mic arm's) is lifted part of the way in the thumbnail; `thumbnail_fill`: 0 turns it off.
 - **Lip sync:** check it from movement in the finished file, against the camera's own sound. A still picture matches its
   neighbors and can read 1 to 2 frames off by chance.
 - Where lines are left out of an episode, a finished thought gets up to 0.75 s before the next one, from the host's own

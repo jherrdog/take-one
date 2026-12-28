@@ -308,6 +308,39 @@ def face_place(share: float) -> tuple[float, float, float]:
     return share, 0.70 + (share - 0.52) * 0.18, 0.42 + (share - 0.52) * 0.36
 
 
+FILL = 0.6              # how much of a shadow across the cheek a thumbnail lifts (0 = none, 1 = all of it)
+
+
+def fill_light(img: Image.Image, box: tuple | None, much: float = FILL) -> Image.Image:
+    """A soft fill light on the face: a broad shadow across the cheek (a mic arm's, often) reads as a bruise at
+    phone size, so it's lifted part of the way to the rest of the skin. Broad light only: no feature moves, no
+    line is smoothed. box: the face in this picture (left, top, width, height, 0-1)."""
+    if not box or much <= 0:
+        return img
+    import cv2
+    W0, H0 = img.size
+    x0, y0, fw, fh = box[0] * W0, box[1] * H0, box[2] * W0, box[3] * H0
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    yy, xx = np.mgrid[0:H0, 0:W0]
+    oval = ((xx - (x0 + fw / 2)) / (fw * 0.5)) ** 2 + ((yy - (y0 + fh * 0.58)) / (fh * 0.42)) ** 2
+    skin = ((r > g * 1.08) & (g > b * 0.95) & (r > b * 1.2) & (luma > 45) & (oval < 1)).astype(np.float32)
+
+    def soft(x, k):
+        return cv2.GaussianBlur(x, (0, 0), fw * k)
+    weight = soft(skin, 0.05)
+    broad = soft(luma * skin, 0.05) / np.maximum(weight, 1e-3)       # the light on the skin, without its detail
+    if (skin > 0).sum() < 200:
+        return img
+    level = float(np.median(luma[skin > 0]))
+    want = np.clip(level * 0.94 / np.maximum(broad, 1), 1.0, 1.6)       # only what's darker than the rest of the face
+    edge = np.clip((1 - oval) / 0.35, 0, 1)
+    gain = 1 + (want - 1) * much * np.clip(weight * 1.4, 0, 1) * edge
+    gain = soft(gain.astype(np.float32), 0.03)
+    return Image.fromarray(np.clip(a * gain[..., None], 0, 255).astype(np.uint8))
+
+
 def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
     """frames: {"smile": (t, box), "serious": (t, box)}. Writes out (PNG) and returns its measurements."""
     from PIL import ImageEnhance
@@ -333,7 +366,8 @@ def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
         boxes = [frames["serious"][1], frames["smile"][1]]
     else:
         t, box = frames["smile"]
-        canvas = _cover(_frame(video, t), box, W, H, *face_place(spec.get("face") or FACE_SHARE))
+        canvas = _cover(fill_light(_frame(video, t), box, spec.get("fill", FILL)), box, W, H,
+                        *face_place(spec.get("face") or FACE_SHARE))
         canvas = ImageEnhance.Contrast(ImageEnhance.Color(canvas).enhance(1.15)).enhance(1.06)
         shade = Image.new("L", (W, H))
         sd = ImageDraw.Draw(shade)
@@ -449,6 +483,8 @@ def make(video: Path, clips: Path, out: Path, words=None, at: float | None = Non
     spec = spec_for(lines)
     if ep.get("thumbnail_face"):
         spec["face"] = float(ep["thumbnail_face"])
+    if ep.get("thumbnail_fill") is not None:
+        spec["fill"] = float(ep["thumbnail_fill"])
     frames = {"smile": (at, box)}
     if "problem" in spec:
         frames["serious"] = best_moment(video, cands + list(np.linspace(5, probe(video).duration - 5, 30)), log,
