@@ -33,6 +33,7 @@ from .media import color_match, movavg, probe, run
 from .reframe import track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
+from .voice import CEILING, soften_s, talk_gain
 
 FPS = 30
 W, H = 1920, 1080
@@ -51,9 +52,23 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 
 # Pro voice polish before the compressor (2026-12-09, for the basement studio): rumble and furnace
 # hum below 80 Hz out, gentle noise reduction that follows the room's noise floor, a little less
-# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+, then soften harsh "s" sounds.
+# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+. Harsh "s" sounds are softened before it (voice.soften_s).
 VOICE_POLISH = ("highpass=f=80:poles=2,afftdn=nr=8:nf=-50:tn=1,"
-                "equalizer=f=300:t=q:w=1.2:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5,deesser=i=0.35:m=0.5:f=0.5")
+                "equalizer=f=300:t=q:w=1.2:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5")
+
+
+LEVELLER = "acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2"
+
+
+def polished(voice: np.ndarray, work: Path) -> np.ndarray:
+    """The episode's own voice sound, for the cold open: the same voice before and after the title."""
+    a, b = work / "voice-plain.wav", work / "voice-polished.wav"
+    write_wav(a, voice * min(10 ** (talk_gain(voice, SR) / 20), 0.98 / max(float(np.abs(voice).max()), 1e-6)))
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(a), "-af", f"{VOICE_POLISH},{LEVELLER}", "-ac", "1", "-ar", str(SR),
+         "-c:a", "pcm_s16le", str(b)])
+    with wave.open(str(b)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    return np.pad(x, (0, max(0, len(voice) - len(x))))[:len(voice)]
 
 
 def load_audio(path: Path, work: Path) -> np.ndarray:
@@ -970,7 +985,7 @@ def main(argv=None) -> int:
     for k in range(len(chunks) - 1):
         if shots[k + 1]["jump"]:
             chunks[k][-fade:] *= np.linspace(1, 0, fade)
-    voice = np.concatenate(chunks)
+    voice = soften_s(np.concatenate(chunks), SR, CEILING - 2)      # the polish after this lifts the hiss about 2 dB
     main_len = len(voice) / SR
     voice_wav = work / "main_voice.wav"
     write_wav(voice_wav, voice)
@@ -1001,7 +1016,7 @@ def main(argv=None) -> int:
          "-loop", "1", "-i", str(BADGE),
          "-filter_complex",
          chain + f"[{last}]null[v];"
-         f"[1:a]{VOICE_POLISH},acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
+         f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
          "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
          "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])

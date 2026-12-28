@@ -52,6 +52,7 @@ from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CRE
 from .media import VideoInfo, concat_line, run
 from .reframe import track
 from .transcribe import FILLERS
+from .voice import soften_file, talk_gain_file
 
 FPS = 30
 W, H = 1080, 1920
@@ -192,7 +193,7 @@ def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float
 
 def has_pitch(y: np.ndarray, sr: int = 8000) -> bool:
     """Is this a voice, not a chair, a bump or a breath? Every word has a vowel, and a vowel repeats itself
-    80 to 400 times a second; a rustle doesn't. Tuned on 419 real words (19 missed: mumbled ones) and the loudest
+    80 to 400 times a second; a rustle doesn't. Tuned on 419 real words (29 missed: short or mumbled ones) and the loudest
     noises between them, so a "no" is a guess: callers still name the sound."""
     y = np.convolve(np.convolve(y, np.ones(4) / 4, "same"), np.ones(4) / 4, "same")     # the vowel, not the hiss
     n, hits = int(0.04 * sr), 0
@@ -790,12 +791,10 @@ VOICE_CHAINS = {
     "phone": ("highpass=f=80,lowpass=f=15500,"
               "afftdn=nr=8:nf=-42:tn=1,"
               "equalizer=f=220:t=q:w=1.2:g=-1.5,equalizer=f=3200:t=q:w=1.4:g=1.5,"
-              "deesser=i=0.35:m=0.5:f=0.5,"
               "acompressor=threshold=-21dB:ratio=2.6:attack=12:release=140:makeup=1.5"),
     "mv7": ("highpass=f=70,lowpass=f=16000,"
             "afftdn=nr=5:nf=-50:tn=1,"
             "equalizer=f=140:t=q:w=1.0:g=1.0,equalizer=f=350:t=q:w=1.4:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5,"
-            "deesser=i=0.3:m=0.5:f=0.5,"
             "acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=1.5"),
 }
 LOUD = "loudnorm=I=-14:TP=-1.5:LRA=8"
@@ -1395,12 +1394,13 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                         (room_tone[0] + audio_offset, room_tone[1] + audio_offset) if room_tone else None)
     if notch:
         log(f"    hum removed: {notch.count('bandreject')} narrow notch(es)")
-    vchain = ",".join(x for x in (notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
+    vchain = ",".join(x for x in (f"volume={talk_gain_file(audio, start + audio_offset, end + audio_offset):.1f}dB", notch, VOICE_CHAINS.get(voice, VOICE_CHAINS["phone"]), LOUD) if x)
     chain.append("".join(labels) + f"concat=n={len(labels)}:v=0:a=1,{vchain},aresample=48000,"
                  "aformat=channel_layouts=stereo[voice]")
     vwav = cdir / "voice.wav"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(audio), "-filter_complex", ";".join(chain), "-map", "[voice]",
          "-t", f"{length:.3f}", str(vwav)])
+    soften_file(vwav)
     last_word = max((w["e"] for w in cw), default=None)
     music = None
     if (clip.get("music") or "bed") != "none":

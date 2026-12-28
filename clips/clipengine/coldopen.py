@@ -45,7 +45,8 @@ from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
-from .episode import ZOOM, show_grade, real_edges, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
+from .episode import ZOOM, show_grade, real_edges, card_ass, face_center, crop_for, load_audio, polished, voice_track, write_wav, SR
+from .voice import soften_s
 
 FPS = 30
 W, H = 1920, 1080
@@ -657,6 +658,7 @@ def main(argv=None) -> int:
             o2 = max(0, o - int(0.02 * SR))
             m = min(len(bm), n - o2)
             fx[o2:o2 + m] += bm[:m] * 0.55
+    voice = soften_s(polished(voice, work), SR)
     # normalise the voice to a broadcast level
     rms = np.sqrt(np.mean(voice[voice != 0] ** 2)) if np.any(voice) else 1
     voice *= 0.13 / max(rms, 1e-6)
