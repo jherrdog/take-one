@@ -130,6 +130,43 @@ R.run(ep, "small.en", sys.executable, look_elsewhere=False, quiet_wait=True)
 _bite = json.loads((ep / "Clips" / "coldopen.json").read_text())["bites"][0]
 check("after the redo finishes, the plans follow their words", _bite == {"s": 2, "e": 2})
 check("and the note is gone", not (ep / "Clips" / ".remap-pending.json").exists())
+
+# cut off LATE: the new transcript was saved, the step never marked done (the computer died). The next run
+# must not take the new file for the old one.
+(ep / "Clips" / "coldopen.json").write_text(json.dumps({"bites": [{"s": 1, "e": 1}]}))
+(ep / "Clips" / "transcript.json").write_text(json.dumps({"words": _tw, "sentences": _s0(_tw)}))
+_late = {"n": 1}
+
+
+class _Died(Exception):
+    pass
+
+
+def _redo_late(self, name, cmd, **kw):
+    if name == "transcript":
+        self.status["steps"][name] = {"running": True, "at": R.now()}
+        self.save("working", step=name)
+        (self.clips / "transcript.json").write_text(json.dumps({"words": _tw2, "sentences": _s0(_tw2)}))
+        if _late["n"]:
+            _late["n"] -= 1
+            raise _Died()
+        self.status["steps"][name] = {"ok": True, "minutes": 0.1}
+        return True
+    return fake_step(self, name, cmd, **kw)
+
+
+R.Run.step = _redo_late
+time.sleep(1.1)
+os.utime(ep / "Raw" / "IMG_0001.MOV")
+try:
+    R.run(ep, "small.en", sys.executable, look_elsewhere=False, quiet_wait=True)
+except _Died:
+    pass
+(ep / ".run.lock").unlink(missing_ok=True)
+R.run(ep, "small.en", sys.executable, look_elsewhere=False, quiet_wait=True)
+_bite = json.loads((ep / "Clips" / "coldopen.json").read_text())["bites"][0]
+check("a redo cut off after the new transcript was saved still moves the plans", _bite == {"s": 2, "e": 2})
+check("and its note is gone", not (ep / "Clips" / ".remap-pending.json").exists())
 R.Run.step = fake_step
 print("ALL OK" if ok else "SOME FAILED")
 # a redone transcript that splits sentences differently: the plans' sentence ids follow the WORDS

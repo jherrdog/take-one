@@ -252,6 +252,14 @@ def find_recording(root: Path, log=print, look_elsewhere: bool = True) -> Path |
     return None
 
 
+def _pending_old(pending: Path) -> Path | None:
+    """The old transcript a redo set aside, while its plans aren't remapped yet (None when there's none)."""
+    try:
+        return Path(json.loads(pending.read_text())["old"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def _transcript(tjson: Path) -> dict:
     try:
         d = json.loads(tjson.read_text())
@@ -446,21 +454,25 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     # 2. transcript
     pending = r.clips / ".remap-pending.json"     # set while a redone transcript's plans aren't remapped yet
     if stale(tjson, rec_marker) or r.interrupted("transcript"):
-        if _transcript(tjson):                 # set the old one aside, so it's really redone (and kept)
-            aside = root / "Leftovers" / f"Transcript before it was redone {now()[:16].replace(':', '.')}"
-            aside.mkdir(parents=True, exist_ok=True)
-            for f in (tjson, tjson.with_suffix(".txt")):
-                if f.exists():
-                    shutil.move(str(f), str(aside / f.name))
-            pending.write_text(json.dumps({"old": str(aside / tjson.name)}))
+        note = _pending_old(pending)
+        if note is None and _transcript(tjson):  # set the old one aside, so it's really redone (and kept)
+            aside = root / "Leftovers" / f"Transcript before it was redone {now()[:19].replace(':', '.')}"
+            note = aside / tjson.name
+            pending.write_text(json.dumps({"old": str(note)}))      # the note first: a crash can't lose it
+        if note is not None:
+            if not note.exists() and _transcript(tjson):            # cut off before the old one was moved
+                note.parent.mkdir(parents=True, exist_ok=True)
+                for f in (tjson, tjson.with_suffix(".txt")):
+                    if f.exists():
+                        shutil.move(str(f), str(note.parent / f.name))
+            else:                                                    # a half-made new one: redo it
+                tjson.unlink(missing_ok=True)
         if not r.step("transcript", py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model,
                                           "--transcribe-only"]):
             return 1
-    if pending.exists() and _transcript(tjson):   # plans follow the redone transcript (also after a cut-off redo)
-        try:
-            old = _transcript(Path(json.loads(pending.read_text())["old"]))
-        except (OSError, ValueError, KeyError):
-            old = {}
+    note = _pending_old(pending)
+    if note is not None and note.exists() and _transcript(tjson) and not r.interrupted("transcript"):
+        old = _transcript(note)                  # plans follow the redone transcript (also after a cut-off redo)
         if old:
             remap_plans(root, old, _transcript(tjson), r.log)
         pending.unlink(missing_ok=True)
