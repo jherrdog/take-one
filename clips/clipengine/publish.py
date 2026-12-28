@@ -412,6 +412,17 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
                     entry.setdefault("issues", []).append(
                         f"{info['width']}x{info['height']}, {ld['lufs']} LUFS (want 1080x1920, -14)")
             clips.append(entry)
+    # post-ready copies of shorts no longer made (held back, renamed, left out) go to Leftovers, so an old
+    # version can't be picked up and posted by mistake (first studio test: earlier cuts sat in Publish/clips)
+    current = {Path(c["file"]).name for c in clips}
+    old = [p for p in sorted((pub / "clips").glob("*")) if p.is_file() and p.stem not in {Path(n).stem for n in current}
+           and not p.name.startswith(".")] if (pub / "clips").is_dir() else []
+    if old:
+        keep = pub.parent / "Leftovers" / "Old post-ready shorts"
+        keep.mkdir(parents=True, exist_ok=True)
+        for p in old:
+            shutil.move(str(p), str(keep / p.name))
+        log(f"moved {len(old)} old post-ready file(s) to {keep.relative_to(pub.parent)} (not current shorts)")
     check("Short clips", bool(clips), f"{len(clips)} vertical clips" if clips else "none yet (Make clips)")
     from .quality import banned_hits   # studio.json "banned_words": never said, shown or written anywhere
     said = Path(parts["srt"]).read_text(errors="ignore") if parts.get("srt") and Path(parts["srt"]).exists() else ""

@@ -301,6 +301,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           f"the speaker's face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
                           "skip_first_line"))
+    elif len(away) >= 2 and (clip or {}).get("keep_opening"):
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "warn",
+                          "the speaker looks away in the first second; the line was kept because the next one "
+                          "needs it"))
     elif len(away) >= 2:
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           "the speaker looks away or down in the first second", "skip_first_line"))
@@ -592,6 +596,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
                 if later and _needs_before(later[:8]):
                     # the next line leans on this one ("And this is my studio." -> "I basically built it
                     # out"): opening on it would leave a stranger asking what. Keep the line.
+                    c["keep_opening"] = True        # the check then warns instead of holding the short back
                     done.append(f"kept the opening line although the speaker looks away: the next line "
                                 f"(\"{' '.join(w['w'] for w in later[:6])}...\") needs it")
                     continue

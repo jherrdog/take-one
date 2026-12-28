@@ -74,9 +74,22 @@ clip = {"start": 0.0, "end": t}
 fixed, done = quality.apply_fixes(clip, ["skip_first_line"], words, None)
 assert fixed.get("pieces", [[fixed["start"]]])[0][0] < 1.0, (fixed, done)
 assert any("kept the opening line" in d for d in done), done
+assert fixed.get("keep_opening"), fixed                       # so the re-check warns rather than holds it back
 words2 = [dict(w) for w in words]
 for w, tok in zip(words2[5:], "I learned more in one week than ten".split()):
     w["w"] = tok
 fixed2, _ = quality.apply_fixes({"start": 0.0, "end": t}, ["skip_first_line"], words2, None)
 assert fixed2["start"] > 1.5, fixed2                          # a line that stands alone: the look-away line goes
 print("a first line the next one needs is kept; one it doesn't is left out: ok")
+
+# the first word after a pause starts where the voice really starts (Whisper often puts it ~1 s early)
+import numpy as np
+from clipengine.transcribe import snap_onsets
+sr = 16000
+x = np.random.default_rng(1).normal(0, 0.0005, sr * 6).astype(np.float32)
+tt = np.arange(len(x)) / sr
+x[3 * sr:int(4.5 * sr)] += 0.2 * np.sin(2 * np.pi * 220 * tt[3 * sr:int(4.5 * sr)])
+o = snap_onsets([{"w": "My", "s": 2.0, "e": 3.4}, {"w": "son", "s": 3.4, "e": 3.8}], x, sr)
+assert abs(o[0]["s"] - 2.95) < 0.03 and o[1]["s"] == 3.4, o
+assert snap_onsets([{"w": "My", "s": 2.95, "e": 3.4}], x, sr)[0]["s"] == 2.95
+print("a word after a pause starts where the voice does, never earlier than Whisper said: ok")
