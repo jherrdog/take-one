@@ -30,6 +30,10 @@ _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False, "side": i in (0, 8)} fo
 _an = shorts.choose_angles(_sh, True, "tender")
 assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line gets camera B, but never the first line
 assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
+_sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False} for i in range(6)]
+_n = shorts.choose_angles(_sh, True, "lift").index(1)
+_sh[_n]["lens"] = True
+assert shorts.choose_angles(_sh, True, "lift")[_n] == 0      # a held pause is played to the lens
 pages = [" ".join(x["w"] for x in p) for p in shorts.phrases(words)]
 assert pages[0] == "One week ago,", pages
 assert all(len(p.split()) <= 5 for p in pages), pages

@@ -76,7 +76,7 @@ After A or B (transcript.json and clips exist in the Clips folder):
    warns when more than a quarter of the talk is cut. A cut that joins two halves into a sentence nobody said stops
    the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant.
    `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after: use it where the pause is the
-   point (a joke's timing, a hard thing sinking in).
+   point (a joke's timing, a hard thing sinking in). It works on a short too.
    `"side": [ids]` on a short shows those lines from camera B; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
    the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of

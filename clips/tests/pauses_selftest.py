@@ -126,4 +126,6 @@ _p = _ep.plan_edit(_n, _s, set(), _x, 9.0)
 assert _in(_p, 4.62, 5.08), ("the word said after the pause was cut out", _p)
 assert not _in(_p, 1.0, 5.0), "an ordinary long pause is still shortened"
 assert _in(_ep.plan_edit(_n, _s, set(), _x, 9.0, hold=[0]), 1.0, 5.0), "a held pause plays whole"
+assert not _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0)], 1.0, 5.0)
+assert _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0, held=[(1.0, 5.1)])], 1.0, 5.0)
 print("a late word is found, and a held pause plays whole: ok")

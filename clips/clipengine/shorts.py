@@ -86,9 +86,9 @@ def _sentence_end(word: str) -> bool:
 
 def segments(words: list[dict], start: float, end: float, drop: set[int] | None = None,
              sentences: list[dict] | None = None, max_gap: float = MAX_GAP,
-             end_hold: float = 0.0) -> list[tuple[float, float]]:
+             end_hold: float = 0.0, held: list[tuple[float, float]] = ()) -> list[tuple[float, float]]:
     """Source ranges to keep: pauses over max_gap and dropped sentences are cut out,
-    with a breath kept after finished sentences."""
+    with a breath kept after finished sentences. A pause inside a `held` range plays whole."""
     dropped = [(x["s"] - 0.01, x["e"] + 0.01) for x in sentences or [] if drop and x["id"] in drop]
     # a word belongs to the piece when its middle is inside it (word times are rough at the edges);
     # the cut itself never starts more than 0.05 s before the piece, so a filler before it stays out
@@ -98,7 +98,7 @@ def segments(words: list[dict], start: float, end: float, drop: set[int] | None 
         return [(start, end)]
     runs, cur = [], [keep[0]]
     for a, b in zip(keep, keep[1:]):
-        if b["s"] - a["e"] > max_gap or any(a["e"] <= (x + y) / 2 <= b["s"] for x, y in dropped):
+        if (b["s"] - a["e"] > max_gap and not any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in held)) or any(a["e"] <= (x + y) / 2 <= b["s"] for x, y in dropped):
             runs.append(cur)
             cur = []
         cur.append(b)
@@ -957,7 +957,7 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
         at += d
         first, last = i == 0, i == len(shots) - 1
         cur = out[-1] if out else 0
-        if first or last or sh["emph"]:
+        if first or last or sh["emph"] or (sh.get("lens") and not sh.get("side")):
             pick = 0
         elif sh.get("side"):                      # the plan asked for it
             pick = 1
@@ -1147,11 +1147,14 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         words = snug_words(words, audio, audio_offset, min(a for a, _ in pieces) - 0.5, max(b for _, b in pieces) + 0.5)
     except Exception as e:                       # the transcript's own times still work
         log(f"    (word edges as transcribed: {e})")
+    held = [(words[x["w0"]]["s"], words[x["w1"]]["e"]) if "w1" in x and x["w1"] < len(words) else (x["s"], x["e"])
+            for x in (sents[i] for i in clip.get("hold") or [] if i in sents)]
     segs = []
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0
         gap = float(clip.get("max_gap") or MAX_GAP)
-        got = segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, max_gap=gap, end_hold=hold)
+        got = segments(words, a, b, set(clip.get("drop_sentences") or []), sentences, max_gap=gap, end_hold=hold,
+                       held=held)
         if len(got) > 1:
             cap = float(clip.get("pause_max") or PAUSE_MAX.get(clip.get("mood") or "lift", 0.55))
             try:
@@ -1195,11 +1198,12 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     wide = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("wide") or [] if i in sents]
     # "side" lines are seen from camera B: something in camera A's picture pulls the eye (a hand on the mic, a glance off)
     side = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("side") or [] if i in sents] if angle_b else []
-    shots = shots_for(segs, emph + wide + side)
+    shots = shots_for(segs, emph + wide + side + (held if angle_b else []))
     for sh in shots:
         mid = (sh["s"] + sh["e"]) / 2
         sh["emph"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in emph)
         sh["side"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in side)
+        sh["lens"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in held)      # a held pause is played to the viewer
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
 
