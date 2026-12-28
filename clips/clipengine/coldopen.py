@@ -594,6 +594,9 @@ def brand_card_ass(length: float) -> str:
     return captions.title_card_ass(W, H, length)
 
 
+TITLE_SECONDS = 2.6      # the title card (was 3.4: five seconds without a word, counting the black before it)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="clipengine.coldopen")
     ap.add_argument("video")
@@ -624,10 +627,11 @@ def main(argv=None) -> int:
         pos += d + b.get("black", 0.0)
     last_end = pos
     final_hit = tl[-1][0] + (tl[-1][2] / FPS) - 0.15      # under the last word's tail
-    tail_black = 0.5                                         # a quick dip to black while the hit rings
+    tail_black = min(2.0, max(0.1, float(plan.get("title_black") or 0.5)))   # a quick dip to black while the hit rings
     card_at = last_end + tail_black
     title_lines = plan.get("title_lines")
-    card_len = 3.4 if title_lines else 3.0
+    # long enough to read once: the wait with nobody talking is where people leave
+    card_len = min(5.0, max(1.6, float(plan.get("title_seconds") or TITLE_SECONDS)))
     total = card_at + card_len
     print(f"cold open: {len(bites)} lines, {card_at:.1f}s before the title card, {total:.1f}s in all")
 
