@@ -63,3 +63,20 @@ assert p.name == "READ ME FIRST.md" and "estimate" in txt and "held back" in txt
 assert quality.write_readme(tmp, [res]).name == "QUALITY CHECK.md"
 print("readme: ok")
 print("quality selftest ok")
+
+# a first line the next one leans on is kept, even when the speaker looks away (first studio test, 12-28:
+# "And this is my studio." was cut, and the short opened "I basically took two weeks and built it out")
+t, words = 0.0, []
+for tok in "And this is my studio. I basically took two weeks and built it out.".split():
+    words.append({"w": tok, "s": t, "e": t + 0.3})
+    t += 0.35
+clip = {"start": 0.0, "end": t}
+fixed, done = quality.apply_fixes(clip, ["skip_first_line"], words, None)
+assert fixed.get("pieces", [[fixed["start"]]])[0][0] < 1.0, (fixed, done)
+assert any("kept the opening line" in d for d in done), done
+words2 = [dict(w) for w in words]
+for w, tok in zip(words2[5:], "I learned more in one week than ten".split()):
+    w["w"] = tok
+fixed2, _ = quality.apply_fixes({"start": 0.0, "end": t}, ["skip_first_line"], words2, None)
+assert fixed2["start"] > 1.5, fixed2                          # a line that stands alone: the look-away line goes
+print("a first line the next one needs is kept; one it doesn't is left out: ok")

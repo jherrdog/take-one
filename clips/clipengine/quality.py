@@ -589,6 +589,12 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             else:
                 ends = [w for w in inside if re.search(r"[.?!]$", w["w"])]
                 later = [w for w in inside if ends and w["s"] > ends[0]["e"]]
+                if later and _needs_before(later[:8]):
+                    # the next line leans on this one ("And this is my studio." -> "I basically built it
+                    # out"): opening on it would leave a stranger asking what. Keep the line.
+                    done.append(f"kept the opening line although the speaker looks away: the next line "
+                                f"(\"{' '.join(w['w'] for w in later[:6])}...\") needs it")
+                    continue
                 nxt = later[0]["s"] - 0.05 if later else None
                 why = "started on the next line (the speaker was looking away at the start)"
             if nxt is not None and b - nxt > 1.0:
@@ -601,6 +607,22 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         c["pieces"] = pieces
         c["start"], c["end"] = pieces[0][0], pieces[-1][1]
     return c, done
+
+
+BACK_REF = {"it", "this", "that", "these", "those", "them", "there", "he", "she", "they", "him", "her", "and",
+            "but", "so", "then", "also", "too"}
+
+
+def _needs_before(words: list[dict]) -> bool:
+    """Does this line lean on the one before it (starts with "and/but/so", or points back with it/this/that)?"""
+    line = []
+    for w in words:                                 # that line only, not the one after it
+        line.append(w)
+        if re.search(r"[.?!]$", w["w"]):
+            break
+    ws = [re.sub(r"[^a-z']", "", w["w"].lower()) for w in line]
+    return bool(ws) and (ws[0] in BACK_REF or any(w in BACK_REF - {"and", "but", "so", "then", "also", "too"}
+                                                  for w in ws[1:]))
 
 
 def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:
