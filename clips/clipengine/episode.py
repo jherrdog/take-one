@@ -30,7 +30,7 @@ import numpy as np
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
 from .media import color_match, movavg, probe, run
-from .reframe import track
+from .reframe import whole_track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
 from .voice import CEILING, soften_s, talk_gain
@@ -147,7 +147,7 @@ def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
 
 
 def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
-              video: "VideoInfo | None" = None, hold=()) -> list[dict]:
+              video: "VideoInfo | None" = None, hold=(), keep: Path | None = None) -> list[dict]:
     """Pieces of the source to keep, in order: [{s, e}] in source seconds. hold: sentences whose pauses, inside
     them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole."""
     held = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(hold)]
@@ -181,7 +181,7 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
     if video is not None and len(pieces) > 1:
         from .shorts import breathe, pose_frames
         try:
-            pics = pose_frames([(video, 0.0)], pieces[0]["s"], pieces[-1]["e"], fps=10)
+            pics = pose_frames([(video, 0.0)], pieces[0]["s"], pieces[-1]["e"], fps=10, keep=keep)
         except Exception as e:                      # only makes the cuts smoother: never a reason to stop
             print(f"  (cuts placed by sound only: {e})")
             pics = None
@@ -970,7 +970,7 @@ def main(argv=None) -> int:
     if halves:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
-                       plan.get("hold") or ())
+                       plan.get("hold") or (), clips / ".work" / "faces")
     from .shorts import lost_voice, stretches
     a8 = audio[:len(audio) // 6 * 6].reshape(-1, 6).mean(axis=1).astype(np.float32)
     lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
@@ -1032,8 +1032,9 @@ def main(argv=None) -> int:
               + (" (it sees the host from the side, so its turns are short)" if side_on else ""))
 
     # framing from the face position
-    samples = track(src.path, 0, src.duration, fps=0.5)
-    b_samples = track(b_src.path, 0, b_src.duration, fps=0.25) if b_src else []
+    faces = clips / ".work" / "faces"
+    samples = whole_track(src.path, src.duration, 0.5, faces)
+    b_samples = whole_track(b_src.path, b_src.duration, 0.25, faces) if b_src else []
     for sh in shots:
         if sh["cam"] == "b":
             # the side camera is framed like the main one: off the empty desk and the floor, on the host

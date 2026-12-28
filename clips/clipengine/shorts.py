@@ -141,16 +141,32 @@ QUIET_SHARE = 0.25      # of a short's length, all its shortened pauses together
 POSE_MATCH = 1.2        # mean grey-level difference (0-255) of the whole small picture above which a cut shows
 
 
-def pose_frames(sources, lo: float, hi: float, fps: int = 15):
-    """Small grey frames of the recording between lo and hi: {frame number at `fps`: picture}."""
-    from .media import gray_frames
+def pose_frames(sources, lo: float, hi: float, fps: int = 15, keep: Path | None = None):
+    """Small grey frames of the recording between lo and hi: {frame number at `fps`: picture}. keep: a folder to
+    save them in, so the next edit of the same stretch doesn't read the recording again."""
+    from .media import file_key, gray_frames
     out = {}
+    f = None
+    if keep:
+        f = Path(keep) / ("pose-" + "+".join(f"{file_key(v.path)}@{off:.3f}" for v, off in sources)
+                          + f"-{lo:.1f}-{hi:.1f}-{fps}.npz")
+        try:
+            with np.load(f) as z:
+                return {int(k): p.astype(np.float32) for k, p in zip(z["k"], z["p"])}
+        except (OSError, ValueError, KeyError):
+            pass
+        lo, hi = lo - 0.1, hi + 0.1                      # the name is rounded: cover what it covers
     for v, off in sources:
         a, b = max(lo, off), min(hi, off + v.duration)
         if b - a < 0.2:
             continue
         for t, g in gray_frames(v.path, a - off, b - a, fps, width=160):
             out[round((t + off) * fps)] = np.asarray(g, np.float32)
+    if f and out and len({p.shape for p in out.values()}) == 1:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".part.npz")
+        np.savez(tmp, k=np.array(list(out)), p=np.stack([p.astype(np.uint8) for p in out.values()]))
+        tmp.replace(f)
     return out
 
 

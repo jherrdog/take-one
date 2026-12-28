@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -117,12 +118,46 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
     return x, sr
 
 
-def gray_frames(path: Path, start: float, dur: float, fps: float, width: int = 480):
-    """Yield (t, gray frame) sampled at `fps` between start and start+dur."""
+def key_gap(path: Path, look: float = 20.0) -> float:
+    """The longest time between a recording's own whole pictures (keyframes), from its first `look` seconds."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries",
+                          "frame=pts_time", "-of", "csv=p=0", "-read_intervals", f"%+{look:g}", str(path)],
+                         capture_output=True, text=True).stdout
+    ts = []
+    for ln in out.split():
+        try:
+            ts.append(float(ln.strip(",")))
+        except ValueError:
+            pass
+    return max((b - a for a, b in zip(ts, ts[1:])), default=float("inf"))
+
+
+def fast_look(path: Path, fps: float) -> list[str]:
+    """ffmpeg options that make a sparse look through a recording several times faster: only its whole pictures are
+    read, with the Mac's video hardware. [] when those are too far apart for `fps`, or it can't be done here."""
+    if key_gap(path) > 0.55 / fps:
+        return []
+    opts = ["-skip_frame", "nokey"]
+    if sys.platform == "darwin":
+        opts = ["-hwaccel", "videotoolbox", *opts]
+    ok = subprocess.run(["ffmpeg", "-v", "error", *opts, "-t", "2", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-"],
+                        capture_output=True)
+    return opts if ok.returncode == 0 and ok.stdout else []
+
+
+def file_key(path: Path) -> str:
+    """Names one exact file: a new recording under an old name is never taken for the old one."""
+    st = Path(path).stat()
+    return f"{Path(path).name}-{st.st_size}-{int(st.st_mtime)}"
+
+
+def gray_frames(path: Path, start: float, dur: float, fps: float, width: int = 480, fast: bool = False):
+    """Yield (t, gray frame) sampled at `fps` between start and start+dur. fast: for a sparse look (see fast_look)."""
     need("ffmpeg")
     info = probe(path)
     h = int(round(width / info.aspect / 2) * 2) or width
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(path),
+    cmd = ["ffmpeg", "-v", "error", *(fast_look(path, fps) if fast else []),
+           "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(path),
            "-vf", f"fps={fps},scale={width}:{h}", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = width * h
