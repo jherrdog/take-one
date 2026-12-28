@@ -948,7 +948,7 @@ def main(argv=None) -> int:
             print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
             b_off = None
     # said to the viewer: the plan's "lens" lines, and the line that leads up to each key line
-    said = set(plan.get("lens") or []) | {i - k for i in plan.get("emphasis") or [] for k in (0, 1)}
+    said = list(plan.get("lens") or []) + [i - k for i in plan.get("emphasis") or [] for k in (0, 1)]
     side_on = bool(b_src) and is_profile(b_src)
     nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0, B_SIDE if side_on else B_STAY,
                         stretches(said, by_id), stretches(plan.get("side"), by_id))

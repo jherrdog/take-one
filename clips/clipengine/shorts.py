@@ -316,17 +316,18 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
 
 def stretches(ids, sents: dict[int, dict]) -> list[tuple[float, float]]:
     """Listed sentences as (start, end) ranges. Lines that follow each other are one range: the pause between them
-    belongs to it too, or the picture would leave and come back in the gap."""
+    belongs to it too, or the picture would leave and come back in the gap. [start, end] in seconds is part of a line."""
     out: list[tuple[float, float]] = []
     last = None
-    for i in sorted(i for i in ids or [] if i in sents):
+    parts = [(float(i[0]), float(i[1])) for i in ids or [] if isinstance(i, (list, tuple)) and len(i) == 2]
+    for i in sorted({i for i in ids or [] if not isinstance(i, (list, tuple)) and i in sents}):
         s, e = sents[i]["s"], sents[i]["e"]
         if out and last == i - 1:
             out[-1] = (out[-1][0], e)
         else:
             out.append((s, e))
         last = i
-    return out
+    return sorted(out + parts)
 
 
 def shots_for(segs: list[tuple[float, float]], emph: list[tuple[float, float]]) -> list[dict]:
@@ -1217,12 +1218,14 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     wide = stretches(clip.get("wide"), sents)
     # "side" lines are seen from camera B: something in camera A's picture pulls the eye (a hand on the mic, a glance off)
     side = stretches(clip.get("side"), sents) if angle_b else []
-    shots = shots_for(segs, emph + wide + side + (held if angle_b else []))
+    # "lens" lines (the personal ones) stay on the camera they look into, and so do held pauses
+    lens = held + stretches(clip.get("lens"), sents) if angle_b else []
+    shots = shots_for(segs, emph + wide + side + lens)
     for sh in shots:
         mid = (sh["s"] + sh["e"]) / 2
         sh["emph"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in emph)
         sh["side"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in side)
-        sh["lens"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in held)      # a held pause is played to the viewer
+        sh["lens"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in lens)
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
 

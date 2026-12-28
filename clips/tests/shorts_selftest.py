@@ -32,6 +32,8 @@ assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line get
 assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
 _se = {i: {"s": i * 3.0, "e": i * 3.0 + 1.5} for i in range(6)}
 assert shorts.stretches([3, 1, 2, 5, 9], _se) == [(3.0, 10.5), (15.0, 16.5)], "lines in a row are one stretch"
+assert shorts.stretches([5, [3.2, 4.1]], _se) == [(3.2, 4.1), (15.0, 16.5)], "part of a line, by its seconds"
+assert shorts.stretches([1, 1, 2], _se) == [(3.0, 7.5)], "a line named twice"
 _sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False} for i in range(6)]
 _n = shorts.choose_angles(_sh, True, "lift").index(1)
 _sh[_n]["lens"] = True
@@ -99,3 +101,10 @@ res2 = shorts.render_short(2, lclip, [(probe(cama), 0.0)], cama, 0.0, lw, tmp / 
                            log=lambda *a, **k: None, angle_b=[(probe(camb), 0.0)])
 assert res2["angles"] == [1, 2] and res2["look"] == "studio" and res2["voice"] == "mv7", res2
 print("two cameras: ok", res2["shots"], "shots")
+
+# personal lines named in the plan stay on the lens
+_pl = [{"s": 0.0, "e": 8.0, "emph": False}, {"s": 8.0, "e": 11.0, "emph": False}, {"s": 11.0, "e": 20.0, "emph": False}]
+assert shorts.choose_angles(_pl, True)[1] == 1
+_pl[1]["lens"] = True
+assert shorts.choose_angles(_pl, True)[1] == 0
+print("lens lines: ok")

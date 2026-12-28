@@ -79,10 +79,11 @@ After A or B (transcript.json and clips exist in the Clips folder):
    the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant.
    `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after: use it where the pause is the
    point (a joke's timing, a hard thing sinking in). It works on a short too.
-   `"lens": [ids]` in the episode plan keeps those lines on the camera the host looks into: the personal ones, and
+   `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, and
    anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera
    that never sees their eyes takes turns of about 7 s, not 12.
-   `"side": [ids]` (a short or the episode) shows those lines from camera B; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
+   `"side": [ids]` (a short or the episode) shows those lines from camera B (`[start, end]` in seconds for part of a
+   line). Never in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
    the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
    the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
