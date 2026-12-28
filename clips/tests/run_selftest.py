@@ -101,6 +101,36 @@ check("drip: clip 2 first", when_for("clip2.tiktok", {"clip": 2}, ap) == "2099-0
 check("drip: clip 3 on day three", when_for("clip3.youtube", {"clip": 3}, ap) == "2099-01-07T12:00")
 check("drip: the episode keeps its own time", when_for("episode.youtube", {}, ap) == "2099-01-01T09:00")
 check("a time already past means now", when_for("clip1.x", {"clip": 1, "at": "2001-01-01T00:00"}, ap) is None)
+# a transcript redo cut off half way (sleep, a crash): the next run still moves the plans' ids
+_tw = [{"w": w, "s": i * 0.5, "e": i * 0.5 + 0.3} for i, w in enumerate("One two. Three four.".split())]
+from clipengine.transcribe import sentences as _s0
+(ep / "Clips" / "transcript.json").write_text(json.dumps({"words": _tw, "sentences": _s0(_tw)}))
+(ep / "Clips" / "coldopen.json").write_text(json.dumps({"bites": [{"s": 1, "e": 1}]}))
+_tw2 = [{"w": "Zero.", "s": 0.0, "e": 0.2}] + [{**w, "s": w["s"] + 0.3, "e": w["e"] + 0.3} for w in _tw]
+_fail = {"n": 1}
+
+
+def _redo(self, name, cmd, **kw):
+    if name == "transcript":
+        if _fail["n"]:
+            _fail["n"] -= 1
+            return False                                   # cut off
+        (self.clips / "transcript.json").write_text(json.dumps({"words": _tw2, "sentences": _s0(_tw2)}))
+        self.status["steps"][name] = {"ok": True, "minutes": 0.1}
+        return True
+    return fake_step(self, name, cmd, **kw)
+
+
+R.Run.step = _redo
+time.sleep(1.1)
+os.utime(ep / "Raw" / "IMG_0001.MOV")
+R.run(ep, "small.en", sys.executable, look_elsewhere=False, quiet_wait=True)
+check("a cut-off redo leaves a note to remap the plans", (ep / "Clips" / ".remap-pending.json").exists())
+R.run(ep, "small.en", sys.executable, look_elsewhere=False, quiet_wait=True)
+_bite = json.loads((ep / "Clips" / "coldopen.json").read_text())["bites"][0]
+check("after the redo finishes, the plans follow their words", _bite == {"s": 2, "e": 2})
+check("and the note is gone", not (ep / "Clips" / ".remap-pending.json").exists())
+R.Run.step = fake_step
 print("ALL OK" if ok else "SOME FAILED")
 # a redone transcript that splits sentences differently: the plans' sentence ids follow the WORDS
 # (studio test 12-28: "My" moved from before a pause to after it, which joined two sentences)
@@ -139,6 +169,21 @@ assert _b["s"] == _b["e"] and "doubts" in _txt(_new, _b["s"]), _b            # n
 assert all("doubts" in _txt(_new, i) for i in _e["drop_sentences"]), _e
 assert len(list((_root / "Leftovers").glob("*/*.json"))) == 3, "every plan kept, changed or not"
 assert _run.remap_plans(_root, _new, _new, log=lambda *a: None) == 0
+# a line moving into sentence 0 (a real id), and back-to-back sentences that share an edge time
+_o2 = _tr([("Hi", 0.0), ("there.", 0.3), ("Next", 0.6), ("one.", 0.9)])
+_n2 = _tr([("Hi", 0.0), ("there", 0.3), ("next", 0.6), ("one.", 0.9)])
+(_root / "Clips" / "coldopen.json").write_text(_json.dumps({"bites": [{"s": 1, "e": 1}]}))
+_run.remap_plans(_root, _o2, _n2, log=lambda *a: None)
+assert _json.loads((_root / "Clips" / "coldopen.json").read_text())["bites"][0] == {"s": 0, "e": 0}
+_o3 = {"words": _o2["words"], "sentences": [{**x} for x in _o2["sentences"]]}
+_n3 = {"words": [dict(w) for w in _o2["words"]] + [{"w": "More.", "s": 1.5, "e": 1.8}], "sentences": None}
+_n3["sentences"] = [{"id": 0, "s": 0.0, "e": 0.6, "w0": 0, "w1": 1, "text": "Hi there."},
+                    {"id": 1, "s": 0.6, "e": 1.2, "w0": 2, "w1": 3, "text": "Next one."},
+                    {"id": 2, "s": 1.5, "e": 1.8, "w0": 4, "w1": 4, "text": "More."}]
+_o3["sentences"][0]["e"] = 0.6                               # sentence 0 ends where sentence 1 starts
+(_root / "Clips" / "coldopen.json").write_text(_json.dumps({"bites": [{"s": 1, "e": 1}]}))
+_run.remap_plans(_root, _o3, _n3, log=lambda *a: None)
+assert _json.loads((_root / "Clips" / "coldopen.json").read_text())["bites"][0] == {"s": 1, "e": 1}
 print("a redone transcript moves the plans' sentence ids with their words, every old plan kept: ok")
 
 sys.exit(0 if ok else 1)
