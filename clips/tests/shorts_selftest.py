@@ -44,6 +44,8 @@ _say = lambda t, step=0.24: [{"w": w, "s": i * step, "e": i * step + step - 0.03
 for _t2, _bad in (("I want you to teach me and tell me what I should do.", "teach | me"),
                   ("I basically took two weeks and built it all out.", "basically | took"),
                   ("And here is the amazing thing about it all.", "the | amazing"),
+                  ("And a lot of it wasn't worry about him.", "wasn't | worry"),
+                  ("And a lot of it wasn't worry about him.", "worry | about"),
                   ("And here's the funny thing is I'm a night owl.", "| is"),
                   ("I was not sure he would become the kind of cook that he is.", "kind | of")):
     _q = " | ".join(" ".join(x["w"] for x in p) for p in shorts.phrases(_say(_t2)))
@@ -116,3 +118,9 @@ _fl = [{"s": 0.0, "e": 3.2, "emph": False}, {"s": 3.2, "e": 7.0, "emph": False},
        {"s": 10.0, "e": 30.0, "emph": False}]
 assert shorts.choose_angles(_fl, True)[:3] == [0, 0, 1], shorts.choose_angles(_fl, True)
 print("first look: ok")
+# the plan's own key words are coloured even when they're small ones, and an early first line is up from frame one
+_c = shorts.caption_ass(_say("A lot of it was worry about me."), 4.0, keywords=["me"])
+assert r"}me." in _c.replace("&}", "}"), _c[-300:]
+_off = lambda d: [ln.split(",")[1] for ln in shorts.caption_ass([{**w, "s": w["s"] + d, "e": w["e"] + d} for w in _say("We built this.")], 5.0).split("\n") if ln.startswith("Dialogue")][0]  # noqa: E731
+assert _off(0.45) == "0:00:00.00" and _off(1.2) != "0:00:00.00"
+print("key words and first caption: ok")

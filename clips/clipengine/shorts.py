@@ -62,6 +62,7 @@ MAX_GAP = 0.42          # pauses longer than this are cut
 LEAD, TAIL = 0.07, 0.16  # kept around words at a cut
 SENTENCE_TAIL = 0.34    # kept after a finished sentence (a breath after a strong line)
 MIN_PIECE = 0.35
+FIRST_CAPTION = 0.6    # a first line said this soon is on screen from the first frame
 MIN_PAGE = 0.5         # a caption page stays at least this long (else it's joined to a neighbour)
 
 # framing (zoom 1.0 = the full height of a 16:9 source)
@@ -631,17 +632,19 @@ def _balance(ws: list[str]) -> int:
 
 # words that lean on the next one: a page never ends on them while there's a choice
 _DANGLES = WEAK | set("if he she we they you it who whose when where what how why which because while would could should "
-                      "can will might must may can't won't don't didn't not there's here's he's she's they're we're you're "
+                      "can will might must may can't won't don't didn't not wasn't isn't aren't weren't doesn't couldn't wouldn't shouldn't there's here's he's she's they're we're you're "
                       "i've we've i'd i'll we'll going gonna every some any no more less than really also even as".split())
 _OBJECTS = set("me him us them myself himself herself themselves".split())      # belong to the verb before them
 
 
 _CLAUSE = set("i i'm i've i'd i'll we we're we've you you're he he's she she's they they're it's there's".split())
+_VERB = set("is was are were isn't wasn't aren't weren't".split())
 _OF_PAIR = set("kind kinds sort type lot lots bit couple rest most part one some out because".split())      # "kind of", never "kind / of"
 
 
-def _page_break(a: dict, b: dict, c: dict | None = None) -> float:
-    """How badly a caption reads when one page ends on a and the next starts on b (c: the word after b)."""
+def _page_break(a: dict, b: dict, c: dict | None = None, before: dict | None = None) -> float:
+    """How badly a caption reads when one page ends on a and the next starts on b (c: the word after b,
+    before: the one before a)."""
     gap = b["s"] - a["e"]
     if re.search(r"[.?!,;:]$", a["w"]):
         return 0.0
@@ -653,6 +656,8 @@ def _page_break(a: dict, b: dict, c: dict | None = None) -> float:
         return min(cost, 0.4)
     if nxt in ("is", "was") and c is not None and re.sub(r"[^a-z']", "", c["w"].lower()) in _CLAUSE:
         return cost + 3.0 * lean
+    if nxt in _VERB and before is not None and before["w"].lower() in ("of", "about", "in", "with"):
+        return min(cost, 0.6)                    # "a lot of it / wasn't his fault": all of the subject, then what's said of it
     if nxt == "of" and bare in _OF_PAIR:
         return cost + 3.0 * lean
     if bare in _DANGLES or _holds_on(a["w"]):
@@ -691,7 +696,7 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                 elif re.search(r"[,;:]$", a["w"]):
                     cost += 1.0
             if not (len(text) <= max_chars + 2 or (n <= max_words + 3 and _cap_px(text) <= CAP_MAX_PX)):
-                if p[0]["s"] < two_lines_from or n > 2 * max_words:  # the headline is still up: one line only
+                if p[0]["s"] < two_lines_from or n > 2 * max_words + 1:  # the headline is still up: one line only
                     return None
                 k = _balance(texts)
                 lines = [" ".join(texts[:k]), " ".join(texts[k:])]
@@ -712,13 +717,14 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
 
     best: list[tuple[float, int]] = [(0.0, 0)] + [(1e9, 0)] * len(ws)
     for j in range(1, len(ws) + 1):
-        for i in range(max(0, j - 2 * max_words), j):
+        for i in range(max(0, j - 2 * max_words - 1), j):
             c = page(i, j)
             if c is None:
                 if j - i > 1:
                     continue
                 c = 9.0
-            c += best[i][0] + (_page_break(ws[j - 1], ws[j], ws[j + 1] if j + 1 < len(ws) else None) if j < len(ws) else 0.0)
+            c += best[i][0] + (_page_break(ws[j - 1], ws[j], ws[j + 1] if j + 1 < len(ws) else None,
+                                            ws[j - 2] if j > 1 else None) if j < len(ws) else 0.0)
             if c < best[j][0]:
                 best[j] = (c, i)
     out, j = [], len(ws)
@@ -732,7 +738,7 @@ def _key_index(page: list[dict], keywords: set[str]) -> int | None:
     best, score = None, 0.0
     for i, w in enumerate(page):
         bare = re.sub(r"[^a-z0-9$']", "", w["w"].lower())
-        if not bare or bare in STOP:
+        if not bare or (bare in STOP and bare not in keywords):
             continue
         s = 0.0
         if bare.strip("$") in keywords or bare in keywords:
@@ -785,6 +791,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     tag_at = min(length - 0.9, (last_word_end or length) + 0.05) if launch and length > 6 else length
     for k, page in enumerate(pg):
         s = max(0.0, page[0]["s"] - 0.05)
+        if s < FIRST_CAPTION and not lines[1:]:
+            s = 0.0                                     # nobody scrolls past an empty first frame waiting for words
         nxt = pg[k + 1][0]["s"] - 0.05 if k + 1 < len(pg) else length
         e = min(length, nxt, page[-1]["e"] + 0.45, tag_at)
         # words already said go with their picture: held over a cut, they sit on a shot they don't belong to
