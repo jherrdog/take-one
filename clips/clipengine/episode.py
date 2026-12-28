@@ -1045,7 +1045,10 @@ def main(argv=None) -> int:
     if not args.no_open and not (clips / "hook-cold-open.mp4").exists():     # before the long render, not after it
         raise SystemExit(f"Episode not made: the cold open isn't in {clips} (hook-cold-open.mp4). "
                          "Make it first with clipengine.coldopen, or pass --no-open.")
-    from .plancheck import joined_halves
+    from .plancheck import joined_halves, unreasoned
+    bare = unreasoned(plan, sents)
+    if bare:
+        raise SystemExit("Episode not made: " + bare[0])
     halves = joined_halves(plan, sents, words)
     if halves:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))

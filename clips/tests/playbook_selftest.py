@@ -64,6 +64,12 @@ assert len(_bad) == 1 and "a tool. just to be honest" in _bad[0], _bad
 assert plancheck.joined_halves({"drop_sentences": [1], "joins_ok": [0]}, _talk) == [], "the plan can say it's meant"
 _half = [{**_talk[0], "text": "I built a"}, *_talk[1:3], *_talk[3:]]
 assert len(plancheck.joined_halves({"drop_sentences": [1, 2]}, _half)) == 1, "a line that breaks off before a cut"
+# past half the words, each line left out needs a reason
+_most = {"drop_sentences": [2, 3, 4, 5, 6]}
+assert len(plancheck.unreasoned(_most, _talk)) == 1 and "2, 3, 4, 5, 6" in plancheck.unreasoned(_most, _talk)[0]
+assert "4" in plancheck.unreasoned({**_most, "cut_reasons": {"2-3": "a repeat", "4": " ", "5-6": "off camera"}}, _talk)[0]
+assert plancheck.unreasoned({**_most, "cut_reasons": {"2-6": "directions to the editor"}}, _talk) == []
+assert plancheck.unreasoned({"drop_sentences": [1]}, _talk) == [], "a normal trim needs none"
 # word by word, for shorts and the cold open too: words taken out of the middle of a sentence are refused
 def _said(text):
     ws = [{"w": w, "s": i * 0.5, "e": i * 0.5 + 0.4} for i, w in enumerate(text.split())]

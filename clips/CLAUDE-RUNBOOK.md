@@ -75,7 +75,9 @@ After A or B (transcript.json and clips exist in the Clips folder):
    "I think I'm done now"), chapters [[sentence, title]...], emphasis [sentence ids].
    A long episode keeps the person. Leave out false starts, repeats and housekeeping the viewer can't see, but keep
    their questions, asides and how they get to the point, even when they come before the headline story. `plancheck`
-   warns when more than a quarter of the talk is cut. A cut that joins two halves into a sentence nobody said stops
+   warns when more than a quarter of the talk is cut. Past half the words, every line left out needs its own reason in
+   `"cut_reasons": {"6-13": "directions to the editor"}`, or the episode isn't made. A blind test of a longer cut against a
+   shorter one is no reason: from frames and text the shorter one nearly always wins. The punch belongs in the shorts. A cut that joins two halves into a sentence nobody said stops
    the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant. Shorts and the cold open
    have the same guard, word by word: never take words out of the middle of someone's sentence, even when the
    meaning holds. A short that does isn't made (READ ME says why, the others still are); its own `"joins_ok"` allows it.

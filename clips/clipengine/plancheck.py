@@ -127,6 +127,7 @@ def check_batch(clips: list[dict]) -> list[str]:
     return out
 
 
+REASONS_FROM = 0.5   # past this share of the words, every line left out needs its own reason in the plan
 MOST_CUT = 0.25     # share of the talk an episode's plan may leave out before it has to be looked at again
 
 
@@ -142,6 +143,25 @@ def check_long(plan: dict, sentences: list[dict]) -> list[str]:
         out.append(f"the episode leaves out {share:.0%} of what was said ({len(gone)} sentences; aim for {MOST_CUT:.0%} "
                    "at most): put back anything that shows who they are")
     return out
+
+
+def unreasoned(plan: dict, sentences: list[dict]) -> list[str]:
+    """An episode that leaves out more than half the words isn't made until the plan says why for each line, in
+    "cut_reasons": {"6-13": "directions to the editor", "31": "..."}. "It's shorter" or "a reader liked the shorter
+    one" is no reason: someone judging from frames and text nearly always does. Shorts are where the punch goes."""
+    size = lambda s: s["w1"] - s["w0"] + 1 if "w1" in s else len(s["text"].split())
+    drop, said = set(plan.get("drop_sentences") or []), set()
+    gone = [s for s in sentences if s["id"] in drop]
+    share = sum(map(size, gone)) / max(1, sum(map(size, sentences)))
+    if share <= REASONS_FROM:
+        return []
+    for k, why in (plan.get("cut_reasons") or {}).items():
+        a, _, b = str(k).partition("-")
+        if str(why).strip():
+            said |= set(range(int(a), int(b or a) + 1))
+    bare = [str(s["id"]) for s in gone if s["id"] not in said]
+    return [f"it leaves out {share:.0%} of the words, and these lines have no reason in \"cut_reasons\": {', '.join(bare)}. "
+            "Put them back, or say why each one goes (not that it's shorter)"] if bare else []
 
 
 def nobody_said(kept: list[int], words: list[dict], sentences: list[dict], fine=(), apart=()) -> list[str]:
@@ -245,7 +265,8 @@ def check_episode(root: Path) -> tuple[int, str]:
     ep = clips_dir / "episode.json"
     if ep.exists():
         plan = json.loads(ep.read_text())
-        cut, halves = check_long(plan, t["sentences"]), joined_halves(plan, t["sentences"], t["words"])
+        cut = check_long(plan, t["sentences"])
+        halves = joined_halves(plan, t["sentences"], t["words"]) + unreasoned(plan, t["sentences"])
         if cut or halves:
             lines += ["", "The full episode:"] + [f"   FIX {msg}" for msg in halves] + [f"    !  {msg}" for msg in cut]
             problems += len(cut) + len(halves)
