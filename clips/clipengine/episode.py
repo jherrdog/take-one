@@ -726,6 +726,18 @@ SUB_LINE = 42          # characters a subtitle line holds (the broadcast and str
 SUB_MAX = 6.0          # seconds one subtitle may stay
 
 
+HUSH_AFTER = 0.9       # seconds of silence after a key line before the music returns
+
+
+def hush_end(end: float, words: list[dict]) -> float:
+    """When the music comes back after a key line: soon, unless they hold the pause. Then it waits with them and
+    returns as they speak again (coming back halfway through a silence, it sounds like a slip)."""
+    nxt = min((w["s"] for w in words if w["s"] > end + 0.05), default=None)
+    if nxt is None or nxt - end < 1.5:
+        return end + HUSH_AFTER
+    return max(end + HUSH_AFTER, nxt - 0.1)
+
+
 def heard_words(words: list[dict], pieces: list[dict], to_edit) -> list[dict]:
     """The words still heard after the edit, on its clock. A cut may trim the edge of a word ("And" run together
     with the line before): it counts while most of it is there, or the subtitles miss a word people hear."""
@@ -1254,7 +1266,7 @@ def main(argv=None) -> int:
     still = np.ones(len(bed), np.float32)
     for a, b in hush:
         if a is not None and b is not None:
-            still[(t >= at0 + a - 0.5) & (t < at0 + b + 0.9)] = 0
+            still[(t >= at0 + a - 0.5) & (t < at0 + hush_end(b, words_edit))] = 0
     level *= movavg(still, int(0.8 * SR))
     from .shorts import held_silence
     still = np.ones(len(bed), np.float32)

@@ -93,6 +93,11 @@ _w = [{"w": "How", "s": 1.0, "e": 1.3}, {"w": "long?", "s": 3.5, "e": 3.9}, {"w"
 assert np.allclose(shorts.held_silence(_w, [(1.0, 3.9)]), [(1.4, 3.45)]), "silent inside the held line, not after it"
 assert shorts.held_silence(_w, [(1.0, 3.2)]), "the transcript ended the line before its last word was said"
 assert shorts.held_silence(_w, []) == []
+from clipengine import episode as _ep  # noqa: E402
+_hw = [{"w": "me.", "s": 4.0, "e": 5.0}, {"w": "I", "s": 8.4, "e": 8.6}]
+assert abs(_ep.hush_end(5.0, _hw) - 8.3) < 0.01, "they hold the pause: the music waits with them"
+assert abs(_ep.hush_end(5.0, [_hw[0], {"w": "I", "s": 5.8, "e": 6.0}]) - 5.9) < 0.01, "no pause: back soon after"
+assert abs(_ep.hush_end(5.0, _hw[:1]) - 5.9) < 0.01
 print("hush: ok")
 
 # an episode's music follows its chapters: it builds, lands, and starts back again
