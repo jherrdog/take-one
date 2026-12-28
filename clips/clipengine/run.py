@@ -548,8 +548,12 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     if stale(co_made, co_plan, tjson) or r.interrupted("cold open"):
         try:                                      # what a top editor would flag in the plan (never stops a run)
             from . import playbook
-            for ln in playbook.report(playbook.check_coldopen(json.loads(co_plan.read_text()),
-                                                              json.loads(tjson.read_text()))).splitlines():
+            try:
+                pp = json.loads(plan_path(root, "publish").read_text())
+            except (OSError, ValueError):
+                pp = {}
+            for ln in playbook.report(playbook.check_coldopen(json.loads(co_plan.read_text()), json.loads(tjson.read_text()),
+                                                              {k: pp.get(k) for k in ("thumbnail", "title")})).splitlines():
                 r.log("  " + ln)
         except Exception as e:
             r.log(f"  (cold open plan check skipped: {e})")

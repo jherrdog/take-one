@@ -133,7 +133,36 @@ res = {(lvl, rid) for lvl, rid, _ in playbook.check_coldopen(good, tr)}
 assert ("ok", "LF-COLDOPEN-SHAPE") in res and ("warn", "LF-COLDOPEN-SHAPE") not in res, res
 bad = {"bites": [{"s": 0, "e": 3}, {"s": 4}]}            # long first bite, 2 bites, ends on a full stop, short
 msgs = [m for lvl, rid, m in playbook.check_coldopen(bad, tr) if lvl == "warn"]
-assert len(msgs) == 4, msgs
+assert len(msgs) == 3, msgs
+late = {**tr, "sentences": sents[:-1] + [{**sents[-1], "e": 3600.0}]}         # in front of an hour it's too short as well
+assert len([m for lvl, _, m in playbook.check_coldopen(bad, late) if lvl == "warn"]) == 4
+# a short episode gets a short cold open; an hour keeps the top shows' numbers
+assert playbook.coldopen_range(175)[:2] == (8.0, 21.0) and playbook.coldopen_range(3600)[:2] == (45, 90)
+assert playbook.coldopen_range(None)[:2] == (45, 90)
+_m = {"hook_length": 14, "offset": 14, "main_length": 175}
+assert ("ok", "LF-COLDOPEN-LEN") in {(a, b) for a, b, _ in playbook.check_episode(_m)}
+assert ("warn", "LF-COLDOPEN-LEN") in {(a, b) for a, b, _ in playbook.check_episode({**_m, "main_length": 3600})}
+
+
+def _said(*lines):
+    ws, ss, t = [], [], 0.0
+    for k, ln in enumerate(lines):
+        w0 = len(ws)
+        for q in ln.split():
+            ws.append({"w": q, "s": t, "e": t + 0.3})
+            t += 0.4
+        ss.append({"id": k, "s": ws[w0]["s"], "e": ws[-1]["e"], "w0": w0, "w1": len(ws) - 1})
+        t += 1.0
+    return {"words": ws, "sentences": ss}
+
+
+_tr = _said("We open the shop tomorrow morning.", "I nearly closed it twice.", "It wasn't the money.", "It was fear of the crowd.")
+_warn = lambda plan, tz=None: [m for a, _, m in playbook.check_coldopen(plan, _tr, tz) if a == "warn"]  # noqa: E731
+_ask, _tell = {"bites": [{"s": 0}, {"s": 1}, {"s": 2}]}, {"bites": [{"s": 0}, {"s": 1}, {"s": 3}]}
+assert not any("finished statement" in m for m in _warn(_ask)), "a denial leaves the question open"
+assert any("finished statement" in m for m in _warn(_tell))
+assert any("thumbnail" in m for m in _warn(_ask, {"thumbnail": "FEAR OF THE CROWD", "title": "We Open Tomorrow"}))
+assert not any("thumbnail" in m or "title" in m for m in _warn(_ask, {"thumbnail": "I NEARLY QUIT", "title": "We Open Tomorrow"}))
 print("cold open plan: ok")
 
 # shorts opener (SH-OPENER)

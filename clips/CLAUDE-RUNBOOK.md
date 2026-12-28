@@ -63,7 +63,9 @@ After A or B (transcript.json and clips exist in the Clips folder):
    music cut dead on the bad news (`S` + `hardcut`, `grade: mono` from here) -> THE LOW (`B`,
    then `S` for the hardest line, add `tail` so it breathes) -> THE RISE, colour back (`C`)
    -> CLIFFHANGER, the line that asks the episode's question, ideally the title (`D`).
-   Never include the answer or the ending: the cold open asks, the episode answers.
+   Never include the answer or the ending: the cold open asks, the episode answers. A line that denies something
+   ("it wasn't the money") is a fine last line: it makes people ask "then what?". The thumbnail, title, description and
+   chapter names must not say the answer either. An episode under 15 minutes gets a cold open of about 4-12% of it.
    Set `title_lines` so it lands on the episode title (episode.py then skips its own card).
    Pauses over 0.6 s inside a line are cut out automatically.
 2. `python3 -m clipengine.coldopen <video> --clips <Clips> --plan coldopen.json` (needs
