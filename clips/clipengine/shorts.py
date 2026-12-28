@@ -577,7 +577,8 @@ def render_shot(vid: VideoInfo, src_t: float, n_frames: int, win: dict, z1: floa
          "-pix_fmt", "yuv420p", "-r", str(FPS), str(out)])
 
 
-SPLIT_AT = 800                      # a split shot: the place above this line, the host's face under it
+SPLIT_AT = 720                      # a split shot: the place above this line, the host's face under it (high enough
+                                    # that the captions land on the chest, not on the neck and the microphone)
 SPLIT_FACE = 290                    # the face's height (brow to chin) in a split's lower half, clear of the captions
 
 
