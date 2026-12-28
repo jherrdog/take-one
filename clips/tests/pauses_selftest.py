@@ -26,6 +26,29 @@ def main():
     assert kept[0] < kept[1] < kept[2] <= s.PAUSE_MAX["tender"] + 0.11, kept
     print("a cut pause follows the real one:", [round(x, 2) for x in kept], "ok")
 
+    # 1b. many pauses together stay under a share of the whole
+    many = [w(f"Word{i}.", i * 3.0, i * 3.0 + 0.6) for i in range(8)]
+    segs = s.segments(many, 0.0, 21.7)
+    out = s.breathe(segs, many, s.PAUSE_MAX["tender"])
+    alone = s.breathe(segs[:2], many[:2], s.PAUSE_MAX["tender"])
+    assert out[1][0] - out[0][1] > alone[1][0] - alone[0][1], "eight long pauses were each kept as long as one"
+    print("the pauses of a short don't add up to a drag: ok")
+
+    # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
+    import tempfile, wave
+    with tempfile.TemporaryDirectory() as tmp:
+        sr, x = 8000, np.random.default_rng(1).normal(0, 1e-4, 8000 * 5)
+        for a, b in ((1.0, 1.4), (3.0, 3.4)):
+            x[int(a * sr):int(b * sr)] += 0.3 * np.sin(2 * np.pi * 300 * np.arange(int((b - a) * sr) + 1)[:int(b * sr) - int(a * sr)] / sr)
+        p = Path(tmp) / "a.wav"
+        with wave.open(str(p), "wb") as f:
+            f.setnchannels(1), f.setsampwidth(2), f.setframerate(sr)
+            f.writeframes((x * 32767).astype(np.int16).tobytes())
+        got = s.snug_words([w("One", 1.0, 2.4), w("two.", 2.4, 3.4)], p, 0.0, 0.5, 4.5)
+        assert abs(got[0]["e"] - 1.45) < 0.06 and abs(got[1]["s"] - 2.97) < 0.06, got
+        assert got[0]["s"] >= 1.0 and got[1]["e"] <= 3.4, "an edge moved outward"
+    print("word edges are measured from the sound: ok")
+
     # 2. the cut lands where the picture is the same on both sides
     words = [w("One.", 0.5, 1.0), w("Two.", 5.0, 5.5)]
     pics = {n: np.full((9, 16), float((n * 37) % 200), np.float32) for n in range(0, 100)}

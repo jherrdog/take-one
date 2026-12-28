@@ -45,7 +45,7 @@ from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_
 from .media import movavg, probe, run
 from .reframe import track
 from .render import _ass_path, _encode_args, concat
-from .episode import ZOOM, show_grade, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
+from .episode import ZOOM, show_grade, real_edges, card_ass, face_center, crop_for, load_audio, voice_track, write_wav, SR
 
 FPS = 30
 W, H = 1920, 1080
@@ -563,9 +563,10 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
     tr = json.loads((clips / "transcript.json").read_text())
     plan = json.loads(Path(args.plan).read_text())
-    bites = resolve_bites(plan["bites"], tr)
     src = probe(Path(args.video))
     voice_src = voice_track(Path(args.video), clips, work, args.audio)[0]
+    tr["words"] = real_edges(tr["words"], voice_src)
+    bites = resolve_bites(plan["bites"], tr)
 
     # timeline
     tl, pos, sections = [], 0.0, []

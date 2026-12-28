@@ -135,6 +135,7 @@ PAUSE_MAX = {"tender": 0.95, "tension": 0.75, "lift": 0.55}
 PAUSE_SHARE = 0.2       # of every second over max_gap, this much is kept
 
 
+QUIET_SHARE = 0.25      # of a short's length, all its shortened pauses together at most: each can feel right and still add up to a drag
 POSE_MATCH = 1.2        # mean grey-level difference (0-255) of the whole small picture above which a cut shows
 
 
@@ -151,12 +152,58 @@ def pose_frames(sources, lo: float, hi: float, fps: int = 15):
     return out
 
 
+def snug_words(words: list[dict], audio: Path, offset: float, t0: float, t1: float) -> list[dict]:
+    """The words of [t0, t1] with their edges moved in to where the voice really starts and stops. A transcript
+    stretches a word into the silence beside it (a second is common), so the pauses can't be seen, or shortened.
+    Edges only ever move inward, and a word with no clear sound of its own is left as it was."""
+    import subprocess
+    a = max(0.0, t0 + offset)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-t", f"{t1 - t0 + 1:.3f}", "-i", str(audio), "-ac",
+                          "1", "-ar", "8000", "-af", "highpass=f=90", "-f", "f32le", "-"], capture_output=True).stdout
+    return snug_to(words, np.frombuffer(raw[:len(raw) // 4 * 4], np.float32), a - offset, t0, t1)
+
+
+def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float) -> list[dict]:
+    """snug_words on sound already in hand: x at 8000 Hz, beginning at `start` on the words' clock."""
+    offset, a = 0.0, start
+    k = 80                                               # 10 ms
+    n = len(x) // k
+    if n < 100:
+        return words
+    r = 20 * np.log10(np.sqrt((x[:n * k].reshape(n, k) ** 2).mean(1)) + 1e-9)
+    r = np.convolve(r, np.ones(3) / 3, "same")
+    top, floor = np.percentile(r, 92), np.percentile(r, 4)
+    loud = r > max(top - 32, floor + 8)                  # quiet consonants still count as voice
+    out = []
+    for w in words:
+        i, j = int((w["s"] + offset - a) * 100), int(np.ceil((w["e"] + offset - a) * 100))
+        if w["s"] < t0 or w["e"] > t1 or j - i < 12 or i < 0 or j > n:
+            out.append(w)
+            continue
+        on = np.flatnonzero(loud[i:j])
+        if len(on) < 5:
+            out.append(w)
+            continue
+        out.append({**w, "s": max(w["s"], round(w["s"] + on[0] / 100 - 0.03, 3)),
+                    "e": min(w["e"], round(w["s"] + (on[-1] + 1) / 100 + 0.05, 3))})
+    return out
+
+
 def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, frames: dict | None = None,
             max_gap: float = MAX_GAP, fps: int = 15) -> list[tuple[float, float]]:
     """Give each shortened pause a length that follows the real one, and put the cut where the speaker's pose
     is most alike on both sides (the pause is longer than what's kept, so there is room to choose): the jump
     is hard to see, without a zoom or an effect to hide it. Cuts where words were left out stay as they are."""
     out = [tuple(x) for x in segs]
+    # how much shorter every pause must be for the whole to stay under QUIET_SHARE (the longest give the most)
+    kept = []
+    for (a0, a1), (b0, b1) in zip(segs, segs[1:]):
+        le = max((w["e"] for w in words if a0 <= (w["s"] + w["e"]) / 2 <= a1), default=a1)
+        ns = min((w["s"] for w in words if b0 <= (w["s"] + w["e"]) / 2 <= b1), default=b0)
+        kept.append(min(cap, LEAD + TAIL + PAUSE_SHARE * max(0.0, ns - le - max_gap), ns - le))
+    talk = sum(b - a for a, b in segs)
+    while len(kept) >= 4 and cap > 0.3 and sum(min(k, cap) for k in kept) > QUIET_SHARE * talk:
+        cap -= 0.05
     for i in range(len(out) - 1):
         (a0, a1), (b0, b1) = out[i], out[i + 1]
         before = [w for w in words if a0 <= (w["s"] + w["e"]) / 2 <= a1]
@@ -188,7 +235,7 @@ def breathe(segs: list[tuple[float, float]], words: list[dict], cap: float, fram
                     cost += float(d.mean()) + 0.15 * float(np.percentile(d, 98))
                 if best is None or cost < best[0]:
                     best = (cost, t1, t2, seen)
-        if best and best[3] > POSE_MATCH and gap - keep < 0.9:
+        if best and best[3] > POSE_MATCH and gap - keep < 0.5:
             # hands or head on the move all through a shortish pause: no cut would hide, so let it play
             out[i], out[i + 1] = (a0, ns - LEAD), (ns - LEAD, b1)
         elif best:
@@ -1008,6 +1055,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     Audio time = recording time + audio_offset."""
     sents = {x["id"]: x for x in sentences or []}
     pieces = clip.get("pieces") or [[clip["start"], clip["end"]]]
+    try:
+        words = snug_words(words, audio, audio_offset, min(a for a, _ in pieces) - 0.5, max(b for _, b in pieces) + 0.5)
+    except Exception as e:                       # the transcript's own times still work
+        log(f"    (word edges as transcribed: {e})")
     segs = []
     for k, (a, b) in enumerate(pieces):
         hold = clip.get("end_hold", 1.0) if k == len(pieces) - 1 else 0.0

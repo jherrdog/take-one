@@ -93,6 +93,14 @@ def write_wav(path: Path, x: np.ndarray, channels: int = 1) -> None:
         w.writeframes(pcm.tobytes())
 
 
+def real_edges(words: list[dict], audio: np.ndarray) -> list[dict]:
+    """The transcript's words with their edges where the voice really starts and stops (see shorts.snug_words)."""
+    from .shorts import snug_to
+    n = len(audio) // 6 * 6                                  # 48 kHz -> 8 kHz
+    x = audio[:n].reshape(-1, 6).mean(axis=1).astype(np.float32)
+    return snug_to(words, x, 0.0, 0.0, len(x) / 8000)
+
+
 def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
     """Time of the quietest 20 ms window in [t-lo, t+hi]."""
     a, b = int(max(0, t - lo) * SR), int(min(len(x) / SR, t + hi) * SR)
@@ -790,6 +798,7 @@ def main(argv=None) -> int:
     src = probe(Path(args.video))
     audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
+    words = real_edges(words, audio)
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src)
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
