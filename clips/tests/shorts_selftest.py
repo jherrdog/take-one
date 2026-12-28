@@ -26,6 +26,10 @@ print("pacing: ok")
 _t = [{"w": x, "s": i * 0.3, "e": i * 0.3 + 0.28} for i, x in enumerate("I wasn't sure if I could do it.".split())]
 _p = [" ".join(x["w"] for x in p) for p in shorts.phrases(_t)]
 assert not any(p.lower().endswith((" if", " that", " so")) for p in _p), _p
+_sh = [{"s": i * 4.0, "e": i * 4.0 + 4.0, "emph": False, "side": i in (0, 8)} for i in range(10)]
+_an = shorts.choose_angles(_sh, True, "tender")
+assert _an[8] == 1 and _an[0] == 0 and _an[9] == 0, _an      # a "side" line gets camera B, but never the first line
+assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
 pages = [" ".join(x["w"] for x in p) for p in shorts.phrases(words)]
 assert pages[0] == "One week ago,", pages
 assert all(len(p.split()) <= 5 for p in pages), pages

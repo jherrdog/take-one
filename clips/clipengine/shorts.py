@@ -582,8 +582,9 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
         if both[0]["s"] < two_lines_from:      # the hook headline is still up there: keep to one line
             return False
         k = _balance([x["w"] for x in both])
-        return len(both) <= 2 * max_words and max(len(" ".join(x["w"] for x in both[:k])),
-                                                  len(" ".join(x["w"] for x in both[k:]))) <= max_chars + 2
+        lines = [" ".join(x["w"] for x in part) for part in (both[:k], both[k:])]
+        return len(both) <= 2 * max_words and (max(map(len, lines)) <= max_chars + 2
+                                               or max(map(_cap_px, lines)) <= CAP_MAX_PX)     # measured: it fits
 
     def readable(merged):
         changed = True
@@ -935,6 +936,8 @@ def choose_angles(shots: list[dict], two_cam: bool, mood: str = "") -> list[int]
         cur = out[-1] if out else 0
         if first or last or sh["emph"]:
             pick = 0
+        elif sh.get("side"):                      # the plan asked for it
+            pick = 1
         elif tender and (all_b + d > 0.2 * whole or at > 0.67 * whole):
             pick = 0
         elif cur == 0 and on_a >= hold_a and d >= 2.0:
@@ -1167,10 +1170,13 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     emph = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("emphasis") or [] if i in sents]
     # "wide" lines are played on the full frame: he's showing the room, or his hands are the point
     wide = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("wide") or [] if i in sents]
-    shots = shots_for(segs, emph + wide)
+    # "side" lines are seen from camera B: something in camera A's picture pulls the eye (a hand on the mic, a glance off)
+    side = [(sents[i]["s"], sents[i]["e"]) for i in clip.get("side") or [] if i in sents] if angle_b else []
+    shots = shots_for(segs, emph + wide + side)
     for sh in shots:
         mid = (sh["s"] + sh["e"]) / 2
         sh["emph"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in emph)
+        sh["side"] = any(x - 0.1 <= mid <= y + 0.2 for x, y in side)
     cdir = work / f"short{n:02d}"
     cdir.mkdir(parents=True, exist_ok=True)
 
