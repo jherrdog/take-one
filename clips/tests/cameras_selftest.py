@@ -109,10 +109,10 @@ try:
     zooms = []
     for frame in ("wide", "medium", "tight"):
         cw, ch, x, y = episode.crop_for(frame, small, 3840, 2160)
-        assert cw >= 1920, (frame, cw)
+        assert cw >= 1920 / 1.2, (frame, cw)      # never enlarged more than a fifth
         assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
         zooms.append(3840 / cw)
-    assert [round(z, 2) for z in zooms] == [1.5, 1.75, 2.0], f"framings don't each look different: {zooms}"
+    assert [round(z, 2) for z in zooms] == [1.5, 1.9, 2.3], f"framings don't each look different: {zooms}"
     assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
     assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
     shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]

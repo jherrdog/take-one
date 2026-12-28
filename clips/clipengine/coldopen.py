@@ -508,6 +508,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         pg = captions.pages(rel, max_words=4, max_chars=24)
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else end_t
+            if b.get("calm"):                   # the whole phrase, still: nothing jumping over a quiet line
+                txt = " ".join(captions._clean(y["w"]) for y in page)
+                L.append(f"Dialogue: 1,{captions._ts(page[0]['s'])},{captions._ts(min(stop, page[-1]['e'] + 0.4))},"
+                         f"Cap,,0,0,0,,{{\\fad(120,120)}}{txt}")
+                continue
             for i, x in enumerate(page):
                 st = page[0]["s"] if i == 0 else x["s"]
                 en = page[i + 1]["s"] if i + 1 < len(page) else min(stop, page[-1]["e"] + 0.3)

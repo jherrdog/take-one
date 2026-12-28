@@ -41,6 +41,8 @@ SR = 48000
 LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
 KEEP_TAIL = 0.12    # silence kept after the last word before a cut
 KEEP_LEAD = 0.14    # silence kept before the first word after a cut
+MAX_ON_A = 14.0     # with a second camera: after this long on the first, the next new thought may go to it
+MIN_HOLD = 5.0      # a framing stays at least this long before a new thought may change it
 MAX_SHOT = 11.0     # longest single framing before a camera change
 
 
@@ -107,7 +109,13 @@ def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
 
 # ---------- the edit ----------
 
-def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float) -> list[dict]:
+# a pause in a conversation is part of it: a long one is shortened, in proportion, never to nothing
+# (every pause cut to the same quarter second reads as "machine-gun" talk)
+EP_PAUSE = 1.0
+
+
+def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
+              video: "VideoInfo | None" = None) -> list[dict]:
     """Pieces of the source to keep, in order: [{s, e}] in source seconds."""
     keep_words = []
     for s in sents:
@@ -127,6 +135,15 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
                 pieces.append({"s": cur_s, "e": cut_out})
                 cur_s = cut_in
     pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + 0.6)})
+    if video is not None and len(pieces) > 1:
+        from .shorts import breathe, pose_frames
+        try:
+            pics = pose_frames([(video, 0.0)], pieces[0]["s"], pieces[-1]["e"], fps=10)
+        except Exception as e:                      # only makes the cuts smoother: never a reason to stop
+            print(f"  (cuts placed by sound only: {e})")
+            pics = None
+        segs = breathe([(p["s"], p["e"]) for p in pieces], words, EP_PAUSE, pics, LONG_GAP, fps=10)
+        pieces = [{"s": a, "e": b} for a, b in segs]
     # snap to frames
     out = []
     for p in pieces:
@@ -163,16 +180,27 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
             bounds.append(t)
         bounds.append(p["e"])
         for a, b in zip(bounds, bounds[1:]):
-            shots.append({"s": a, "e": b, "jump": a == p["s"]})
+            before = [w for w in words if w["e"] <= a + 0.05]
+            shots.append({"s": a, "e": b, "jump": a == p["s"],
+                          "thought": not before or bool(re.search(r"[.?!]$", before[-1]["w"]))})
     # framing: alternate wide / medium; emphasis lines go tight
     look = ["wide", "medium"]
-    k = 0
-    for sh in shots:
-        tight = any(sh["s"] - 0.3 <= es and ee <= sh["e"] + 0.3 for es, ee in emphasis_times)
+    k, held = 0, 0.0
+    for i, sh in enumerate(shots):
+        tight = any(es - 0.3 <= (sh["s"] + sh["e"]) / 2 <= ee + 0.3 for es, ee in emphasis_times)
+        prev = shots[i - 1] if i else None
+        # the camera changes on a new thought, after the last one has had time to land. A cut inside a thought
+        # keeps the framing: it was placed where the pose matches, so it needs no zoom to hide it.
+        if prev and not (tight and prev["frame"] != "tight") and (held < MIN_HOLD or not sh["thought"]) \
+                and not (prev["frame"] == "tight" and not tight and sh["thought"]):
+            sh["frame"], sh["same"] = prev["frame"], True
+            held += sh["e"] - sh["s"]
+            continue
+        held = sh["e"] - sh["s"]
         sh["frame"] = "tight" if tight and (sh["e"] - sh["s"]) < 14 else look[k % 2]
         k += 1
         # never the same framing twice in a row
-        if shots.index(sh) > 0 and shots[shots.index(sh) - 1]["frame"] == sh["frame"]:
+        if prev and prev["frame"] == sh["frame"]:
             sh["frame"] = "medium" if sh["frame"] != "medium" else "wide"
     return shots
 
@@ -185,12 +213,24 @@ def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float)
     camera A (wide, medium, tight) and the side camera. A shot only goes to B if B was rolling for all of it.
     Returns how many shots went to B."""
     n, medium = 0, 0
-    for sh in shots:
+    for i, sh in enumerate(shots):
         sh["cam"] = "a"
+        if sh.get("same") and i and shots[i - 1]["cam"] == "b":        # still the same thought: stay on B
+            if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
+                sh["cam"], sh["frame"] = "b", "wide"
+                n += 1
+            continue
+        if sh.get("same"):
+            continue
         if b_offset is None or sh["frame"] != "medium":
             continue
         medium += 1
-        if medium % 2:                   # every other medium shot: camera A stays the show's main camera
+        on_a = 0.0                       # how long camera A has been up: past MAX_ON_A, B comes in regardless
+        for q in reversed(shots[:i]):
+            if q["cam"] == "b":
+                break
+            on_a += q["e"] - q["s"]
+        if medium % 2 and on_a < MAX_ON_A:                   # every other medium shot: camera A stays the show's main camera
             continue                     # (on the first studio test B had 37 of the first 45 s)
         if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
             sh["cam"], sh["frame"] = "b", "wide"
@@ -233,8 +273,8 @@ def face_center(samples, t0, t1, src_w, src_h):
 # a crop stays at least the output's width (4K -> at most 2x for 1080p).
 FACE = {"wide": 0.25, "medium": 0.32, "tight": 0.40, "xtight": 0.48}
 # when the face is small, the framings share the room there is so each still looks different
-# (4K for 1080p: wide 1.5x, medium 1.75x, tight 2x)
-ROOM_SHARE = {"wide": 0.75, "medium": 0.875, "tight": 1.0, "xtight": 1.0}
+# (4K for 1080p: wide 1.5x, medium 1.9x, tight 2.3x: the last is a little past 1:1, for a few seconds at a time)
+ROOM_SHARE = {"wide": 0.75, "medium": 0.95, "tight": 1.15, "xtight": 1.2}
 
 
 def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
@@ -402,15 +442,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         pg = captions.pages(rel, max_words=5, max_chars=30)
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else min(total, page[-1]["e"] + 0.45)
-            for i, x in enumerate(page):
-                st = page[0]["s"] if i == 0 else x["s"]
-                en = page[i + 1]["s"] if i + 1 < len(page) else stop
-                if en <= st:
-                    continue
-                txt = " ".join((r"{\c" + red + "&}" + captions._clean(y["w"]) + r"{\r}") if j == i
-                               else captions._clean(y["w"]) for j, y in enumerate(page))
-                pop = r"{\fscx88\fscy88\t(0,90,\fscx100\fscy100)}" if i == 0 else ""
-                out.append(f"Dialogue: 1,{_ts(st)},{_ts(en)},Cap,,0,0,0,,{pop}{txt}")
+            # the whole phrase, still: no word-by-word flashing
+            txt = " ".join(captions._clean(y["w"]) for y in page)
+            out.append(f"Dialogue: 1,{_ts(page[0]['s'])},{_ts(stop)},Cap,,0,0,0,,{{\\fad(120,120)}}{txt}")
     return "\n".join(out) + "\n"
 
 
@@ -726,7 +760,7 @@ def main(argv=None) -> int:
     src = probe(Path(args.video))
     audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
-    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
+    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src)
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
     shots = plan_shots(pieces, words, emph_src)
@@ -778,9 +812,12 @@ def main(argv=None) -> int:
 
     # framing from the face position
     samples = track(src.path, 0, src.duration, fps=0.5)
+    b_samples = track(b_src.path, 0, b_src.duration, fps=0.25) if b_src else []
     for sh in shots:
         if sh["cam"] == "b":
-            sh["crop"] = crop_for("wide", (0, 0, 0), b_src.width, b_src.height)
+            # the side camera is framed like the main one: off the empty desk and the floor, on the host
+            fb = face_center(b_samples, sh["s"] + b_off, sh["e"] + b_off, b_src.width, b_src.height)
+            sh["crop"] = crop_for("medium", fb, b_src.width, b_src.height)
             sh["src_w"], sh["src_h"] = b_src.width, b_src.height
             continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
