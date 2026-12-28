@@ -46,4 +46,24 @@ with tempfile.TemporaryDirectory() as d:
     p1 = shorts.pose_frames([(v, 0.0)], 1.0, 4.0, 10, keep=d / "keep")
     p2 = shorts.pose_frames([(v, 0.0)], 1.0, 4.0, 10, keep=d / "keep")
     assert p1.keys() == p2.keys() and all(np.array_equal(p1[k], p2[k]) for k in p1) and len(p1) >= 30, len(p1)
+# a saved shot is used again only when it is the same shot
+with tempfile.TemporaryDirectory() as d:
+    a, b = Path(d) / "a.mp4", Path(d) / "b.mp4"
+    a.write_bytes(b"one")
+    b.write_bytes(b"three")
+    one = media.shot_name(["ffmpeg", "-ss", "1.0"], a)
+    assert one == media.shot_name(["ffmpeg", "-ss", "1.0"], a)
+    assert len({one, media.shot_name(["ffmpeg", "-ss", "1.1"], a), media.shot_name(["ffmpeg", "-ss", "1.0"], b)}) == 3
+    a.write_bytes(b"changed")
+    assert one != media.shot_name(["ffmpeg", "-ss", "1.0"], a), "a new recording under the old name is a new shot"
+# several at once: all of them run, and a failure is never swallowed
+done = []
+media.together([lambda i=i: done.append(i) for i in range(20)], 4)
+assert sorted(done) == list(range(20))
+for n in (1, 4):
+    try:
+        media.together([lambda: None, lambda: 1 / 0, lambda: None], n)
+        raise SystemExit("a failed shot went by in silence")
+    except ZeroDivisionError:
+        pass
 print("faces kept selftest ok")

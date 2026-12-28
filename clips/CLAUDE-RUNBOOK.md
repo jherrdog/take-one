@@ -89,8 +89,8 @@ After A or B (transcript.json and clips exist in the Clips folder):
    line). Never in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
    the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
-   the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
-   cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
+   the camera file> --mac-dir <Mac folder>` (an unchanged picture is used again by itself, so changing only the opening,
+   cards or music is quick). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
    **Screen recordings of the build** are cut in automatically (see "Screen cut-ins" below).
 5. Thumbnail: made by the engine as a STORY (Jeremy, 2026-12-18: "show the problem, give the solution, tell the
    story"; he rated the old cream-panel ones 0/10). In publish-plan.json write `"thumbnail": "HERETIC?"` (one idea,

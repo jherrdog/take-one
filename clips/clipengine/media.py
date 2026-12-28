@@ -118,6 +118,33 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
     return x, sr
 
 
+def together(jobs: list, at_once: int = 0) -> None:
+    """Run small independent jobs (functions with no arguments) a few at a time. The first failure is raised, as it
+    would be one by one."""
+    from concurrent.futures import ThreadPoolExecutor
+    at_once = at_once or int(os.environ.get("CLIPENGINE_AT_ONCE") or 0) or max(1, min(4, (os.cpu_count() or 2) // 3))
+    if at_once == 1 or len(jobs) < 2:
+        for j in jobs:
+            j()
+        return
+    with ThreadPoolExecutor(at_once) as ex:
+        runs = [ex.submit(j) for j in jobs]
+        try:
+            for r in runs:
+                r.result()
+        except BaseException:
+            for r in runs:
+                r.cancel()
+            raise
+
+
+def shot_name(cmd: list, *files: Path) -> str:
+    """A name made from everything that decides what a shot looks like: how it's made, and from which recording. Two
+    different shots never share one, so a saved shot can be used again only when it is the same shot."""
+    import hashlib
+    return hashlib.sha1("\n".join([*map(str, cmd), *(file_key(f) for f in files)]).encode()).hexdigest()[:16]
+
+
 def key_gap(path: Path, look: float = 20.0) -> float:
     """The longest time between a recording's own whole pictures (keyframes), from its first `look` seconds."""
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries",

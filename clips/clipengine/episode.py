@@ -29,7 +29,7 @@ import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import color_match, movavg, probe, run
+from .media import color_match, file_key, movavg, probe, run, shot_name, together
 from .reframe import whole_track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
@@ -74,10 +74,15 @@ def polished(voice: np.ndarray, work: Path) -> np.ndarray:
 
 def load_audio(path: Path, work: Path) -> np.ndarray:
     work.mkdir(parents=True, exist_ok=True)
-    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)}.wav"
+    slug = re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)
+    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', file_key(path))}.wav"     # this exact file, not just its name
     if not wav.exists():
+        for old in work.glob(f"voice48k-{slug}*.wav"):
+            old.unlink()
+        part = wav.with_suffix(".part.wav")
         run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR),
-             "-af", "highpass=f=70", str(wav)])
+             "-af", "highpass=f=70", str(part)])
+        part.replace(wav)
     with wave.open(str(wav)) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
     return x
@@ -935,7 +940,7 @@ def main(argv=None) -> int:
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", help="the original's frame rate, e.g. 30/1 (default: read from it, or the video)")
     ap.add_argument("--original-size", help="the original's size, e.g. 3840x2160 (default: read from it, or the video)")
-    ap.add_argument("--reuse-main", action="store_true", help="keep an already rendered main edit")
+    ap.add_argument("--reuse-main", action="store_true", help="no longer needed: an unchanged picture is found and used again by itself")
     ap.add_argument("--closing-bed", type=int, default=1,
                     help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
     ap.add_argument("--mac-dir", help="folder on the Mac where these files will live (for the timeline)")
@@ -1072,23 +1077,32 @@ def main(argv=None) -> int:
     inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
     # video, shot by shot
-    vparts = []
+    vparts, jobs = [], []
     finish = show_grade(Path(args.video), clips) if b_src else ""
     for i, sh in enumerate(shots):
-        p = work / f"shot{i:04d}.mp4"
         nf = round((sh["e"] - sh["s"]) * FPS)
-        if not p.exists():
-            cw, ch, x, y = sh["crop"]
-            vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
-            look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
-            # the last look sinks to black before the bright end card: a hard cut there breaks the moment
-            soft = f",fade=t=out:st={max(0.0, nf / FPS - 0.5):.3f}:d=0.5" if i == len(shots) - 1 and not args.no_outro else ""
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1{soft}",
-                 "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
+        cw, ch, x, y = sh["crop"]
+        vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
+        look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
+        # the last look sinks to black before the bright end card: a hard cut there breaks the moment
+        soft = f",fade=t=out:st={max(0.0, nf / FPS - 0.5):.3f}:d=0.5" if i == len(shots) - 1 and not args.no_outro else ""
+        cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
+               "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1{soft}",
+               "-frames:v", str(nf), "-an", *_encode_args(crf=17)]
+        # named by what's in it, never by its number: after a new edit, shot 12 is a different shot
+        p = work / f"shot-{shot_name(cmd, vin)}.mp4"
         vparts.append(p)
-        if i % 40 == 0:
-            print(f"  shots {i}/{len(shots)}", flush=True)
+        if not p.exists():
+            def make(cmd=cmd, p=p):
+                part = p.with_name(p.stem + ".part.mp4")            # a stopped run never leaves half a shot behind
+                run([*cmd, str(part)])
+                part.replace(p)
+            jobs.append(make)
+    print(f"  shots: {len(jobs)} to make, {len(shots) - len(jobs)} already made", flush=True)
+    together(jobs)
+    for old in work.glob("shot*.mp4"):                              # shots from an edit that's gone
+        if old not in vparts:
+            old.unlink()
     main_v = work / "main_video.mp4"
     concat(vparts, main_v)
 
@@ -1121,26 +1135,36 @@ def main(argv=None) -> int:
         print(f"  (graphics safe-area check skipped: {e})")
         gfx_boxes = None
     main_final = work / "main_final.mp4"
-    if not (args.reuse_main and main_final.exists()):
-      # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
-      # the watermark (journey inserts carry their own badge in the same corner)
-      badge_in = len(inserts) + 2
-      ins_in, last = [], "g"
-      chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
-               + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0) + ";")
-      for k, ins in enumerate(inserts):
-          ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
-          chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
-                    f"{ins['e'] - 0.001:.4f})'[o{k}];")
-          last = f"o{k}"
-      run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
-         "-loop", "1", "-i", str(BADGE),
-         "-filter_complex",
-         chain + f"[{last}]null[v];"
-         f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
-         "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
-         "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
-         "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
+    # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
+    # the watermark (journey inserts carry their own badge in the same corner)
+    badge_in = len(inserts) + 2
+    ins_in, last = [], "g"
+    chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
+             + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0) + ";")
+    for k, ins in enumerate(inserts):
+        ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
+        chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
+                  f"{ins['e'] - 0.001:.4f})'[o{k}];")
+        last = f"o{k}"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
+           "-loop", "1", "-i", str(BADGE),
+           "-filter_complex",
+           chain + f"[{last}]null[v];"
+           f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
+           "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
+           "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
+           "-c:a", "aac", "-b:a", "192k", "-ar", str(SR)]
+    # used again only when it would come out exactly the same: same shots, words on screen, sound and inserts
+    import hashlib
+    same = shot_name([*cmd, *(p.name for p in vparts), gfx.read_text(), hashlib.sha1(voice_wav.read_bytes()).hexdigest()],
+                     BADGE, *(ins["file"] for ins in inserts))
+    stamp = work / "main_final.txt"
+    if main_final.exists() and stamp.exists() and stamp.read_text() == same:
+        print("  picture unchanged: using the one already made")
+    else:
+        stamp.unlink(missing_ok=True)
+        run([*cmd, str(main_final)])
+        stamp.write_text(same)
 
     hook = clips / "hook-cold-open.mp4"
     hook_len = 0.0 if args.no_open else probe(hook).duration

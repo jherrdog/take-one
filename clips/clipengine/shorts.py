@@ -43,13 +43,13 @@ from __future__ import annotations
 import json
 import math
 import re
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 
 from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, concat_line, run
+from .media import VideoInfo, concat_line, file_key, run, together
 from .reframe import track
 from .transcribe import FILLERS
 from .voice import soften_file, talk_gain_file
@@ -144,7 +144,7 @@ POSE_MATCH = 1.2        # mean grey-level difference (0-255) of the whole small 
 def pose_frames(sources, lo: float, hi: float, fps: int = 15, keep: Path | None = None):
     """Small grey frames of the recording between lo and hi: {frame number at `fps`: picture}. keep: a folder to
     save them in, so the next edit of the same stretch doesn't read the recording again."""
-    from .media import file_key, gray_frames
+    from .media import gray_frames
     out = {}
     f = None
     if keep:
@@ -422,7 +422,7 @@ def _several_people(path: Path, lo: float, hi: float) -> bool:
 
 def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict] | None = None):
     """Face samples, cached next to the work files: re-editing a short doesn't re-scan the video."""
-    key = cdir.parent / "faces" / f"{path.name}-{lo:.2f}-{hi:.2f}.json"
+    key = cdir.parent / "faces" / f"{file_key(path)}-{lo:.2f}-{hi:.2f}.json"
     if key.exists():
         return [(t, tuple(d) if d else None) for t, d in json.loads(key.read_text())]
     tr = None
@@ -1334,7 +1334,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             at += d
         i = j + 1
 
-    parts, remap, pos, home_face = [], [], 0.0, None
+    parts, jobs, remap, pos, home_face = [], [], [], 0.0, None
     for i, sh in enumerate(shots):
         fa, fb = round(sh["s"] * FPS), round(sh["e"] * FPS)
         nf = fb - fa
@@ -1354,10 +1354,11 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"
-        render_shot(vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from)
+        jobs.append(partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
         parts.append(p)
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
+    together(jobs, 1 if calm else 0)
     length = pos
     lst = cdir / "list.txt"
     lst.write_text("".join(concat_line(p.resolve()) for p in parts))
