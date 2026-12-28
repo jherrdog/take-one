@@ -1239,6 +1239,12 @@ def main(argv=None) -> int:
         if a is not None and b is not None:
             still[(t >= at0 + a - 0.5) & (t < at0 + b + 0.9)] = 0
     level *= movavg(still, int(0.8 * SR))
+    from .shorts import held_silence
+    still = np.ones(len(bed), np.float32)
+    lines = [(to_edit(by_id[i]["s"]), to_edit(by_id[i]["e"])) for i in plan.get("hold") or () if i in by_id]
+    for a, b in held_silence(words_edit, [x for x in lines if None not in x]):
+        still[(t >= at0 + a) & (t < at0 + b)] = 0
+    level *= movavg(still, int(0.3 * SR))
     level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
     speech_to_music = playbook.speech_to_music_db(audio_all[bed_from:bed_from + len(bed)].mean(axis=1),
                                                   bed.mean(axis=1) * level, venv,

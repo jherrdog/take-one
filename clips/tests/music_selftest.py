@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as _d:
     _d = Path(_d)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=200:duration=20", "-af", "volume=0.3",
                     "-ar", "48000", str(_d / "v.wav")], check=True)
-    _m = shorts.music_bed(20.0, _d / "v.wav", _d, 16.0, 19.0, "tender", hush=[(8.0, 10.0)])
+    _m = shorts.music_bed(20.0, _d / "v.wav", _d, 16.0, 19.0, "tender", hush=[(7.6, 10.7)])
     _x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", str(_m["file"]), "-ac", "1", "-ar", "8000", "-f", "f32le",
                                        "-"], capture_output=True).stdout, np.float32)
     _r = lambda a, b: float(np.sqrt(np.mean(_x[int(a * 8000):int(b * 8000)] ** 2)))  # noqa: E731
@@ -88,6 +88,10 @@ with tempfile.TemporaryDirectory() as _d:
 _oc = shorts.on_clip(10.0, 14.0, [(5.0, 9.0, 0.0), (10.3, 12.0, 4.0), (12.5, 13.7, 5.7)])      # trimmed pieces
 assert np.allclose(_oc, (4.0, 6.9)), _oc
 assert shorts.on_clip(20.0, 21.0, [(5.0, 9.0, 0.0)]) is None
+_w = [{"w": "How", "s": 1.0, "e": 1.3}, {"w": "long?", "s": 3.5, "e": 3.9}, {"w": "Next.", "s": 6.0, "e": 6.4}]
+assert np.allclose(shorts.held_silence(_w, [(1.0, 3.9)]), [(1.4, 3.45)]), "silent inside the held line, not after it"
+assert shorts.held_silence(_w, [(1.0, 3.2)]), "the transcript ended the line before its last word was said"
+assert shorts.held_silence(_w, []) == []
 print("hush: ok")
 
 # an episode's music follows its chapters: it builds, lands, and starts back again
