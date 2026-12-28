@@ -41,7 +41,8 @@ SR = 48000
 LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
 KEEP_TAIL = 0.12    # silence kept after the last word before a cut
 KEEP_LEAD = 0.14    # silence kept before the first word after a cut
-MAX_ON_A = 14.0     # with a second camera: after this long on the first, the next new thought may go to it
+B_AFTER = 14.0      # with a second camera: once the first has been up this long, the next new thought may go to it
+B_MIN, B_STAY = 4.0, 12.0   # B holds at least about this long (a flash of another angle looks like a mistake), at most this
 MIN_HOLD = 5.0      # a framing stays at least this long before a new thought may change it
 MAX_SHOT = 11.0     # longest single framing before a camera change
 
@@ -226,32 +227,32 @@ ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
 def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
-    """With a second camera, every other "medium" shot cuts to it (full frame), so the edit moves between
-    camera A (wide, medium, tight) and the side camera. A shot only goes to B if B was rolling for all of it.
-    Returns how many shots went to B."""
-    n, medium = 0, 0
-    for i, sh in enumerate(shots):
+    """With a second camera, the edit moves between camera A (wide, medium, tight) and the side camera.
+    B comes in on a new thought once A has been up for B_AFTER seconds, stays for that thought (B_STAY at most),
+    and never has the show's first or last thought or a line framed tight: those are said to the viewer, so they
+    belong on the lens the host looks into. Returns how many shots went to B."""
+    n, on_a, on_b = 0, 0.0, 0.0
+    groups = []                                     # shots in one thought and framing move together
+    for sh in shots:
         sh["cam"] = "a"
-        if sh.get("same") and i and shots[i - 1]["cam"] == "b":        # still the same thought: stay on B
-            if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
+        if groups and sh.get("same"):
+            groups[-1].append(sh)
+        else:
+            groups.append([sh])
+    for g, group in enumerate(groups):
+        d = sum(sh["e"] - sh["s"] for sh in group)
+        rolling = b_offset is not None and all(
+            sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05 for sh in group)
+        first_last = g == 0 or g == len(groups) - 1
+        ok = rolling and not first_last and group[0]["frame"] not in ("tight", "xtight")
+        fits = on_b + d <= B_STAY or not on_b
+        if ok and fits and (on_a >= B_AFTER or (on_b and on_b < B_MIN)):
+            for sh in group:
                 sh["cam"], sh["frame"] = "b", "wide"
-                n += 1
-            continue
-        if sh.get("same"):
-            continue
-        if b_offset is None or sh["frame"] != "medium":
-            continue
-        medium += 1
-        on_a = 0.0                       # how long camera A has been up: past MAX_ON_A, B comes in regardless
-        for q in reversed(shots[:i]):
-            if q["cam"] == "b":
-                break
-            on_a += q["e"] - q["s"]
-        if medium % 2 and on_a < MAX_ON_A:                   # every other medium shot: camera A stays the show's main camera
-            continue                     # (on the first studio test B had 37 of the first 45 s)
-        if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
-            sh["cam"], sh["frame"] = "b", "wide"
-            n += 1
+            n += len(group)
+            on_a, on_b = 0.0, on_b + d
+        else:
+            on_a, on_b = on_a + d, 0.0
     return n
 
 

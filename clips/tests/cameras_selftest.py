@@ -126,7 +126,8 @@ try:
     assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
     shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]
     episode.assign_cameras(shots, 0.0, 999.0)
-    assert sum(sh["cam"] == "b" for sh in shots) == 2, [sh["cam"] for sh in shots]
+    cams = "".join(sh["cam"] for sh in shots)
+    assert cams == "aabaabaa", cams                    # after 14 s of A, one thought on B, never the first or last
     from clipengine import shorts
     v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
     far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
@@ -140,8 +141,8 @@ try:
     assert small_win["h"] * shorts.MAX_ENLARGE >= shorts.H - 4, f"enlarged past the limit: {small_win['h']} px high"
     near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
     assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
-    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.9x, tight 2.3x on 4K), and camera B takes every other "
-          "medium shot: ok")
+    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.9x, tight 2.3x on 4K), and camera B comes in "
+          "on a new thought, never the first or last: ok")
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")
