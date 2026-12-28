@@ -13,7 +13,8 @@ tmp = Path(tempfile.mkdtemp())
 # 1. the score: estimates, capped by the footage
 ok = [{"id": "x", "label": "x", "level": "pass", "detail": ""}]
 assert quality.score(ok, {})["score"] == 6.5
-assert quality.score(ok, {"look": "studio", "voice": "mv7", "angles": [1, 2]})["score"] == 8.5
+st = quality.score(ok, {"look": "studio", "voice": "mv7", "angles": [1, 2]})
+assert st["score"] == 8.0 and st["score"] <= st["ceiling"], st   # top ~8.3: never rounded up past it
 assert quality.score([{"id": "badge", "label": "", "level": "fail", "detail": ""}], {})["hold_back"]
 print("score: ok")
 
@@ -62,3 +63,46 @@ assert p.name == "READ ME FIRST.md" and "estimate" in txt and "held back" in txt
 assert quality.write_readme(tmp, [res]).name == "QUALITY CHECK.md"
 print("readme: ok")
 print("quality selftest ok")
+
+# a first line the next one leans on is kept, even when the speaker looks away (first studio test, 12-28:
+# "And this is my studio." was cut, and the short opened "I basically took two weeks and built it out")
+t, words = 0.0, []
+for tok in "And this is my studio. I basically took two weeks and built it out.".split():
+    words.append({"w": tok, "s": t, "e": t + 0.3})
+    t += 0.35
+clip = {"start": 0.0, "end": t}
+fixed, done = quality.apply_fixes(clip, ["skip_first_line"], words, None)
+assert fixed.get("pieces", [[fixed["start"]]])[0][0] < 1.0, (fixed, done)
+assert any("kept the opening line" in d for d in done), done
+assert fixed.get("keep_opening"), fixed                       # so the re-check warns rather than holds it back
+words2 = [dict(w) for w in words]
+for w, tok in zip(words2[5:], "I learned more in one week than ten".split()):
+    w["w"] = tok
+fixed2, _ = quality.apply_fixes({"start": 0.0, "end": t}, ["skip_first_line"], words2, None)
+assert fixed2["start"] > 1.5, fixed2                          # a line that stands alone: the look-away line goes
+print("a first line the next one needs is kept; one it doesn't is left out: ok")
+
+# the first word after a pause starts where the voice really starts (Whisper often puts it ~1 s early)
+import numpy as np
+from clipengine.transcribe import snap_onsets
+sr = 16000
+x = np.random.default_rng(1).normal(0, 0.0005, sr * 6).astype(np.float32)
+tt = np.arange(len(x)) / sr
+x[3 * sr:int(4.5 * sr)] += 0.2 * np.sin(2 * np.pi * 220 * tt[3 * sr:int(4.5 * sr)])
+o = snap_onsets([{"w": "My", "s": 2.0, "e": 3.4}, {"w": "car", "s": 3.4, "e": 3.8}], x, sr)
+assert abs(o[0]["s"] - 2.95) < 0.03 and o[1]["s"] == 3.4, o
+assert snap_onsets([{"w": "My", "s": 2.95, "e": 3.4}], x, sr)[0]["s"] == 2.95
+print("a word after a pause starts where the voice does, never earlier than Whisper said: ok")
+
+# a word placed before a long pause that's really said after it moves after the pause; a sentence end doesn't
+y = np.random.default_rng(2).normal(0, 0.0005, sr * 10).astype(np.float32)
+tt = np.arange(len(y)) / sr
+for a, b in ((1.0, 2.0), (6.0, 7.5)):                       # voice: "...flash." then (pause) "My car"
+    y[int(a * sr):int(b * sr)] += 0.2 * np.sin(2 * np.pi * 220 * tt[int(a * sr):int(b * sr)])
+ws = [{"w": "flash.", "s": 1.0, "e": 2.0}, {"w": "My", "s": 2.0, "e": 2.9}, {"w": "car", "s": 6.3, "e": 6.8},
+      {"w": "gets", "s": 6.8, "e": 7.4}]
+o = snap_onsets(ws, y, sr)
+assert 5.9 <= o[1]["s"] <= 6.2 and o[1]["e"] == 6.3 and o[0]["s"] == 1.0, o
+ws[1]["w"] = "do?"
+assert snap_onsets(ws, y, sr)[1]["s"] == 2.0, "a sentence end was moved"
+print("a word said after a pause (though placed before it) moves after the pause: ok")

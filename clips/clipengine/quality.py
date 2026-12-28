@@ -28,6 +28,7 @@ phone-footage shorts were estimated ~6.5). It is labelled as an estimate everywh
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 import sys
@@ -304,6 +305,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           f"the speaker's face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
                           "skip_first_line"))
+    elif len(away) >= 2 and (clip or {}).get("keep_opening"):
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "warn",
+                          "the speaker looks away in the first second; the line was kept because the next one "
+                          "needs it"))
     elif len(away) >= 2:
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           "the speaker looks away or down in the first second", "skip_first_line"))
@@ -517,7 +522,7 @@ def ceiling(footage: dict) -> tuple[float, list[str]]:
 def score(checks: list[dict], footage: dict) -> dict:
     top, why = ceiling(footage)
     lost = sum(PENALTY[c["level"]] for c in checks)
-    est = max(1.0, round((top - lost) * 2) / 2)
+    est = max(1.0, math.floor((top - lost) * 2 + 1e-9) / 2)   # to the half point below: never rounded up past the top
     held = [c for c in checks if c["level"] == "fail" and c["id"] in BLOCKING]
     return {"score": est, "ceiling": top, "ceiling_why": why, "lost": round(lost, 1),
             "passed": all(c["level"] != "fail" for c in checks), "hold_back": bool(held),
@@ -592,6 +597,13 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             else:
                 ends = [w for w in inside if re.search(r"[.?!]$", w["w"])]
                 later = [w for w in inside if ends and w["s"] > ends[0]["e"]]
+                if later and _needs_before(later[:8]):
+                    # the next line leans on this one ("And this is my studio." -> "I basically built it
+                    # out"): opening on it would leave a stranger asking what. Keep the line.
+                    c["keep_opening"] = True        # the check then warns instead of holding the short back
+                    done.append(f"kept the opening line although the speaker looks away: the next line "
+                                f"(\"{' '.join(w['w'] for w in later[:6])}...\") needs it")
+                    continue
                 nxt = later[0]["s"] - 0.05 if later else None
                 why = "started on the next line (the speaker was looking away at the start)"
             if nxt is not None and b - nxt > 1.0:
@@ -604,6 +616,22 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
         c["pieces"] = pieces
         c["start"], c["end"] = pieces[0][0], pieces[-1][1]
     return c, done
+
+
+BACK_REF = {"it", "this", "that", "these", "those", "them", "there", "he", "she", "they", "him", "her", "and",
+            "but", "so", "then", "also", "too"}
+
+
+def _needs_before(words: list[dict]) -> bool:
+    """Does this line lean on the one before it (starts with "and/but/so", or points back with it/this/that)?"""
+    line = []
+    for w in words:                                 # that line only, not the one after it
+        line.append(w)
+        if re.search(r"[.?!]$", w["w"]):
+            break
+    ws = [re.sub(r"[^a-z']", "", w["w"].lower()) for w in line]
+    return bool(ws) and (ws[0] in BACK_REF or any(w in BACK_REF - {"and", "but", "so", "then", "also", "too"}
+                                                  for w in ws[1:]))
 
 
 def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:

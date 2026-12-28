@@ -17,6 +17,7 @@ import json
 import shutil
 import os
 import subprocess
+import re
 import sys
 import time
 from pathlib import Path
@@ -27,6 +28,20 @@ from .studio import CURRENT as STUDIO, PRODUCT, command
 NEEDS = {"youtube": "youtube", "shorts": "youtube", "tiktok": "tiktok", "instagram": "instagram",
          "x": "x", "linkedin": "linkedin", "threads": "threads", "bluesky": "bluesky"}
 
+
+def last_update_failure(data: Path) -> str:
+    """If the newest version failed to set up or test here (and nothing has switched in since), say so."""
+    try:
+        lines = (data / "history.log").read_text().splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        if " now using " in line or " rolled back " in line:
+            return ""
+        m = re.search(r"^(\S+) \S+\s+update to (\S+): (setup|self-test) failed", line)
+        if m:
+            return f"version {m[2]} failed its {m[3]} on {m[1]}; still on the version you have"
+    return ""
 
 def _run(cmd: list[str]) -> str:
     try:
@@ -84,7 +99,6 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
     add("python", "Face finder model", yunet.exists(), "", "the engine folder is incomplete: download it again")
 
     # speech model
-    import os
     wd = os.environ.get("CLIPENGINE_WHISPER_DIR")
     hub = Path.home() / ".cache" / "huggingface" / "hub"
     cached = sorted(p.name for p in hub.glob("models--*whisper*")) if hub.exists() else []
@@ -148,6 +162,9 @@ def checks(offline: bool = False, quick: bool = False, episode: Path | None = No
         add("updates", "Checks for updates by itself", days is not None and days < 3,
             f"last checked {days:.0f} day(s) ago" if days is not None else "never checked yet",
             "make sure this computer is on and online now and then; or run: studio update", must=False)
+        failed = last_update_failure(data)
+        add("updates", "Newest version sets up here", not failed, failed or "yes",
+            f"run: {command('update')} to see why, or send a problem report", must=False)
         bad = (data / "bad-versions").read_text().split() if (data / "bad-versions").exists() else []
         if bad:
             add("updates", "Automatic rollback", True, f"skipped {len(bad)} version(s) that failed here; "

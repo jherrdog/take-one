@@ -170,12 +170,11 @@ def clear_scratch(ep: Path) -> int:
     work = ep / "Clips" / ".work"
     if not work.is_dir() or not is_finished(ep) or (ep / ".run.lock").exists():
         return 0
-    keep = set()
     try:
         rep = json.loads((ep / "Clips" / "clips.json").read_text())
         keep = {Path(rep[k]).resolve() for k in ("source", "second_angle", "audio") if rep.get(k)}
-    except (OSError, ValueError):
-        pass
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0      # can't tell which camera copies the edit uses: keep everything
     size = 0
     for f in sorted(work.rglob("*"), reverse=True):        # files first, then the folders they leave empty
         if f.is_file() and f.resolve() not in keep:

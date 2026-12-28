@@ -462,7 +462,6 @@ def match(sources: list[dict], sents: list[dict], words: list[dict], drop: set[i
         prev_at = next((x["at"] for x in reversed(inserts) if x["source"] == src_i), -1.0)
         at = _anchor(idx, best["win"]["a"], best["win"]["b"], said_at,
                      prev_at if prev_at > best["win"]["a"] - 8 else -1.0, label in REACTIONS)
-        text = " ".join(next(s["text"] for s in sents if s["id"] == c["sid"]) for c in g)
         inserts.append({"sentence": first, "end_sentence": last, "source": best["win"]["src"],
                         "at": round(at, 2), "label": label,
                         "score": round(max(c["score"] for c in g), 3),

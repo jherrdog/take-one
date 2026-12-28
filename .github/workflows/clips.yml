@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# a newer push to the same branch replaces a run still going (quick pushes raced on the release upload)
+concurrency:
+  group: clips-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -82,6 +87,9 @@ jobs:
         run: ./clips/tests/real_footage.sh "$RUNNER_TEMP/real"
 
       - name: Publish results
+        # only from the default branch: every branch shares the one release, and two runs uploading to it at
+        # once fail with "ReleaseAsset.name already exists"
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

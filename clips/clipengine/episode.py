@@ -181,14 +181,17 @@ ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
 def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
-    """With a second camera, the "medium" shots cut to it (full frame), so the edit moves between the
-    front phone (wide, tight) and the side phone. A shot only goes to B if B was rolling for all of it.
+    """With a second camera, every other "medium" shot cuts to it (full frame), so the edit moves between
+    camera A (wide, medium, tight) and the side camera. A shot only goes to B if B was rolling for all of it.
     Returns how many shots went to B."""
-    n = 0
+    n, medium = 0, 0
     for sh in shots:
         sh["cam"] = "a"
         if b_offset is None or sh["frame"] != "medium":
             continue
+        medium += 1
+        if medium % 2:                   # every other medium shot: camera A stays the show's main camera
+            continue                     # (on the first studio test B had 37 of the first 45 s)
         if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
             sh["cam"], sh["frame"] = "b", "wide"
             n += 1
@@ -220,16 +223,27 @@ def face_center(samples, t0, t1, src_w, src_h):
     if not pts:
         pts = [d for d in alld if good(d)]
     if not pts:
-        return src_w / 2, src_h * 0.4, src_h * 0.2
+        return src_w / 2, src_h * 0.4, 0.0      # no face found: no face-based crop
     return (float(np.median([d[0] for d in pts])) * src_w, float(np.median([d[1] for d in pts])) * src_h,
             float(np.median([d[2] for d in pts])) * src_h)
 
 
+# how big the face should be in each framing (share of the picture's height), as podcasts frame it. A camera
+# set far back (a fixed lens, a small room) is cropped in to reach it, never past the source's own detail:
+# a crop stays at least the output's width (4K -> at most 2x for 1080p).
+FACE = {"wide": 0.25, "medium": 0.32, "tight": 0.40, "xtight": 0.48}
+# when the face is small, the framings share the room there is so each still looks different
+# (4K for 1080p: wide 1.5x, medium 1.75x, tight 2x)
+ROOM_SHARE = {"wide": 0.75, "medium": 0.875, "tight": 1.0, "xtight": 1.0}
+
+
 def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
-    z = ZOOM[frame]
-    cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
     cx, cy, fh = fc
-    if frame == "wide":
+    room = max(1.0, src_w / W)                      # how far in the source can go and stay sharp
+    want = FACE[frame] * src_h / fh if fh else 1.0
+    z = max(ZOOM[frame], min(want, room * ROOM_SHARE[frame]))
+    cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
+    if z <= 1.0001:
         return cw, ch, 0, 0
     x = int(np.clip(cx - cw / 2, 0, src_w - cw))
     y = int(np.clip(cy - ch * 0.38, 0, src_h - ch))
@@ -595,8 +609,8 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
     ch = list(chapters_edit)
     for sh in shots:
         d = sh["e"] - sh["s"]
-        scale = ZOOM[sh["frame"]]
         cw, chh, x, y = sh["crop"]
+        scale = sh["src_w"] / cw                  # the zoom this shot really uses (it follows the face size)
         # position in FCP's units: percent of frame height, from centre
         px = -((x + cw / 2) - sh["src_w"] / 2) / sh["src_h"] * 100 * scale
         py = ((y + chh / 2) - sh["src_h"] / 2) / sh["src_h"] * 100 * scale

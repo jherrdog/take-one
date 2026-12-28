@@ -39,12 +39,58 @@ def transcribe(audio_wav: Path, out_json: Path, model: str = "small.en", log=pri
         if words:
             log(f"\r  transcribed {fmt_tc(words[-1]['e'])} of {fmt_tc(info.duration)}", end="")
     log(f"\n  speech to text took {time.time() - t0:.0f}s")
-    words = merge_split_tokens(words)
+    words = snap_onsets(merge_split_tokens(words), audio, sr)
     data = {"duration": info.duration, "words": words}
     data["sentences"] = sentences(words)
     out_json.write_text(json.dumps(data, indent=0))
     write_readable(data, out_json.with_suffix(".txt"))
     return data
+
+
+def snap_onsets(words: list[dict], audio, sr: int, gap: float = 0.4) -> list[dict]:
+    """Start each word that follows a pause where the voice really starts.
+
+    Whisper often puts the first word after a silence too early (on the first studio test "My" sat ~1 s
+    before he said it), so a short cut there opened on a second of nothing. For those words only, find
+    where the sound rises 12 dB over the pause's own noise and start there (only ever later than Whisper
+    said, and still inside the word)."""
+    import numpy as np
+    hop = int(sr * 0.01)
+    x = np.asarray(audio, dtype=np.float32)
+    if hop < 1 or len(x) < hop * 10:
+        return words
+    n = len(x) // hop
+    rms = 20 * np.log10(np.sqrt((x[: n * hop].reshape(n, hop) ** 2).mean(1)) + 1e-9)
+    out, prev_e = [], 0.0
+    for i, w in enumerate(words):
+        w = dict(w)
+        if i == 0 or w["s"] - prev_e >= gap:
+            a, b = int(w["s"] * 100), int(min(w["e"], w["s"] + 3.0) * 100)
+            quiet = rms[max(0, int(prev_e * 100) + 5): a] if i else rms[max(0, a - 50): a]
+            floor = float(np.percentile(quiet, 30)) if len(quiet) >= 5 else float(np.percentile(rms[a:b], 10)) if b > a else -90.0
+            loud = np.nonzero(rms[a:b] > max(floor + 12, -55))[0] if b > a else []
+            if len(loud):
+                onset = (a + int(loud[0])) / 100
+                if w["s"] + 0.15 < onset < w["e"] - 0.08:
+                    w["s"] = round(onset - 0.05, 3)
+        out.append(w)
+        prev_e = w["e"]
+    # a word Whisper placed before a long pause, though it's really said after it: no voice in its own
+    # window, and a long gap to the next word. Move it to where the voice starts again (never a word that
+    # ends a sentence or a clause: "do?" "it." are said before the pause).
+    voice = max(-55.0, float(np.percentile(rms, 10)) + 12)
+    for i in range(1, len(out) - 1):
+        w, p, nx = out[i], out[i - 1], out[i + 1]
+        if nx["s"] - w["e"] < 1.0 or w["w"][-1:] in ".?!,;:":
+            continue
+        tail = 0.12 if w["s"] - p["e"] < 0.15 else 0.0      # the end of the word before
+        if (rms[int((w["s"] + tail) * 100):int(w["e"] * 100)] > voice).sum() >= 5:
+            continue                                         # the voice really is there
+        a, b = int((w["e"] + 0.2) * 100), int(min(nx["e"], nx["s"] + 0.4) * 100)
+        loud = np.nonzero(rms[a:b] > voice)[0] if b > a else []
+        on = (a + int(loud[0])) / 100 if len(loud) else nx["s"]
+        w["s"], w["e"] = round(min(on - 0.05, nx["s"] - 0.12), 3), round(nx["s"], 3)
+    return out
 
 
 def merge_split_tokens(words: list[dict]) -> list[dict]:
