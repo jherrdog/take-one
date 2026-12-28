@@ -47,6 +47,14 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
+CAP_SIDE = 0.26                          # the same on a turned head: the box sits higher (0.10-0.22 seen on 30 frames)
+
+
+def crown(f: dict) -> float:
+    """Where the top of the head is, in pixels from the top of the frame."""
+    return f["y0"] - (CAP_SIDE if abs(f.get("yaw") or 0.0) > 0.4 else CAP) * f["h"]
+
+
 BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
 
 
@@ -326,7 +334,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                           f"face is {med * 100:.0f}% of the frame height, tightest {p90 * 100:.0f}% "
                           f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" else None))
         # the head's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
-        cut = [f for f in allf if f["y0"] - CAP * f["h"] < 4 or f["x0"] < 4 or f["x1"] > W - 4]
+        cut = [f for f in allf if crown(f) < 4 or f["x0"] < 4 or f["x1"] > W - 4]
         share = len(cut) / len(allf)
         lvl = "fail" if share > 0.15 else "warn" if share > 0.03 else "pass"
         checks.append(_ck("cut_off", "Nothing of the face or head cut off", lvl,
@@ -334,7 +342,7 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                           "whole face and head in frame throughout", "headroom" if lvl != "pass" else None))
         from .shorts import BADGE_SIZE, BADGE_X, BADGE_Y
         on = [f for f in allf if f["x1"] > BADGE_X and f["x0"] < BADGE_X + BADGE_SIZE
-              and f["y1"] > BADGE_Y and f["y0"] - CAP * f["h"] < BADGE_Y + BADGE_SIZE]
+              and f["y1"] > BADGE_Y and crown(f) < BADGE_Y + BADGE_SIZE]
         lvl = "fail" if len(on) / len(allf) > 0.1 else "warn" if on else "pass"
         checks.append(_ck("badge_on_face", "Badge clear of the speaker's face", lvl,
                           f"badge overlaps the speaker's head in {len(on)} of {len(allf)} frames" if on else "clear"))

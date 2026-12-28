@@ -84,6 +84,10 @@ print("a first line the next one needs is kept; one it doesn't is left out: ok")
 
 # the first word after a pause starts where the voice really starts (Whisper often puts it ~1 s early)
 import numpy as np
+# the top of a turned head is nearer the face box than a front-on one: the side camera isn't marked "cut off" for it
+_f = {"y0": 200.0, "h": 540.0, "yaw": 0.8}
+assert quality.crown(_f) > 4 and quality.crown({**_f, "yaw": 0.0}) < 4 and quality.crown({**_f, "y0": 120.0}) < 4
+print("side-on heads measured as they are: ok")
 from clipengine.transcribe import snap_onsets
 sr = 16000
 x = np.random.default_rng(1).normal(0, 0.0005, sr * 6).astype(np.float32)

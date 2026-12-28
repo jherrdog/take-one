@@ -244,4 +244,16 @@ with _tf.TemporaryDirectory() as _d:
     assert not W.wants_run(_r, {"installed": 0}), "a folder on hold was run"
 print("the helper waits for plans to settle and leaves a folder on hold alone: ok")
 
+# a short the quality check holds back is said out loud, with why
+from clipengine.run import held_back as _hb  # noqa: E402
+_l = """    quality check 1: 8/10 (estimate)
+    held back: No odd close-ups: too close
+    held back: Badge clear: overlaps
+  short 3
+    held back: Length: too long
+"""
+assert _hb(_l) == ["No odd close-ups: too close; Badge clear: overlaps", "Length: too long"], _hb(_l)
+assert _hb("all good") == []
+print("held-back shorts are named: ok")
+
 sys.exit(0 if ok else 1)

@@ -116,10 +116,35 @@ class Run:
             self.save("failed", step=name, error=what, error_fix=fix, error_kind=kind)
             return False
         self.log(f"  ✓ {name} ({mins} min)")
+        with self.logf.open("rb") as f:
+            f.seek(start)
+            held = held_back(f.read().decode("utf-8", "replace"))
+        if held:                    # a short that isn't in the finished set is never left unsaid
+            self.status["steps"][name]["held_back"] = held
+            self.log(f"  ! {len(held)} short(s) held back by the quality check, not in the finished set:")
+            for h in held:
+                self.log(f"      {h}")
         return True
+
+    def held(self) -> int:
+        return sum(len(x.get("held_back") or []) for x in self.status["steps"].values())
 
     def interrupted(self, name: str) -> bool:
         return bool(self.status["steps"].get(name, {}).get("running"))
+
+
+def held_back(out: str) -> list[str]:
+    """Why each short was held back, from a step's own log (one short's reasons follow each other)."""
+    got, last = [], -9
+    for n, line in enumerate(out.splitlines()):
+        m = re.match(r"\s*held back: (.+)", line)
+        if m and n == last + 1:
+            got[-1] += "; " + m.group(1)
+        elif m:
+            got.append(m.group(1))
+        if m:
+            last = n
+    return got
 
 
 # Plain-words explanations for the ways a step can fail. Order matters: the first match wins.
@@ -555,10 +580,14 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     r.save("ready", step=None, fixes_needed=len(bad), minutes=total)
     if bad:
         r.log(f"Ready, with {len(bad)} thing(s) to fix first (see Publish/APPROVE AND POST.md).")
+    if r.held():
+        r.log(f"  ! {r.held()} short(s) held back by the quality check: in Clips/Held back by the quality check, "
+              "and READ ME FIRST.md says why.")
     r.log(f"✓ Ready to approve: open {APPROVE_APP} > this episode > Approve & post. Nothing has been posted.")
     if not already:
         notify("Ready to approve: " + root.name,
-               (f"{len(bad)} thing(s) to fix first. " if bad else "") + f"Open {APPROVE_APP} > Approve & post.")
+               (f"{len(bad)} thing(s) to fix first. " if bad else "")
+               + (f"{r.held()} short(s) held back. " if r.held() else "") + f"Open {APPROVE_APP} > Approve & post.")
     # 9. finished videos to the team's drive (or a window asking where); on its own, so the run ends now
     from . import deliver
     if deliver.waiting(root) and not os.environ.get("CLIPENGINE_NO_DELIVER"):
