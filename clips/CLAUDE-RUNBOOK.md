@@ -212,6 +212,8 @@ A plan can skip it with "quality": false. It can't judge whether a moment is mov
 - `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like"). `[start, end]` in seconds in
   the same list cuts a false start inside a sentence. Never a word that changes what they meant.
 - `"wide_zoom": 1.15` crops the wide shot in a little (knees, a table's underside).
+- `"end_hold": 4` in `episode.json` keeps the host's face that long after the last word (1.8 s unless you say, never into
+  the next word). Look at the seconds after the last line before planning: a silence there can be the best ending.
 - `"end_hold": 0.4` on a clip sets how long the ending holds after the last word (default: about a second, or until they
   look back at the lens). Use it when they start to move or speak again, with `"end_still": 0.4` to rest on that last
   frame so the ending isn't clipped (0.6 s in all, or the quality check says so). Look at the frame it rests on.

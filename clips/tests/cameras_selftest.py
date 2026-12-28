@@ -125,6 +125,8 @@ try:
     # the last word is followed by the look after it, never by a left-out word
     last = {"w": "it.", "s": 9.0, "e": 9.4}
     assert episode.end_hold([last], last) == 1.8
+    assert episode.end_hold([last], last, 4.0) == 4.0
+    assert episode.end_hold([last, {"w": "So", "s": 10.4, "e": 10.6}], last, 4.0) < 0.75
     assert episode.end_hold([last, {"w": "So", "s": 10.4, "e": 10.6}], last) < 0.75
     assert episode.end_hold([last, {"w": "So", "s": 9.45, "e": 9.6}], last) == 0.2
     # something to keep out of the picture: the frame ends above it, and the face stays in the upper half

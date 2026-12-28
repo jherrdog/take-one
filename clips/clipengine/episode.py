@@ -155,7 +155,8 @@ def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
 
 
 def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
-              video: "VideoInfo | None" = None, hold=(), keep: Path | None = None) -> list[dict]:
+              video: "VideoInfo | None" = None, hold=(), keep: Path | None = None,
+              end_rest: float = 1.8) -> list[dict]:
     """Pieces of the source to keep, in order: [{s, e}] in source seconds. hold: sentences whose pauses, inside
     them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole."""
     held = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(hold)]
@@ -185,7 +186,7 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
             if cut_in - cut_out > 0.12:
                 pieces.append({"s": cur_s, "e": cut_out})
                 cur_s = cut_in
-    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + end_hold(words, keep_words[-1]))})
+    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + end_hold(words, keep_words[-1], end_rest))})
     if video is not None and len(pieces) > 1:
         from .shorts import breathe, pose_frames
         try:
@@ -1049,7 +1050,8 @@ def main(argv=None) -> int:
     if halves:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
-                       plan.get("hold") or (), clips / ".work" / "faces")
+                       plan.get("hold") or (), clips / ".work" / "faces",
+                       end_rest=min(6.0, max(0.2, float(plan.get("end_hold") or 1.8))))
     from .shorts import lost_voice, stretches
     a8 = audio[:len(audio) // 6 * 6].reshape(-1, 6).mean(axis=1).astype(np.float32)
     lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
