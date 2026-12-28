@@ -767,14 +767,15 @@ def hush_end(end: float, words: list[dict]) -> float:
 def heard_words(words: list[dict], pieces: list[dict], to_edit) -> list[dict]:
     """The words still heard after the edit, on its clock. A cut may trim the edge of a word ("And" run together
     with the line before): it counts while most of it is there, or the subtitles miss a word people hear."""
+    from .shorts import close_sentences
     out = []
-    for w in words:
+    for n, w in enumerate(words):
         for p in pieces:
             a, b = max(w["s"], p["s"]), min(w["e"], p["e"])
             if b - a >= 0.5 * max(0.01, w["e"] - w["s"]):
-                out.append({**w, "s": to_edit(a), "e": to_edit(b)})
+                out.append({**w, "n": n, "s": to_edit(a), "e": to_edit(b)})
                 break
-    return out
+    return close_sentences(out, words)                    # half a sentence left out never runs on into the next
 
 
 def sub_cues(words: list[dict]) -> list[list[dict]]:

@@ -76,3 +76,7 @@ _n = said("I am Sam and this is my garden.", 6.0)
 assert abs(episode.name_tag_at("Sam Lee", _n)[0] - (_n[2]["s"] - 0.1)) < 0.01
 assert episode.name_tag_at("Sam Lee", said("Welcome back to the garden.", 0.0)) == (2.5, 2.5 + episode.NAME_TAG)
 print("name tag: ok")
+_w = [{"w": x, "s": float(i), "e": i + 0.9} for i, x in enumerate("Teach me and tell me. How should I pause?".split())]
+_h = heard_words(_w, [{"s": 0.0, "e": 2.0}, {"s": 5.0, "e": 9.0}], lambda t: t)
+assert " ".join(w["w"] for w in _h) == "Teach me. How should I pause?", _h
+print("half a sentence left out never runs on into the next: ok")

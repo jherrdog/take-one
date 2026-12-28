@@ -1330,6 +1330,23 @@ def within(a: float, b: float, covered: list[tuple[float, float]]) -> tuple[floa
     return (max(a, x), min(b, y)) if min(b, y) > max(a, x) else (a, b)
 
 
+def close_sentences(kept: list[dict], words: list[dict]) -> list[dict]:
+    """Where part of a sentence was left out, the captions still read as sentences: "teach me [and tell me what...]
+    How should I" becomes "teach me." and "How should I", never one run-on line. kept: words with "n", their place
+    in `words`."""
+    out = [dict(w) for w in kept]
+    for a, b in zip(out, out[1:]):
+        if b["n"] == a["n"] + 1:
+            continue                                                  # nothing was left out between them
+        ends = a["w"].rstrip("\"')")[-1:] in ".?!"
+        starts = b["n"] == 0 or words[b["n"] - 1]["w"].rstrip("\"')")[-1:] in ".?!"
+        if starts and not ends:
+            a["w"] = a["w"].rstrip(",;:-\u2013\u2014") + "."
+        elif ends and not starts and b["w"][:1].islower():
+            b["w"] = b["w"][:1].upper() + b["w"][1:]
+    return out
+
+
 def on_clip(a0: float, b0: float, remap: list[tuple[float, float, float]]) -> tuple[float, float] | None:
     """Where a stretch of the recording is heard on the short's own clock: remap = (start, end, place) per piece.
     By overlap, because the pieces are trimmed to the voice and rarely start or end exactly where a line does."""
@@ -1704,7 +1721,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         video = withb
 
     cw = []
-    for w in words:
+    for n_w, w in enumerate(words):
         if mute_at is not None and w["s"] >= mute_at:
             continue
         m = (w["s"] + w["e"]) / 2
@@ -1712,9 +1729,10 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             continue                          # said in the silent beat before the first line
         for a, b, p0 in remap:
             if a <= m < b:
-                cw.append({**w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
+                cw.append({**w, "n": n_w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
     cw.sort(key=lambda w: w["s"])     # pieces can come in a different order from the recording
+    cw = close_sentences(cw, words)
     if cw and cw[0]["w"][:1].islower():   # a short that starts partway into a sentence still starts with a capital
         cw[0] = {**cw[0], "w": cw[0]["w"][:1].upper() + cw[0]["w"][1:]}
     # lines that ask for it play slower or faster ("Should I slow down?"): picture, voice and captions together

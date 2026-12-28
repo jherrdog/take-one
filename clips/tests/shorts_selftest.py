@@ -32,6 +32,10 @@ assert shorts.choose_angles(_sh, False, "tender") == [0] * 10
 _yb = [(t / 4, 0.1 if 20 <= t <= 36 or t in (50, 51) else 0.7) for t in range(80)]
 assert shorts.facing_stretches(_yb, [(t / 4, 0.5) for t in range(80)]) == [(5.0, 9.0)]     # a glance (0.25 s) isn't talking to it
 assert shorts.facing_stretches(_yb, [(t / 4, 0.0) for t in range(80)]) == []               # still facing camera A
+_all = [{"w": x} for x in "I want you to teach me and tell me, please. How should I pause? So then we go.".split()]
+_kept = [{**_all[i], "n": i} for i in (4, 5, 10, 11, 12, 13, 15, 16, 17)]
+assert " ".join(w["w"] for w in shorts.close_sentences(_kept, _all)) == "teach me. How should I pause? Then we go."
+assert shorts.close_sentences([{**w, "n": i} for i, w in enumerate(_all)], _all)[7]["w"] == "tell"      # nothing left out: untouched
 _w = {"x": 1300.0, "y": 0.0, "w": 1214, "h": 2160, "fx": 0.6}
 assert shorts.pull_view(-1, _w, 3840, 2160, 0.6) == (1300.0, 0.0, 1214)                # starts on the shot's own crop
 _x, _y, _v = shorts.pull_view(2, _w, 3840, 2160, 0.6)
