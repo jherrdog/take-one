@@ -218,7 +218,8 @@ def _skin(rgb) -> "np.ndarray | None":
     return patch.mean(0) if len(patch) > 50 else None
 
 
-MAX_TINT = 0.06     # most a colour channel may move against the others when matching camera B
+MAX_TINT = 0.025    # most a colour channel may move against the others when matching camera B
+                    # (0.06 left the first studio test's grey sweater visibly blue on the iPhone)
 
 
 def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) -> str:

@@ -100,8 +100,23 @@ try:
     big = {k: float(v) for k, v in big.items()}
     chroma = [big[k] / luma(big["rr"], big["gg"], big["bb"]) for k in ("rr", "gg", "bb")]
     assert all(abs(x - 1) <= media.MAX_TINT + 0.002 for x in chroma), f"tinted the picture: {big}"
-    print("camera B's brightness is matched and its colour nudged (never more than 6%), and matching cameras "
+    print("camera B's brightness is matched and its colour nudged (never more than 2.5%), and matching cameras "
           "are left alone: ok")
+
+    # 5. a camera set far back is cropped in to podcast framing, centred on the face, never past 4K's detail
+    from clipengine import episode
+    small = (1920.0, 800.0, 2160 * 0.16)                     # face 16% of a 4K picture's height, as at 7 ft
+    for frame, face in (("wide", 0.25), ("medium", 0.32)):
+        cw, ch, x, y = episode.crop_for(frame, small, 3840, 2160)
+        assert cw >= 1920 and abs(2160 * 0.16 / ch - min(face, 0.32)) < 0.01, (frame, cw, ch)
+        assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
+    assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
+    assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
+    shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]
+    episode.assign_cameras(shots, 0.0, 999.0)
+    assert sum(sh["cam"] == "b" for sh in shots) == 2, [sh["cam"] for sh in shots]
+    print("a far camera is cropped to podcast framing (at most 2x on 4K), and camera B takes every other "
+          "medium shot: ok")
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")
