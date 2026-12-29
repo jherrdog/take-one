@@ -260,3 +260,10 @@ for _t in ("My son gets married this week", "The people who do the best", "If yo
 _w = [{"w": x} for x in "And then Sam points him out. Later on Sam points him out.".split()]
 assert _names(_w) == {"sam"} and _pb("Sam met him there".split(), _names(_w)) is None and _pb("Ann points him out".split()) is None and _pb("Just ask him now".split()) == "him"
 print("an opening a stranger can't place is flagged: ok")
+
+# a name tag that says what the host tells later as news is flagged
+from clipengine.plancheck import check_long as _cl
+_ss = [{"id": 0, "s": 0.0, "e": 5.0, "text": "I'm Sam and this is my show."}, {"id": 1, "s": 20.0, "e": 25.0, "text": "I'm a full-time baker."}]
+assert any("name tag" in x for x in _cl({"host_role": "Full-time baker"}, _ss))
+assert not _cl({"host_role": ""}, _ss) and not _cl({"host_role": "Potter"}, _ss)
+print("a name tag never gives the news away: ok")

@@ -601,7 +601,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     # host lower third
     slide = r"\move(-420,{y},%d,{y},0,260)\fad(0,250)" % GX
     from .studio import CURRENT as _studio
-    host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
+    host, role = plan.get("host") or _studio.host, plan["host_role"] if "host_role" in plan else _studio.raw.get("host_role") or ""
     t0, t1 = name_tag_at(host, words_edit)
     out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=756)}{_fit(host, 96)}}}{host}")
     if role:
@@ -827,6 +827,9 @@ def heard_words(words: list[dict], pieces: list[dict], to_edit) -> list[dict]:
     return close_sentences(out, words)                    # half a sentence left out never runs on into the next
 
 
+SMALL_LAST = {"it", "that", "this", "them", "so", "too", "there", "though", "yet", "now"}   # a last word that gives nothing away
+
+
 def sub_cues(words: list[dict]) -> list[list[dict]]:
     """The words as subtitles: up to two lines each, broken where the phrases break, never one word left over.
     Every way of cutting them is weighed at once, so a good break is never bought with a bad one next to it."""
@@ -841,14 +844,18 @@ def sub_cues(words: list[dict]) -> list[list[dict]]:
             if len(c) > 1 and (chars > 2 * SUB_LINE - 4 or d > SUB_MAX):
                 break
             cost = 1.0
+            tail = i > 0 and len(c) == 1 and re.sub(r"[^a-z]", "", c[0]["w"].lower()) in SMALL_LAST \
+                and not re.search(r"[.?!]$", words[i - 1]["w"])
             for a, b in zip(c, c[1:]):
-                cost += 6 * max(0.0, b["s"] - a["e"] - 0.9)              # words after a real pause wait for it
+                # words after a real pause wait for it; a small last one ("believe ... it.") has nothing to hold back
+                small = b is c[-1] and re.sub(r"[^a-z.?!]", "", b["w"].lower()).rstrip(".?!") in SMALL_LAST and b["w"][-1:] in ".?!"
+                cost += 0 if small else 6 * max(0.0, b["s"] - a["e"] - 0.9)
                 if re.search(r"[.?!]$", a["w"]):
                     # two whole short sentences may share one; the tail of one never runs into the next
                     cost += 1.2 if i == 0 or re.search(r"[.?!]$", words[i - 1]["w"]) else 6.0
             shown = (words[j]["s"] if j < n else c[-1]["e"] + 1.0) - c[0]["s"]
             cost += 3 * max(0.0, 1.0 - shown) + 0.25 * max(0.0, chars / max(shown, 0.1) - 17)      # time to read it
-            held = i > 0 and c[0]["s"] - words[i - 1]["e"] > 0.9               # one word after a held pause lands alone
+            held = i > 0 and not tail and c[0]["s"] - words[i - 1]["e"] > 0.9               # one word after a held pause lands alone
             if len(c) == 1 and not (re.search(r"[.?!]$", c[0]["w"])
                                     and (i == 0 or held or re.search(r"[.?!]$", words[i - 1]["w"]))):
                 cost += 4                                                # one word alone, unless it's all they said

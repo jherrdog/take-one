@@ -52,6 +52,9 @@ assert _c[:2] == ["We open the garden this week.", "I was not sure."], _c[:2]
 held = said("How long should I") + said("wait? What are the things that I should try next?", 4.0)
 got = [" ".join(w["w"] for w in c) for c in episode.sub_cues(held)]
 assert got[:2] == ["How long should I", "wait?"], got
+# a small last word after a long pause stays with its line: "it." alone on the screen reads as a mistake
+_it = said("I can not even believe") + said("it.", 4.0)
+assert [" ".join(w["w"] for w in c) for c in episode.sub_cues(_it)] == ["I can not even believe it."]
 print(f"subtitles selftest ok ({len(cues)} cues)")
 
 # a word the cut only trimmed is still heard, so it's still written; one mostly cut away is not

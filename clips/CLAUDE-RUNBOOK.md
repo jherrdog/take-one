@@ -71,7 +71,8 @@ After A or B (transcript.json and clips exist in the Clips folder):
 2. `python3 -m clipengine.coldopen <video> --clips <Clips> --plan coldopen.json` (needs
    `fluidsynth` and the FluidR3 GM soundfont: `apt-get install fluidsynth fluid-soundfont-gm`,
    `brew install fluidsynth` on a Mac, plus `pip install mido`). Writes hook-cold-open.mp4.
-3. Write `episode.json`: title, title_lines, host, host_role, drop_sentences (old intros,
+3. Write `episode.json`: title, title_lines, host, host_role ("" for the name alone, when they say what they do
+   later as news), drop_sentences (old intros,
    "I think I'm done now"), chapters [[sentence, title]...], emphasis [sentence ids].
    A long episode keeps the person. Leave out false starts, repeats and housekeeping the viewer can't see, but keep
    their questions, asides and how they get to the point, even when they come before the headline story. `plancheck`

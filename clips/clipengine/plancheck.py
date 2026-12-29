@@ -177,6 +177,15 @@ def check_long(plan: dict, sentences: list[dict]) -> list[str]:
     if share > MOST_CUT:
         out.append(f"the episode leaves out {share:.0%} of what was said ({len(gone)} sentences; aim for {MOST_CUT:.0%} "
                    "at most): put back anything that shows who they are")
+    # the name tag comes up in the first seconds: what it says about the host shouldn't be news they give later
+    role = [_bare(x) for x in re.split(r"[\s-]+", plan.get("host_role") or "") if _bare(x) not in HOOK_STOP | {""}]
+    start = min((s["s"] for s in sentences if s["id"] not in drop), default=0.0)
+    for s in sentences:
+        if role and s["id"] not in drop and s["s"] > start + 8 and \
+                set(role) <= {_bare(x) for x in re.split(r"[\s-]+", s["text"])}:
+            out.append(f"the name tag says \"{plan['host_role']}\" before the host does (\"{s['text'].strip()[:80]}\"): "
+                       "set \"host_role\": \"\" and let them tell it")
+            break
     return out
 
 
