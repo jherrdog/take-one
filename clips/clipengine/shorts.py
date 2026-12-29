@@ -89,6 +89,9 @@ def _sentence_end(word: str) -> bool:
     return bool(re.search(r"[.?!]$", word))
 
 
+HELD_LOOK = 1.8     # seconds at most: the laugh or look after a held line, when the line after it is left out
+
+
 def segments(words: list[dict], start: float, end: float, drop=None,
              sentences: list[dict] | None = None, max_gap: float = MAX_GAP,
              end_hold: float = 0.0, held: list[tuple[float, float]] = ()) -> list[tuple[float, float]]:
@@ -123,6 +126,8 @@ def segments(words: list[dict], start: float, end: float, drop=None,
             # the breath after a line stops before a word that was cut out, or its start is heard (and captioned)
             cut = [w["s"] for w in words if r[-1]["e"] - 0.02 <= w["s"] < runs[i + 1][0]["s"] and w is not r[-1]]
             nxt = min([nxt] + [max(r[-1]["e"] + 0.02, c - 0.03) for c in cut])
+            if cut and any(x - 0.01 <= r[-1]["s"] and r[-1]["e"] <= y + 0.01 for x, y in held):
+                tail = min(HELD_LOOK, min(cut) - r[-1]["e"])      # a held line keeps its look, though the next line is left out
         else:   # the last line: hold on them for a beat (their reaction), never into their next words
             tail = end_hold or tail
             # the next word he says, even one that starts the instant this one ends (a drawn-out "And...")
@@ -218,7 +223,39 @@ def snug_to(words: list[dict], x: np.ndarray, start: float, t0: float, t1: float
             continue
         out.append({**w, "s": max(w["s"], round(w["s"] + on[0] / 100 - 0.03, 3)),
                     "e": min(w["e"], round(w["s"] + (on[-1] + 1) / 100 + 0.05, 3))})
-    return _claim_voice(out, words, r > top - 14, a, t0, t1)
+    return _claim_voice(_without_pause(out, loud, a, t0, t1), words, r > top - 14, a, t0, t1)
+
+
+SWALLOWED = 0.35     # seconds of silence inside one word that make it two moments: no word has that much
+
+
+def _without_pause(words: list[dict], loud: np.ndarray, a: float, t0: float, t1: float) -> list[dict]:
+    """A transcript can stretch a word over the pause beside it ("I'm a ... full-time": an "a" a second long).
+    Cutting that pause then took the word out of the caption while it was still heard. The word goes to the side with
+    more voice, and the sound on the other side belongs to its neighbour."""
+    out = [dict(w) for w in words]
+    for n, w in enumerate(out):
+        i, j = int(round((w["s"] - a) * 100)), int(round((w["e"] - a) * 100))
+        if w["s"] < t0 or w["e"] > t1 or j - i < SWALLOWED * 100 or i < 0 or j > len(loud):
+            continue
+        on = np.flatnonzero(loud[i:j])
+        if len(on) < 5:
+            continue
+        gaps = np.diff(on)
+        g = int(np.argmax(gaps))
+        if gaps[g] < SWALLOWED * 100:
+            continue
+        left_end = round(w["s"] + float(on[g] + 1) / 100 + 0.05, 3)
+        right_start = round(w["s"] + float(on[g + 1]) / 100 - 0.03, 3)
+        if g + 1 > len(on) - g - 1:                         # more voice before the pause
+            if n + 1 < len(out) and out[n + 1]["s"] - w["e"] < 0.1:
+                out[n + 1]["s"] = right_start
+            w["e"] = left_end
+        else:
+            if n and w["s"] - out[n - 1]["e"] < 0.1:
+                out[n - 1]["e"] = left_end
+            w["s"] = right_start
+    return out
 
 
 def has_pitch(y: np.ndarray, sr: int = 8000) -> bool:

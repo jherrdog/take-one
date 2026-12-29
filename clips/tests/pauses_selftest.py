@@ -68,6 +68,10 @@ def main():
     assert s.clusters([(215.0, 217.0), (262.0, 264.0), (266.0, 270.0)]) == [(215.0, 217.0), (262.0, 270.0)]
     assert s.clusters([(5.0, 6.0), (1.0, 2.0)]) == [(1.0, 6.0)], "pieces can come out of order"
 
+    ws = [w("Mine.", 0.2, 0.6), w("Left", 1.8, 2.0), w("out.", 2.0, 2.4), w("End.", 2.6, 3.0)]
+    assert s.segments(ws, 0, 3.2, [[1.75, 2.5]], held=[(0.2, 0.6)])[0][1] > 1.7, "a held look was cut with the next line"
+    assert s.segments(ws, 0, 3.2, [[1.75, 2.5]])[0][1] < 1.2
+
     # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
     with tempfile.TemporaryDirectory() as tmp:
         sr, x = 8000, np.random.default_rng(1).normal(0, 1e-4, 8000 * 5)
@@ -80,6 +84,12 @@ def main():
         got = s.snug_words([w("One", 1.0, 2.4), w("two.", 2.4, 3.4)], p, 0.0, 0.5, 4.5)
         assert abs(got[0]["e"] - 1.45) < 0.06 and abs(got[1]["s"] - 2.97) < 0.06, got
         assert got[0]["s"] >= 1.0 and got[1]["e"] <= 3.4, "an edge moved outward"
+        # a word written across the whole pause goes to the side its voice is on, the rest to its neighbour,
+        # so cutting the pause never takes a word out of the captions that is still heard
+        got = s.snug_words([w("I'm", 1.0, 1.2), w("a", 1.2, 3.1), w("pastor.", 3.1, 3.4)], p, 0.0, 0.5, 4.5)
+        assert abs(got[1]["e"] - 1.45) < 0.06 and abs(got[2]["s"] - 2.97) < 0.06, got
+        got = s.snug_words([w("I", 1.0, 1.3), w("am", 1.3, 3.3), w("one.", 3.3, 3.4)], p, 0.0, 0.5, 4.5)
+        assert abs(got[0]["e"] - 1.45) < 0.06 and abs(got[1]["s"] - 2.97) < 0.06, got
     print("word edges are measured from the sound: ok")
 
     # 1d. a speaker who turns away on the first line: the picture starts on their eyes, never otherwise
