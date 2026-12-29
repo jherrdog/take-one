@@ -38,7 +38,7 @@ def make(work, cuts, text):
     work.mkdir(exist_ok=True)
     files, jobs, frame = [], [], 0
     for i, (at, nf) in enumerate(cuts):
-        f, job = E.shot_job(work, cam.path, at, crop, frame, nf, text, inserts, badge=i != ROOM, fade_out=FADE)
+        f, job = E.shot_job(work, cam, at, crop, frame, nf, text, inserts, badge=i != ROOM, fade_out=FADE)
         jobs += [job] if job else []
         files.append(f)
         frame += nf
@@ -79,9 +79,16 @@ moved, made = make(tmp / "w", [cuts[0], (3.5, 45), *cuts[2:]], graphics("The tur
 assert made == 1 and moved[1] != files[1], made
 print("only what changed is rendered again, and an old shot never lands in a new cut")
 
+E.tidy_shots(tmp / "w", moved)
+assert files[1].exists()                                          # undoing that change finds its shot still there
+os.utime(files[1], (0, 0))
+E.tidy_shots(tmp / "w", moved)
+assert not files[1].exists() and all(p.exists() for p in moved)
+print("a shot no edit uses any more is kept two days, then goes")
+
 say = io.StringIO()
 with contextlib.redirect_stdout(say):
-    lengths = join_finished(files[:2] + files[3:], tmp / "joined.mp4", tmp)
+    lengths = join_finished(moved[:2] + moved[3:], tmp / "joined.mp4", tmp)
 assert not say.getvalue() and abs(sum(lengths) - 5.5) < 0.001 and abs(probe(tmp / "joined.mp4").duration - 5.5) < 0.001
 run(["ffmpeg", "-y", "-v", "error", "-i", str(files[0]), "-c:v", "libx264", "-preset", "veryfast", str(tmp / "older.mp4")])
 with contextlib.redirect_stdout(say):

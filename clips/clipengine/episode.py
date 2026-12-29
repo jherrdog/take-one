@@ -31,7 +31,7 @@ import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import color_match, file_key, movavg, probe, room_look, run, shot_name, together
+from .media import color_match, decode_args, file_key, movavg, probe, room_look, run, shot_name, tidy_shots, together
 from .reframe import whole_track
 from .sync import find_offset
 from .render import _ass_path, concat, finished_encode_args, join_finished
@@ -772,8 +772,8 @@ def sink_at(length: float, words: list[dict]) -> tuple[float, float]:
     return max(0.0, length - d), d
 
 
-def shot_job(work: Path, video: Path, at: float, crop: tuple, frame: int, nf: int, graphics: str, inserts: list[dict],
-             look: str = "", finish: str = "", badge: bool = True, fade_out: tuple[float, float] | None = None):
+def shot_job(work: Path, video: "VideoInfo", at: float, crop: tuple, frame: int, nf: int, graphics: str,
+             inserts: list[dict], look: str = "", finish: str = "", badge: bool = True, fade_out: tuple[float, float] | None = None):
     """(file, the job that renders it or None if it's already there) for one finished shot.
 
     The file's name comes from everything that shapes its picture, so a changed edit never picks up a shot of the
@@ -807,9 +807,9 @@ def shot_job(work: Path, video: Path, at: float, crop: tuple, frame: int, nf: in
         last = f"o{k}"
     chain += f";[{last}]" + (f"fade=t=out:st={fade_out[0]:.3f}:d={fade_out[1]:.3f}," if fades else "") + "setpts=PTS-STARTPTS[v]"
     ass = head + "[Events]\n" + "\n".join(now) + "\n"
-    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(video), *files, "-filter_complex", chain,
-           "-map", "[v]", "-frames:v", str(nf), "-an", *finished_encode_args()]
-    out = work / f"shot-{shot_name([*cmd, ass], video, BADGE, *(ins['file'] for ins in on))}.mp4"
+    cmd = ["ffmpeg", "-y", "-v", "error", *decode_args(video), "-ss", f"{at:.4f}", "-i", str(video.path), *files,
+           "-filter_complex", chain, "-map", "[v]", "-frames:v", str(nf), "-an", *finished_encode_args()]
+    out = work / f"shot-{shot_name([*cmd, ass], video.path, BADGE, *(ins['file'] for ins in on))}.mp4"
 
     def make() -> None:
         words = out.with_suffix(".ass")
@@ -1289,7 +1289,7 @@ def main(argv=None) -> int:
         cam, at = (b_src, sh["s"] + b_off) if sh.get("cam") == "b" else (src, sh["s"])
         look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
         look = look and (room_look(look) if sh.get("room") else look) + ","
-        p, job = shot_job(work, cam.path, at, sh["crop"], frame, nf, gfx.read_text(), inserts, look, finish,
+        p, job = shot_job(work, cam, at, sh["crop"], frame, nf, gfx.read_text(), inserts, look, finish,
                           badge=not sh.get("room"), fade_out=fade_out)
         if job and p not in vparts:
             jobs.append(job)
@@ -1297,9 +1297,7 @@ def main(argv=None) -> int:
         frame += nf
     print(f"  shots: {len(jobs)} to make, {len(shots) - len(jobs)} already made", flush=True)
     together(jobs)
-    for old in work.glob("shot*.*"):                                # shots from an edit that's gone
-        if old.with_suffix(".mp4") not in vparts:
-            old.unlink()
+    tidy_shots(work, vparts)
 
     # their sound goes under them; the picture isn't touched again
     main_final = work / "main_final.mp4"

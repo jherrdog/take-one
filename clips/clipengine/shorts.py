@@ -51,7 +51,7 @@ from pathlib import Path
 import numpy as np
 
 from .brand import DISPLAY_FONT, BODY_FONT, SHOW_NAME, LAUNCH_KICKER, BADGE, CREAM, BLACK, RED, FONTS_DIR, ass_color
-from .media import VideoInfo, concat_line, file_key, room_look, run, text_key, together
+from .media import VideoInfo, concat_line, file_key, room_look, run, text_key, tidy_shots, together
 from .reframe import track
 from .transcribe import FILLERS
 from .voice import soften_file, talk_gain_file
@@ -1876,9 +1876,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     if len(todo) < len(set(parts)):
         log(f"    {len(set(parts)) - len(todo)} of {len(set(parts))} shots already made")
     together([partial(make_shot, j, p) for p, j in todo.items()], 1 if calm else 0)
-    for old in cdir.glob("shot*.mp4"):                    # shots of an edit that's gone
-        if old not in parts:
-            old.unlink()
+    tidy_shots(cdir, parts)
     length = pos
     lst = cdir / "list.txt"
     lst.write_text("".join(concat_line(p.resolve()) for p in parts))
