@@ -569,6 +569,35 @@ def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: 
             "fx": (cx * vid.width - x) / cw, "fy": (cy * vid.height - y) / ch, "fh": fh * vid.height / ch}
 
 
+BADGE_GAP = 14          # clear space kept between the head and the badge, in px
+BADGE_SLIDE = 0.10      # the furthest the picture slides over for it, as a share of the frame's width
+FACE_WIDE = 0.76        # a face box's width for its height
+
+
+def clear_badge(win: dict, samples, spans: list[tuple[float, float]], vid: VideoInfo, grow: float = 1.0) -> dict:
+    """Slide the crop so a head beside the badge stays clear of it, all through the short (spans: the shots on this
+    camera), as far as the picture's own width and the far side of the frame allow. grow: the push at its end."""
+    right, left = [], []
+    for t, d in samples:
+        if not d or not any(a <= t <= b for a, b in spans):
+            continue
+        fh = d[2] * vid.height / win["h"] * H * grow
+        fx = W / 2 + ((d[0] * vid.width - win["x"]) / win["w"] * W - W / 2) * grow
+        fy = H / 2 + ((d[1] * vid.height - win["y"]) / win["h"] * H - H / 2) * grow
+        left.append(fx - fh * FACE_WIDE / 2)
+        if fy - 0.9 * fh < BADGE_Y + BADGE_SIZE and fy + fh / 2 > BADGE_Y:      # as high as the badge
+            right.append(fx + fh * FACE_WIDE / 2)
+    if not right:
+        return win
+    over = float(np.percentile(right, 97)) - (BADGE_X - BADGE_GAP)
+    room = float(np.percentile(left, 3)) - 40
+    px = min(over, room, BADGE_SLIDE * W, (vid.width - win["w"] - win["x"]) / win["w"] * W)
+    if px < 4:
+        return win
+    by = px / W
+    return {**win, "x": win["x"] + by * win["w"], "fx": win["fx"] - by, "px": float(np.clip(win["px"] - by, 0, 1))}
+
+
 def person_mask(win: dict, out: Path, z1: float = 1.0) -> Path:
     """A soft head-and-shoulders matte (white = him) in the output frame, from the face box.
     Very wide feather on purpose: it only steers a gentle wall treatment, it never cuts him out."""
@@ -1809,6 +1838,8 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             at = float(np.clip(win["x"] + (win["fx"] - float(clip.get("room_face") or win["fx"])) * win["w"], 0, vid.width - win["w"]))
             moved = (win["x"] - at) / win["w"]
             win.update(x=at, fx=win["fx"] + moved, px=float(np.clip(win["px"] + moved, 0, 1)))
+        elif not show:
+            win = clear_badge(win, cam_samples[k], [(x["s"], x["e"]) for x, g in zip(shots, angles) if g == k], vid, 1 + push)
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
         p = cdir / f"shot{i:02d}.mp4"

@@ -173,6 +173,15 @@ try:
     win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
     assert 0.25 <= 0.19 * 2160 / win["h"] <= 0.28, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
     for smp in (far, [(t, (0.5, 0.45, 0.16)) for t in range(0, 60, 2)]):
+        # a head beside the badge: the picture slides over just enough, and a head clear of it stays put
+        import types
+        cam = types.SimpleNamespace(width=1920, height=1080)
+        for cx, moves in ((0.55, True), (0.44, False)):
+            pts = [(t, (cx, 0.40, 0.36)) for t in range(10, 21)]
+            w0 = {"x": 960 - 304, "y": 0, "w": 608, "h": 1080, "fx": (cx * 1920 - 656) / 608, "px": 0.5}
+            w1 = shorts.clear_badge(w0, pts, [(10, 20)], cam)
+            assert (w1["x"] > w0["x"] + 5) == moves, (cx, w1)
+            assert w1["x"] - w0["x"] <= shorts.BADGE_SLIDE * 608 + 1e-6
         # a camera that is already close: the held frame shrinks to what fits, a far one keeps the plan's
         assert shorts.emphasis_room(0.20, 1.14, 0.035) == (1.14, 0.035)
         assert abs(shorts.emphasis_room(0.33, 1.14, 0.035)[0] - 0.35 / 0.33) < 1e-6 and shorts.emphasis_room(0.40, 1.14, 0.035) == (1.0, 0.02)
