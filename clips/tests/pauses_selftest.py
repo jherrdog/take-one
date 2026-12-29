@@ -167,6 +167,13 @@ _p = _ep.plan_edit(_n, _s, set(), _x, 9.0)
 assert _in(_p, 4.62, 5.08), ("the word said after the pause was cut out", _p)
 assert not _in(_p, 1.0, 5.0), "an ordinary long pause is still shortened"
 assert _in(_ep.plan_edit(_n, _s, set(), _x, 9.0, hold=[0]), 1.0, 5.0), "a held pause plays whole"
+# lines said thinking out loud keep their own pauses, up to a limit; a very long one is still shortened
+_uw = [{"w": "one", "s": 1.0, "e": 1.4}, {"w": "two", "s": 2.8, "e": 3.2}, {"w": "three.", "s": 6.4, "e": 6.8}]
+_us = [{"id": 0, "s": 1.0, "e": 6.8, "w0": 0, "w1": 2}]
+assert not _in(_ep.plan_edit(_uw, _us, set(), _x, 9.0), 1.4, 2.8)
+_up = _ep.plan_edit(_uw, _us, set(), _x, 9.0, unhurried=[0])
+assert _in(_up, 1.0, 3.2) and not _in(_up, 3.2, 6.4), _up
+print("unhurried lines keep their pauses: ok")
 assert not _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0)], 1.0, 5.0)
 assert _in([{"s": a, "e": b} for a, b in s.segments(_n, 1.0, 7.0, held=[(1.0, 5.1)])], 1.0, 5.0)
 print("a late word is found, and a held pause plays whole: ok")

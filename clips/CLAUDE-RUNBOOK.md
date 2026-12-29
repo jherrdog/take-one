@@ -81,6 +81,10 @@ After A or B (transcript.json and clips exist in the Clips folder):
    the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant. Shorts and the cold open
    have the same guard, word by word: never take words out of the middle of someone's sentence, even when the
    meaning holds. A short that does isn't made (READ ME says why, the others still are); its own `"joins_ok"` allows it.
+   `"unhurried": [ids]` (episode) keeps the pauses up to 1.7 s inside and between those sentences: use it wherever the host
+   talks about something personal or thinks out loud. Trimming every pause there makes a cut every two seconds, and the
+   talk sounds assembled (two blind judges, each a full point better with the pauses in). List the pieces first: fewer
+   than half should be under 2.5 s.
    `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after (in an episode, a key line that is also held keeps its close picture, and the music waits, until they speak again): use it where the pause is the
    point (a joke's timing, a hard thing sinking in). It works on a short too.
    `"chapter_moods": ["lift", "tender", ...]` sets the music of each chapter in episode.json (lift, tender or tension;

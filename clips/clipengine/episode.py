@@ -41,6 +41,7 @@ W, H = 1920, 1080
 SR = 48000
 
 LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
+UNHURRIED = 1.7     # in lines the plan calls unhurried, pauses up to this long play as they were
 KEEP_TAIL = 0.12    # silence kept after the last word before a cut
 KEEP_LEAD = 0.14    # silence kept before the first word after a cut
 B_AFTER = 14.0      # with a second camera: once the first has been up this long, the next new thought may go to it
@@ -157,10 +158,13 @@ def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
 
 def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
               video: "VideoInfo | None" = None, hold=(), keep: Path | None = None,
-              end_rest: float = 1.8) -> list[dict]:
+              end_rest: float = 1.8, unhurried=()) -> list[dict]:
     """Pieces of the source to keep, in order: [{s, e}] in source seconds. hold: sentences whose pauses, inside
-    them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole."""
+    them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole.
+    unhurried: sentences where the host is thinking out loud: pauses up to UNHURRIED play as they were, so the talk
+    keeps its own pace instead of a cut every two seconds. Longer ones are still shortened."""
     held = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(hold)]
+    slow = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(unhurried)]
     keep_words = []
     for s in sents:
         if s["id"] in drop:
@@ -173,6 +177,8 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
         gap = b["s"] - a["e"]
         dropped_between = any(w["s"] > a["e"] and w["e"] < b["s"] for w in words)
         if not dropped_between and any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in held):
+            continue
+        if not dropped_between and gap <= UNHURRIED and any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in slow):
             continue
         if gap > LONG_GAP or dropped_between:
             cut_out = quietest(audio, a["e"] + KEEP_TAIL, 0.08, 0.12)
@@ -1081,7 +1087,8 @@ def main(argv=None) -> int:
         raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
     pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
                        plan.get("hold") or (), clips / ".work" / "faces",
-                       end_rest=min(6.0, max(0.2, float(plan.get("end_hold") or 1.8))))
+                       end_rest=min(6.0, max(0.2, float(plan.get("end_hold") or 1.8))),
+                       unhurried=plan.get("unhurried") or ())
     from .shorts import lost_voice, stretches
     a8 = audio[:len(audio) // 6 * 6].reshape(-1, 6).mean(axis=1).astype(np.float32)
     lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
