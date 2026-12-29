@@ -80,6 +80,13 @@ def main():
     assert s.segments(ws, 0, 3.2, [[1.75, 2.5]], held=[(0.2, 0.6)])[0][1] > 1.7, "a held look was cut with the next line"
     assert s.segments(ws, 0, 3.2, [[1.75, 2.5]])[0][1] < 1.2
 
+    # a short pause after a small word is them finding the next one: the caption keeps the phrase together
+    ws = [w("important", 0.0, 0.5), w("person", 0.5, 0.9), w("in", 0.9, 1.05), w("the", 1.75, 1.85), w("universe.", 1.85, 2.6)]
+    pages = [" ".join(x["w"] for x in p) for p in s.phrases(ws)]
+    assert not any(p.endswith(" in") for p in pages), pages
+    ws = [w("How", 0.0, 0.3), w("should", 0.3, 0.6), w("I", 0.6, 0.8), w("pause?", 3.3, 3.8)]
+    assert len(s.phrases(ws)) == 2, "a long pause still keeps the next word back"
+
     # 1c. word edges come from the sound: a word stretched over the silence after it is pulled in
     with tempfile.TemporaryDirectory() as tmp:
         sr, x = 8000, np.random.default_rng(1).normal(0, 1e-4, 8000 * 5)
