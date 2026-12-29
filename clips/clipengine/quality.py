@@ -56,7 +56,8 @@ def crown(f: dict) -> float:
     return f["y0"] - (CAP_SIDE if abs(f.get("yaw") or 0.0) > 0.4 else CAP) * f["h"]
 
 
-BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
+SILENT_MOST = 6.0      # seconds without a caption that no pause explains
+BLOCKING = {"silent", "opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
 
 
 
@@ -269,6 +270,18 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         checks.append(_ck("length", "Length", "fail", f"{dur:.1f} s (held back under 6 s or over 90 s)"))
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
+
+    # a stretch with nothing said in it: the voice was lost (a short once played its first 18 s on music alone)
+    if ass_text is not None:
+        marks = sorted([(c["s"], c["e"]) for c in cap_pages])
+        at, quiet, where = 0.0, 0.0, 0.0
+        for a, b in marks + [(dur, dur)]:
+            if a - at > quiet:
+                quiet, where = a - at, at
+            at = max(at, b)
+        checks.append(_ck("silent", "Somebody is talking all the way through", "fail" if quiet > SILENT_MOST else "pass",
+                          f"nothing is said or captioned for {quiet:.0f} s from {where:.0f} s" if quiet > SILENT_MOST else
+                          f"longest pause between captions {quiet:.1f} s"))
 
     # words this studio never allows (studio.json "banned_words"): on screen, said, or in the post
     on_screen = " ".join(" ".join(c["lines"]) for c in caps)

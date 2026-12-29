@@ -111,6 +111,15 @@ for _c, _on in (("0xDADADA", True), ("0x303030", False)):
         _d = _I.open(tmp / "dim.png").convert("RGB")
         assert _d.getpixel((800, 1335))[1] < 185 and _d.getpixel((800, 300))[1] > 210, "pale cloth low in the frame is dimmed"
         assert abs(_d.getpixel((200, 1335))[0] - 226) < 8, "skin keeps its light"
+for _said, _never in (("Remind the person that they exist do you realize that is the great antidote.", " do"),
+                      ("And I encourage all of you sitting in this room right now.", " all")):
+    _q = [" ".join(x["w"] for x in p) for p in shorts.phrases([{"w": x, "s": i * 0.3, "e": i * 0.3 + 0.28} for i, x in enumerate(_said.split())])]
+    assert not any(p.endswith(_never) for p in _q), _q
+_bw = [{"w": x, "s": i * 0.3, "e": i * 0.3 + 0.28} for i, x in enumerate("The biggest challenge that I faced in this journey is mammoth mountain moments.".split())]
+for _pg in shorts.phrases(_bw):                             # few letters can still be wide: no line runs under the apps' buttons
+    _tx = [x["w"] for x in _pg]
+    _k = shorts._balance(_tx) if shorts._cap_px(" ".join(_tx)) > shorts.CAP_MAX_PX else len(_tx)
+    assert all(shorts._cap_px(" ".join(x)) <= shorts.CAP_MAX_PX for x in (_tx[:_k], _tx[_k:]) if x), _tx
 _c = [{"w": w, "n": n} for n, w in ((0, "He"), (1, "left,"), (4, "I"), (5, "stayed."))]
 assert [w["w"] for w in shorts.close_sentences(_c, [{"w": w} for w in "He left, and just, I stayed.".split()])] == ["He", "left.", "I", "stayed."]
 print("captions over light clothes: ok")
@@ -128,6 +137,21 @@ _len = {ln.split(",")[0]: float(ln.split(",")[1]) for ln in _sp.run(
     capture_output=True, text=True).stdout.split()}
 assert abs(_len["audio"] - _len["video"]) < 0.05, _len
 print("sound as long as the picture: ok", _len)
+# later lines played first, ending on a line they talked straight on from: what follows the ending is silent there
+# only, not in the piece that played it first (a short once ran 18 s with no voice and no captions)
+_cut = (words[11]["e"] + words[12]["s"]) / 2
+_o = shorts.render_short(4, {**{k: q for k, q in clip.items() if k not in ("start", "end")}, "launch": False, "music": "none",
+                             "pieces": [[words[6]["s"] - 0.02, _cut], [words[0]["s"], words[5]["e"] + 0.01]], "start": 0, "end": _cut},
+                         [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp, "short-order", log=lambda *a, **k: None, sentences=sents)
+_got = [w["w"].strip(".,").lower() for w in _o["_qa"]["words"]]
+_want = [w["w"].strip(".,").lower() for w in words[6:12] + words[:6]]
+assert _got == _want, (_got, _want)
+def _level(at):
+    e = _sp.run(["ffmpeg", "-hide_banner", "-ss", str(at), "-t", "0.8", "-i", str(tmp / _o["file"]), "-af", "volumedetect", "-f", "null", "-"],
+                capture_output=True, text=True).stderr
+    return float(e.split("mean_volume:")[1].split()[0])
+assert _level(0.3) > -30, _level(0.3)
+print("pieces out of order keep their voice: ok")
 print(json.dumps({k: res[k] for k in ("length", "jump_cuts", "shots", "style")}))
 
 # two cameras (the studio): B comes in on a new thought, never for the first or last line

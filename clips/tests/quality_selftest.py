@@ -55,6 +55,10 @@ assert lv["badge"] == "pass", lv
 assert lv["audio"] == "pass", q["checks"]     # the render lands -14 LUFS
 assert q["fixed"] and not any("warm-up" in c["detail"] for c in q["checks"]), q   # "So" is gone after a re-render
 assert res["held_back"] and (tmp / "Held back by the quality check" / res["file"]).exists()
+_line = "Dialogue: 0,0:00:{:05.2f},0:00:{:05.2f},Cap,,0,0,0,,words"
+for _starts, _lvl in (((0, 2, 4, 6, 8), "pass"), ((8,), "fail")):       # nothing captioned for the first 8 s: held back
+    _r = quality.check(tmp / "Held back by the quality check" / res["file"], "\n".join(_line.format(x, x + 1.8) for x in _starts), ws, clip)
+    assert {c["id"]: c["level"] for c in _r["checks"]}["silent"] == _lvl, (_starts, _r["checks"])
 print("gate: caught and held back:", [c["label"] for c in q["checks"] if c["level"] == "fail"])
 
 # 4. the READ ME, with the honest-estimate wording, never over a hand-written one

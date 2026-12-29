@@ -528,7 +528,7 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict
     return tr
 
 
-CLOSE_MOST = 0.35      # the face's share of the height a held line may reach (the quality check minds from 0.36)
+CLOSE_MOST = 0.33      # the face's share of the height a held line may reach (the check minds from 0.36, and they lean in)
 
 
 def emphasis_room(near: float, zoom: float, push: float) -> tuple[float, float]:
@@ -861,6 +861,7 @@ def _break_cost(ws: list[str], i: int) -> float:
     nxt = re.sub(r"[^a-z']", "", ws[i].lower())
     if prev in _HANG:
         cost += 8
+    cost += 30 * sum(_cap_px(" ".join(x)) > CAP_MAX_PX for x in (ws[:i], ws[i:]))
     if re.search(r"[,.;:!?]$", ws[i - 1]) or nxt in _BREAK_BEFORE:
         cost -= 4
     return cost
@@ -881,7 +882,7 @@ _OBJECTS = set("me him us them myself himself herself themselves".split())      
 
 _CLAUSE = set("i i'm i've i'd i'll we we're we've you you're he he's she she's they they're it's there's".split())
 _VERB = set("is was are were isn't wasn't aren't weren't".split())
-_OF_PAIR = set("kind kinds sort type lot lots bit couple rest most part one some out because".split())      # "kind of", never "kind / of"
+_OF_PAIR = set("kind kinds sort type lot lots bit couple rest most part one some all none each out because".split())      # "kind of", never "kind / of"
 
 
 STUMBLE = 1.0        # seconds: a shorter pause after a small word ("in ... the") is them finding the next one, not a break
@@ -909,6 +910,8 @@ def _page_break(a: dict, b: dict, c: dict | None = None, before: dict | None = N
         return min(cost, 0.6)                    # "a lot of it / wasn't his fault": all of the subject, then what's said of it
     if nxt == "of" and bare in _OF_PAIR:
         return cost + 3.0 * lean
+    if bare in ("do", "does", "did") and nxt in _CLAUSE:
+        return cost + 3.0 * lean                 # "do you realize", never "do / you realize"
     if bare in ("here", "there") and nxt in _CLAUSE | {"is", "are", "was", "were"}:
         return cost + 3.0 * lean                 # "here we are", never "here / we are"
     if bare in _DANGLES or _holds_on(a["w"]):
@@ -947,12 +950,12 @@ def phrases(words: list[dict], max_words: int = 4, max_chars: int = 19, min_page
                     cost += 5
                 elif re.search(r"[,;:]$", a["w"]):
                     cost += 1.0
-            if not (len(text) <= max_chars + 2 or (n <= max_words + 3 and _cap_px(text) <= CAP_MAX_PX)):
+            if _cap_px(text) > CAP_MAX_PX or (len(text) > max_chars + 2 and n > max_words + 3):
                 if p[0]["s"] < two_lines_from or n > 2 * max_words + 1:  # the headline is still up: one line only
                     return None
                 k = _balance(texts)
                 lines = [" ".join(texts[:k]), " ".join(texts[k:])]
-                if max(map(len, lines)) > max_chars + 2 and max(map(_cap_px, lines)) > CAP_MAX_PX:
+                if max(map(_cap_px, lines)) > CAP_MAX_PX:            # letters differ in width: only the drawn width counts
                     return None
                 cost += 0.9
             cost += 0.4 * max(0, n - max_words - 1)
@@ -1690,7 +1693,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
                     log(f"    ending held {e10 - e9:.1f} s longer, until the speaker is back on the lens")
                     segs[-1] = (s9, e10)
                 break
-    start, end = pieces[0][0], pieces[-1][1]
+    start, end = min(a for a, _ in pieces), max(b for _, b in pieces)      # pieces can come in any order
     # they turn away on the first line: let the picture start on their eyes, silent until the first word
     sound_from = segs[0][0] if segs else 0.0
     # "room" lines are seen on camera B's whole picture: the host is showing the place (or looks into that camera)
@@ -1899,12 +1902,13 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
 
     cw = []
     for n_w, w in enumerate(words):
-        if mute_at is not None and w["s"] >= mute_at:
-            continue
         m = (w["s"] + w["e"]) / 2
-        if remap[0][0] <= m < sound_from and remap[0][0] < sound_from - 0.05:
-            continue                          # said in the silent beat before the first line
-        for a, b, p0 in remap:
+        for i, (a, b, p0) in enumerate(remap):
+            # pieces can play in another order than they were recorded, so what is silent is silent in its own piece
+            # only: the beat before the first line, and the sound after the last one
+            if i == 0 and m < sound_from and a < sound_from - 0.05 or \
+                    i == len(remap) - 1 and mute_at is not None and max(m, w["s"]) >= mute_at:
+                continue
             if a <= m < b:
                 cw.append({**w, "n": n_w, "s": max(0.0, w["s"] - a + p0), "e": min(p0 + b - a, w["e"] - a + p0)})
                 break
@@ -1934,7 +1938,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     for i, (a, b, _) in enumerate(remap):
         dd = b - a
         fo, fd = dd - 0.018, 0.018
-        if mute_at is not None and b > mute_at:        # the end beat: their next words are never heard
+        if i == len(remap) - 1 and mute_at is not None and b > mute_at:        # the end beat: their next words are never heard
             fo, fd = max(0.0, min(dd - 0.04, mute_at - a - 0.04)), 0.04
         chain.append(f"[0:a]atrim={a + audio_offset:.4f}:{b + audio_offset:.4f},asetpts=PTS-STARTPTS,"
                      + (f"volume=0:enable='lt(t,{sound_from - a:.3f})'," if i == 0 and a < sound_from - 0.05 else "")
@@ -2012,7 +2016,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             "source_face": round(near, 3),
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),
-                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)
-                                   and (mute_at is None or w["s"] < mute_at)],
+                    "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b and (
+                        (a, b) != segs[-1] or mute_at is None or max(w["s"], (w["s"] + w["e"]) / 2) < mute_at) for a, b in segs)],
                     **({"voice_stem": str(vwav), "music_stem": str(music["file"]), "music_gain_db": music["gain_db"],
                         "music_gap": music["gap_db"], "talk_end": last_word} if music else {})}}
