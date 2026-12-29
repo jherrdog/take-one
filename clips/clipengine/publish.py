@@ -31,7 +31,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .media import probe
+from .media import file_key, probe, text_key
 
 from .brand import COVER, SHOW, HOST, SITE, YOUTUBE, HANDLE, APPROVE_APP, PITCH_URL
 
@@ -202,6 +202,39 @@ def find_parts(root: Path) -> dict:
             "episode_plan": next((p for p in plans if ".work" not in p.parts), None)}
 
 
+def _thumb_inputs(parts: dict, plan: dict) -> str:
+    """Everything in the plans that decides what the thumbnail looks like."""
+    from .thumbnail import words_for
+    clips = Path(parts["clips_report"]).parent
+    try:
+        ep = json.loads((clips / "episode.json").read_text())
+    except (OSError, ValueError):
+        ep = {}
+    src = Path(json.loads(Path(parts["clips_report"]).read_text()).get("source") or "")
+    return text_key(plan.get("thumbnail") or words_for(clips), plan.get("thumbnail_at"), plan.get("thumbnail_style"),
+                    ep.get("thumbnail_at"), ep.get("thumbnail_mood"), ep.get("thumbnail_face"),
+                    file_key(src) if src.is_file() else str(src),
+                    *([ep["thumbnail_fill"]] if "thumbnail_fill" in ep else []))      # older thumbnails keep their key
+
+
+def thumbnail_outdated(root: Path, parts: dict, plan: dict) -> bool:
+    """Was this thumbnail made by the engine from a plan that has changed since? One a person put there, or
+    changed by hand, is theirs: it is never made again."""
+    t = parts["thumbnail"]
+    if t is None or parts["clips_report"] is None:
+        return False
+    try:
+        note = json.loads(Path(t).with_name(".thumbnail-from.json").read_text())
+        return note["picture"] == _digest(Path(t)) and note["inputs"] != _thumb_inputs(parts, plan)
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def _digest(p: Path) -> str:
+    import hashlib
+    return hashlib.sha1(p.read_bytes()).hexdigest()
+
+
 def auto_thumbnail(root: Path, parts: dict, plan: dict, log=print) -> Path | None:
     """No thumbnail yet: make one from the camera video (clipengine.thumbnail)."""
     try:
@@ -212,8 +245,11 @@ def auto_thumbnail(root: Path, parts: dict, plan: dict, log=print) -> Path | Non
         if not src.exists():
             return None
         log("making the thumbnail")
-        return thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", plan.get("thumbnail"),
+        made = thumbnail.make(src, clips, root / "Episode" / "thumbnail.png", plan.get("thumbnail"),
                               plan.get("thumbnail_at"), log, style=plan.get("thumbnail_style") or "story")
+        made.with_name(".thumbnail-from.json").write_text(json.dumps({"inputs": _thumb_inputs(parts, plan),
+                                                                      "picture": _digest(made)}))
+        return made
     except Exception as exc:   # never let the thumbnail stop the kit
         log(f"  (couldn't make a thumbnail: {exc})")
         return None
@@ -306,6 +342,9 @@ def episode_posts(plan: dict, ep_plan: dict, chapters_txt: str, platforms: list[
 
 def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     parts = find_parts(root)
+    if thumbnail_outdated(root, parts, plan):
+        log("the thumbnail's plan changed: making it again")
+        parts["thumbnail"] = None
     if parts["thumbnail"] is None and parts["clips_report"] is not None:
         parts["thumbnail"] = auto_thumbnail(root, parts, plan, log)
     pub = root / "Publish"
@@ -326,6 +365,14 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
     # the long-form episode
     video = parts["video"]
     check("Finished episode video", video is not None, str(video.name) if video else "nothing in Episode/ yet")
+    try:
+        lost = json.loads((root / "Clips" / "episode-made.json").read_text()).get("lost_voice")
+    except (OSError, ValueError):
+        lost = None
+    if lost is not None:
+        lost = [x for x in lost if x.get("word", True)]
+        check("No words lost in the cuts", not lost,
+              "; ".join(f"\"{x['near']}\" ({x['at']:.0f} s into the recording)" for x in lost[:5]) or "none")
     if video:
         info = stream_info(video)
         kit["video"] = {"file": str(video), **info}
@@ -373,7 +420,8 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
             meta["track"] = plan["episode"]
         mp3_path = pub / "audio" / f"{safe_name(title)}.mp3"
         stamp = mp3_path.with_suffix(".json")
-        key = {"video": str(video), "mtime": video.stat().st_mtime, "meta": meta, "chapters": chapters_txt}
+        key = {"video": file_key(video), "mtime": video.stat().st_mtime, "meta": meta, "chapters": chapters_txt,
+               "cover": file_key(COVER) if COVER and Path(COVER).is_file() else ""}
         if mp3_path.exists() and stamp.exists() and json.loads(stamp.read_text()).get("key") == key:
             mp3 = json.loads(stamp.read_text())["result"]          # same episode, same words: keep it
         else:
@@ -397,9 +445,12 @@ def build(root: Path, plan: dict, skip_qa: bool = False, log=print) -> dict:
                      "length": c.get("length"), "from": hms(c.get("start", 0)),
                      **clip_posts(c, n, plan, platforms, title)}
             ready = pub / "clips" / f.name
-            if not ready.exists() or ready.stat().st_mtime < f.stat().st_mtime:
+            note = pub / "clips" / f".{f.stem}.from"             # which exact short this copy was made from
+            if not ready.exists() or not note.exists() or note.read_text() != file_key(f):
                 log(f"post-ready copy of clip {n}")
+                note.unlink(missing_ok=True)
                 clip_export(f, ready)
+                note.write_text(file_key(f))
             entry["file"], entry["original"] = str(ready), str(f)
             f = ready
             if not skip_qa:

@@ -15,7 +15,7 @@ def _neutral(hex_rgb: str) -> bool:
 
 
 # cinema bars stay near-black even when the brand's dark color is, say, navy
-LETTERBOX = BLACK if _neutral(BLACK) else "#111111"
+LETTERBOX = "#000000"       # true black: a brand's soft black shows as gray bars around a dark room
 FONTS_DIR = STUDIO.fonts_for_render()    # every font the renders use, in one folder (libass fontsdir)
 DISPLAY_FONT = STUDIO.display_font     # font family name, as libass/ASS styles use it
 BODY_FONT = STUDIO.body_font
@@ -45,11 +45,14 @@ LAUNCH_KICKER = STUDIO.launch_kicker
 LAUNCH_FOLLOW = STUDIO.launch_follow
 
 
-def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9) -> str:
-    """filter_complex piece: lays the looped badge input over `src`, fading in at `start`."""
+def badge_overlay(src: str, badge_in: str, out: str, size: int, x: str, y: str, start: float, opacity: float = 0.9,
+                  hide: list[tuple[float, float]] = ()) -> str:
+    """filter_complex piece: lays the looped badge input over `src`, fading in at `start`. hide: stretches with no
+    badge (a shot of the room, where it would sit on something worth seeing)."""
+    off = "".join(f"-gte(t,{a - 0.001:.3f})*lt(t,{b - 0.001:.3f})" for a, b in hide)
     return (f"[{badge_in}]scale={size}:{size},format=rgba,colorchannelmixer=aa={opacity},"
             f"fade=t=in:st={start:.2f}:d=0.6:alpha=1[pba];"
-            f"[{src}][pba]overlay=x={x}:y={y}:shortest=1[{out}]")
+            f"[{src}][pba]overlay=x={x}:y={y}:shortest=1" + (f":enable='1{off}'" if off else "") + f"[{out}]")
 
 
 def ass_color(hex_rgb: str, alpha: int = 0) -> str:

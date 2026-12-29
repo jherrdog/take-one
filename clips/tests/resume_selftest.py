@@ -8,7 +8,8 @@ failures are explained in plain words with what to do.
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 os.environ["HOME"] = str(home)
 os.environ["CLIPENGINE_NO_NOTIFY"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

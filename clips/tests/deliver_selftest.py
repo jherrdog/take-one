@@ -4,12 +4,12 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parents[1]
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 ws, vols = home / "Take One Studio", home / "Volumes"
 (ws / "Settings").mkdir(parents=True)
 (ws / "Settings" / "studio.json").write_text(json.dumps({"show": "Test Show", "show_folder": str(ws / "Episodes")}))

@@ -5,11 +5,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from . import gentle
 
 # Homebrew's plain "ffmpeg" lost libass and freetype in 2025 (no captions, no text), so the engine
 # prefers the keg-only "ffmpeg-full" when it's there. setup (make-clips.sh in Take One) installs it when it's missing.
@@ -18,6 +21,8 @@ for _full in ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/b
         if not os.environ.get("PATH", "").startswith(_full):
             os.environ["PATH"] = _full + os.pathsep + os.environ.get("PATH", "")
         break
+
+gentle.start()          # CLIPENGINE_GENTLE=1: low priority, few threads, from the first step on
 
 
 def concat_line(p) -> str:
@@ -117,12 +122,82 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
     return x, sr
 
 
-def gray_frames(path: Path, start: float, dur: float, fps: float, width: int = 480):
-    """Yield (t, gray frame) sampled at `fps` between start and start+dur."""
+LOOK_VERSION = 1       # raise it when faces are found, or HDR is turned into SDR, in a new way: old answers are then redone
+
+
+def text_key(*parts) -> str:
+    """A short name for exactly these inputs (words, settings, other keys)."""
+    import hashlib
+    return hashlib.sha1(json.dumps([LOOK_VERSION, *parts], sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def together(jobs: list, at_once: int = 0) -> None:
+    """Run small independent jobs (functions with no arguments) a few at a time. The first failure is raised, as it
+    would be one by one."""
+    from concurrent.futures import ThreadPoolExecutor
+    at_once = at_once or int(os.environ.get("CLIPENGINE_AT_ONCE") or 0) or max(1, min(4, (os.cpu_count() or 2) // 3))
+    if at_once == 1 or len(jobs) < 2:
+        for j in jobs:
+            j()
+        return
+    with ThreadPoolExecutor(at_once) as ex:
+        runs = [ex.submit(j) for j in jobs]
+        try:
+            for r in runs:
+                r.result()
+        except BaseException:
+            for r in runs:
+                r.cancel()
+            raise
+
+
+def shot_name(cmd: list, *files: Path) -> str:
+    """A name made from everything that decides what a shot looks like: how it's made, and from which recording. Two
+    different shots never share one, so a saved shot can be used again only when it is the same shot."""
+    import hashlib
+    return hashlib.sha1("\n".join([*map(str, cmd), *(file_key(f) for f in files)]).encode()).hexdigest()[:16]
+
+
+def key_gap(path: Path, look: float = 20.0) -> float:
+    """The longest time between a recording's own whole pictures (keyframes), from its first `look` seconds."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries",
+                          "frame=pts_time", "-of", "csv=p=0", "-read_intervals", f"%+{look:g}", str(path)],
+                         capture_output=True, text=True).stdout
+    ts = []
+    for ln in out.split():
+        try:
+            ts.append(float(ln.strip(",")))
+        except ValueError:
+            pass
+    return max((b - a for a, b in zip(ts, ts[1:])), default=float("inf"))
+
+
+def fast_look(path: Path, fps: float) -> list[str]:
+    """ffmpeg options that make a sparse look through a recording several times faster: only its whole pictures are
+    read, with the Mac's video hardware. [] when those are too far apart for `fps`, or it can't be done here."""
+    if key_gap(path) > 0.55 / fps:
+        return []
+    opts = ["-skip_frame", "nokey"]
+    if sys.platform == "darwin":
+        opts = ["-hwaccel", "videotoolbox", *opts]
+    ok = subprocess.run(["ffmpeg", "-v", "error", *opts, "-t", "2", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-"],
+                        capture_output=True)
+    return opts if ok.returncode == 0 and ok.stdout else []
+
+
+def file_key(path: Path) -> str:
+    """Names one exact file: a new recording under an old name is never taken for the old one."""
+    st = Path(path).stat()
+    return f"{Path(path).name}-{st.st_size}-{int(st.st_mtime)}"
+
+
+def gray_frames(path: Path, start: float, dur: float, fps: float, width: int = 480, fast: bool = False):
+    """Yield (t, gray frame) sampled at `fps` between start and start+dur. fast: for a sparse look (see fast_look)."""
     need("ffmpeg")
     info = probe(path)
     h = int(round(width / info.aspect / 2) * 2) or width
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(path),
+    cmd = ["ffmpeg", "-v", "error", *(fast_look(path, fps) if fast else []),
+           "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(path),
            "-vf", f"fps={fps},scale={width}:{h}", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = width * h
@@ -218,8 +293,59 @@ def _skin(rgb) -> "np.ndarray | None":
     return patch.mean(0) if len(patch) > 50 else None
 
 
+def _clothes(rgb) -> "np.ndarray | None":
+    """Median R, G, B of the lit part of the host's top (below the face): the second colour both cameras share."""
+    import numpy as np
+    from .reframe import detect
+    gray = (rgb @ np.array([0.299, 0.587, 0.114])).astype(np.uint8)
+    f = detect(gray, None)
+    if not f:
+        return None
+    cx, cy, fh = f
+    h, w = gray.shape
+    fp = fh * h
+    x, y = cx * w, cy * h
+    p = rgb[int(min(h, y + 1.25 * fp)):int(min(h, y + 1.9 * fp)), int(max(0, x - 0.45 * fp)):int(min(w, x + 0.35 * fp))]
+    p = p.reshape(-1, 3).astype(np.float32)
+    if len(p) < 200:
+        return None
+    lum = p.mean(1)
+    p = p[(lum >= np.percentile(lum, 55)) & (lum <= np.percentile(lum, 90)) & (p.max(1) < 252)]
+    return np.median(p, 0) if len(p) > 50 and np.median(p) > 40 else None
+
+
+def fit_look(skin_a, skin_b, top_a, top_b) -> "np.ndarray | None":
+    """The 3x3 colour matrix (saturation, then a gain per channel) that best takes camera B's skin AND clothes
+    to camera A's. One gain per channel can't do both when B is simply more saturated (a phone next to a
+    camera): it fixes the face and turns a grey sweater blue. None when even this doesn't fit well."""
+    import numpy as np
+    B = np.array([skin_b, top_b], float)
+    A = np.array([skin_a, top_a], float)
+    w = np.array([1.0, 1.0])[:, None]
+    lum = np.array([0.299, 0.587, 0.114])
+    best = None
+    for s in np.arange(0.55, 1.21, 0.01):
+        m = s * np.eye(3) + (1 - s) * np.tile(lum, (3, 1))
+        x = B @ m.T
+        g = np.clip((w * A * x).sum(0) / (w * x * x).sum(0), 0.75, 1.3)
+        err = float(np.abs(x * g - A).max()) + 4 * abs(1 - s)      # the smallest change that does the job
+        if best is None or err < best[0]:
+            best = (err, np.diag(g) @ m, float(np.abs(x * g - A).max()))
+    return best[1] if best[2] < 16 else None
+
+
 MAX_TINT = 0.025    # most a colour channel may move against the others when matching camera B
                     # (0.06 left the first studio test's grey sweater visibly blue on the iPhone)
+
+
+def match_shadows(la, lb) -> str:
+    """A curve that sets camera B's shadows as deep as camera A's, or "". la, lb: each camera's dark level (0-255).
+    A phone lifts its shadows, so the same black curtain reads grey next to the main camera. Skin and clothes,
+    which sit above 40% brightness, don't move."""
+    if lb < 6 or lb <= la * 1.2:
+        return ""
+    x = min(0.18, max(0.06, lb / 255 * 1.3))
+    return f"curves=all='0/0 {x:.3f}/{x * max(0.55, la / lb):.3f} 0.4/0.385 0.6/0.6 1/1'"
 
 
 def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) -> str:
@@ -233,15 +359,30 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
     lo, hi = max(0.0, -offset) + 5, min(va.duration, vb.duration - offset) - 5
     if hi - lo < 10:
         return ""
-    ratios = []
+    ratios, tops, darks = [], [], []
     for t in np.linspace(lo, hi, samples + 2)[1:-1]:
         fa, fb = _frame(a, t), _frame(b, t + offset)
+        if fa is not None and fb is not None:
+            darks.append([float(np.percentile(np.asarray(x, dtype=float).mean(axis=2), 30)) for x in (fa, fb)])
         sa, sb = (_skin(fa) if fa is not None else None), (_skin(fb) if fb is not None else None)
         if sa is not None and sb is not None and sb.min() > 1:
             ratios.append(sa / sb)
+            ca, cb = _clothes(fa), _clothes(fb)
+            if ca is not None and cb is not None:
+                tops.append((sa, sb, ca, cb))
     if len(ratios) < 3:
         log("  ! couldn't compare the two cameras' colour (the face wasn't found on both): camera B is as filmed")
         return ""
+    if len(tops) >= 3:                 # skin and clothes both seen on both cameras: match the two together
+        m = fit_look(*(np.median([x[k] for x in tops], 0) for k in range(4)))
+        if m is not None:
+            if np.abs(m - np.eye(3)).max() < 0.03:
+                log("  camera B's colour already matches camera A")
+                return ""
+            log("  camera B's colour matched to camera A on skin and clothes")
+            deep = match_shadows(*np.median(np.array(darks), 0)) if len(darks) >= 3 else ""
+            return "colorchannelmixer=" + ":".join(
+                f"{o}{i}={m[a][b]:.3f}" for a, o in enumerate("rgb") for b, i in enumerate("rgb")) + (deep and "," + deep)
     g = np.median(np.array(ratios), 0)
     # brightness may move freely (within reason), colour only a little: a face lit by a coloured light on one
     # side reads as a colour difference, and pulling the whole picture to cancel it tints everything else
@@ -257,6 +398,12 @@ def color_match(a: Path, b: Path, offset: float, log=print, samples: int = 8) ->
         return ""
     log(f"  camera B's colour matched to camera A (red x{g[0]:.2f}, green x{g[1]:.2f}, blue x{g[2]:.2f})")
     return f"colorchannelmixer=rr={g[0]:.3f}:gg={g[1]:.3f}:bb={g[2]:.3f}"
+
+
+def room_look(look: str) -> str:
+    """Camera B's look for a shot that shows the room: skin and clothes still match camera A, but its shadows stay
+    as filmed (matching them to a camera facing a dark wall hides the very place that's being shown)."""
+    return look.split(",")[0] if look.startswith("colorchannelmixer=") else look
 
 
 # ---------------------------------------------------------------- HDR / log footage
@@ -299,7 +446,7 @@ def sdr_copy(path: Path, work: Path, log=print) -> Path:
     if kind != "hdr":
         return path
     st = path.stat()
-    out = work / "sdr" / f"{path.stem}-{st.st_size}-{int(st.st_mtime)}.mp4"
+    out = work / "sdr" / f"{path.stem}-{st.st_size}-{int(st.st_mtime)}-{text_key(TONEMAP)}.mp4"
     if out.exists() and out.stat().st_size > 0:
         return out
     out.parent.mkdir(parents=True, exist_ok=True)

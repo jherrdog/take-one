@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import re
 import os
@@ -87,7 +88,17 @@ class Run:
         tmp.write_text(json.dumps(self.status, indent=1))
         os.replace(tmp, self.status_file)
 
-    def step(self, name: str, cmd: list[str], ok_codes: tuple[int, ...] = (0,)) -> bool:
+    def needs(self, name: str, made: Path, *inputs: Path) -> bool:
+        """Must this step run? Yes when nothing is made yet, an input is newer, it was cut off, or the inputs aren't the
+        ones it was made from. Dates alone miss a plan put back from a backup, or a recording swapped for an older one."""
+        self.inputs = inputs
+        was = self.status["steps"].get(name, {}).get("made_from")
+        return stale(made, *inputs) or self.interrupted(name) or (was is not None and was != made_from(inputs))
+
+    def step(self, name: str, cmd: list[str], ok_codes: tuple[int, ...] = (0,), rewrites: tuple = ()) -> bool:
+        """rewrites: inputs the step itself fills in while it works (their final wording is what's remembered)."""
+        inputs, self.inputs = getattr(self, "inputs", ()), ()
+        src = made_from(inputs)
         # "running" stays in run-status.json until the step finishes: if the computer sleeps, crashes or
         # loses power, the next run sees it and redoes this step instead of trusting a half-made file
         self.status["steps"][name] = {"running": True, "at": now()}
@@ -115,11 +126,38 @@ class Run:
             self.log(f"    What to do: {fix}")
             self.save("failed", step=name, error=what, error_fix=fix, error_kind=kind)
             return False
+        if inputs:
+            self.status["steps"][name]["made_from"] = {**src, **made_from([p for p in inputs if p in rewrites])}
         self.log(f"  ✓ {name} ({mins} min)")
+        with self.logf.open("rb") as f:
+            f.seek(start)
+            held = held_back(f.read().decode("utf-8", "replace"))
+        if held:                    # a short that isn't in the finished set is never left unsaid
+            self.status["steps"][name]["held_back"] = held
+            self.log(f"  ! {len(held)} short(s) held back by the quality check, not in the finished set:")
+            for h in held:
+                self.log(f"      {h}")
         return True
+
+    def held(self) -> int:
+        return sum(len(x.get("held_back") or []) for x in self.status["steps"].values())
 
     def interrupted(self, name: str) -> bool:
         return bool(self.status["steps"].get(name, {}).get("running"))
+
+
+def held_back(out: str) -> list[str]:
+    """Why each short was held back, from a step's own log (one short's reasons follow each other)."""
+    got, last = [], -9
+    for n, line in enumerate(out.splitlines()):
+        m = re.match(r"\s*held back: (.+)", line)
+        if m and n == last + 1:
+            got[-1] += "; " + m.group(1)
+        elif m:
+            got.append(m.group(1))
+        if m:
+            last = n
+    return got
 
 
 # Plain-words explanations for the ways a step can fail. Order matters: the first match wins.
@@ -174,6 +212,18 @@ def explain(output: str, code: int) -> tuple[str, str, str]:
 
 def newest(paths) -> float:
     return max((p.stat().st_mtime for p in paths if p and p.exists()), default=0.0)
+
+
+def made_from(inputs) -> dict:
+    """What each input holds: a plan or transcript by its words, a recording or a video by its size."""
+    out = {}
+    for p in inputs:
+        try:
+            out[p.name] = (hashlib.sha1(p.read_bytes()).hexdigest()[:16] if p.suffix.lower() in (".json", ".txt")
+                           else p.stat().st_size)
+        except OSError:
+            out[p.name] = None
+    return out
 
 
 def stale(made: Path, *inputs: Path) -> bool:
@@ -270,7 +320,7 @@ def _transcript(tjson: Path) -> dict:
 
 START_KEYS = {"start_sentence", "s"}           # a line starts on this sentence: follow its first word
 END_KEYS = {"end_sentence", "e"}               # a line ends on this sentence: follow its last word
-SPAN_KEYS = {"drop_sentences", "emphasis"}     # the whole sentence: every new sentence holding its words
+SPAN_KEYS = {"drop_sentences", "emphasis", "hold", "side", "lens", "wide", "room", "pull_back", "split"}     # the whole sentence: every new sentence holding its words
 
 
 def remap_plans(root: Path, old: dict, new: dict, log=print) -> int:
@@ -447,13 +497,13 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     tjson = r.clips / "transcript.json"
     if rec.is_dir() and not (rec / "take.json").exists():     # a Raw folder of cameras + mic
         media = [p for p in rec.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT | AUDIO_EXT]
-        rec_marker = max(media, key=lambda p: p.stat().st_mtime) if media else rec
+        rec_from = sorted(media) or [rec]
     else:
-        rec_marker = rec / "take.json" if rec.is_dir() else rec
+        rec_from = [rec / "take.json" if rec.is_dir() else rec]
 
     # 2. transcript
     pending = r.clips / ".remap-pending.json"     # set while a redone transcript's plans aren't remapped yet
-    if stale(tjson, rec_marker) or r.interrupted("transcript"):
+    if r.needs("transcript", tjson, *rec_from):
         note = _pending_old(pending)
         if note is None and _transcript(tjson):  # set the old one aside, so it's really redone (and kept)
             aside = root / "Leftovers" / f"Transcript before it was redone {now()[:19].replace(':', '.')}"
@@ -498,7 +548,7 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
 
     # 4. shorts
     clips_json = r.clips / "clips.json"
-    if stale(clips_json, moments, tjson) or r.interrupted("shorts"):
+    if r.needs("shorts", clips_json, moments, tjson):
         if claude_moments(moments):
             try:                                  # the plan check: seconds now instead of a weak short later
                 from .plancheck import check_episode
@@ -510,7 +560,7 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
         cmd = py + ["clipengine", str(rec), "--out", str(r.clips), "--model", model, "--no-hook"]
         if claude_moments(moments):
             cmd += ["--moments", str(moments)]
-        if not r.step("shorts", cmd):
+        if not r.step("shorts", cmd, rewrites=(moments, tjson)):
             return 1
 
     # the episode's own camera file (a take's phone video, or the video itself)
@@ -520,11 +570,15 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
         video = rec
     # 5. cold open
     co_plan, co_made = plan_path(root, "coldopen"), r.clips / "hook-cold-open.mp4"
-    if stale(co_made, co_plan, tjson) or r.interrupted("cold open"):
+    if r.needs("cold open", co_made, co_plan, tjson):
         try:                                      # what a top editor would flag in the plan (never stops a run)
             from . import playbook
-            for ln in playbook.report(playbook.check_coldopen(json.loads(co_plan.read_text()),
-                                                              json.loads(tjson.read_text()))).splitlines():
+            try:
+                pp = json.loads(plan_path(root, "publish").read_text())
+            except (OSError, ValueError):
+                pp = {}
+            for ln in playbook.report(playbook.check_coldopen(json.loads(co_plan.read_text()), json.loads(tjson.read_text()),
+                                                              {k: pp.get(k) for k in ("thumbnail", "title")})).splitlines():
                 r.log("  " + ln)
         except Exception as e:
             r.log(f"  (cold open plan check skipped: {e})")
@@ -533,13 +587,13 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     # 6. full episode
     ep_plan = plan_path(root, "episode")
     ep_made = r.clips / "episode.mp4"
-    if stale(ep_made, ep_plan, co_made, tjson) or r.interrupted("full episode"):
+    if r.needs("full episode", ep_made, ep_plan, co_made, tjson):
         if not r.step("full episode", py + ["clipengine.episode", str(video), "--clips", str(r.clips), "--plan",
                                             str(ep_plan), "--model", model, "--mac-dir", str(r.clips)]):
             return 1
     # 7. publish kit (makes the thumbnail when there isn't one)
     pub_plan, pub_made = plan_path(root, "publish"), r.publish / "publish.json"
-    if stale(pub_made, pub_plan, ep_made, clips_json) or r.interrupted("publish kit"):
+    if r.needs("publish kit", pub_made, pub_plan, ep_made, clips_json):
         # exit 2 = the kit is made but has red checks: those are listed for the team, not a crash
         if not r.step("publish kit", py + ["clipengine.publish", str(root)], ok_codes=(0, 2)):
             return 1
@@ -555,10 +609,14 @@ def _run(root: Path, model: str, python: str, look_elsewhere: bool, quiet_wait: 
     r.save("ready", step=None, fixes_needed=len(bad), minutes=total)
     if bad:
         r.log(f"Ready, with {len(bad)} thing(s) to fix first (see Publish/APPROVE AND POST.md).")
+    if r.held():
+        r.log(f"  ! {r.held()} short(s) held back by the quality check: in Clips/Held back by the quality check, "
+              "and READ ME FIRST.md says why.")
     r.log(f"✓ Ready to approve: open {APPROVE_APP} > this episode > Approve & post. Nothing has been posted.")
     if not already:
         notify("Ready to approve: " + root.name,
-               (f"{len(bad)} thing(s) to fix first. " if bad else "") + f"Open {APPROVE_APP} > Approve & post.")
+               (f"{len(bad)} thing(s) to fix first. " if bad else "")
+               + (f"{r.held()} short(s) held back. " if r.held() else "") + f"Open {APPROVE_APP} > Approve & post.")
     # 9. finished videos to the team's drive (or a window asking where); on its own, so the run ends now
     from . import deliver
     if deliver.waiting(root) and not os.environ.get("CLIPENGINE_NO_DELIVER"):

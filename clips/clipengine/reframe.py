@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import gray_frames
+from .media import file_key, gray_frames, text_key
 
 _DETECTORS = None
 
@@ -196,9 +196,27 @@ def speaker_samples(tp: dict, words: list[dict] | None = None, hold: float = 1.2
     return out
 
 
-def track(video: Path, start: float, end: float, fps: float = 4.0) -> list[tuple[float, tuple | None]]:
+def whole_track(video: Path, dur: float, fps: float, keep: Path) -> list[tuple[float, tuple | None]]:
+    """track() over a whole recording, a sparse look, and the answer kept in `keep`: the recording doesn't change
+    between two edits of it. (Measured: this was over a third of an episode's time, every time.)"""
+    import json
+    f = Path(keep) / f"{file_key(video)}-{fps:g}-{text_key('faces')}.json"
+    try:
+        return [(t, tuple(d) if d else None) for t, d in json.loads(f.read_text())]
+    except (OSError, ValueError):
+        pass
+    out = track(video, 0, dur, fps, fast=True)
+    if out:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".part")
+        tmp.write_text(json.dumps([(t, [float(v) for v in d] if d else None) for t, d in out]))
+        tmp.replace(f)
+    return out
+
+
+def track(video: Path, start: float, end: float, fps: float = 4.0, fast: bool = False) -> list[tuple[float, tuple | None]]:
     out, prev = [], None
-    for t, g in gray_frames(video, start, end - start, fps, width=640):
+    for t, g in gray_frames(video, start, end - start, fps, width=640, fast=fast):
         d = detect(g, prev)
         if d:
             prev = d[0]

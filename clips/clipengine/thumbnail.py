@@ -64,6 +64,20 @@ def _mouth_open(gray, lm, fw, fh, x0, y0) -> float:
     return float(min(1.0, max(0.0, (skin - dark) / max(1.0, skin) - 0.25) / 0.45))
 
 
+def _eyes_open(gray, lm, fw) -> float:
+    """0 = shut or drooping lids, 1 = open. An open eye has a dark iris beside white in the same rows; a lid is
+    one even tone. Taken from the more closed of the two eyes, against the skin just below it."""
+    vals = []
+    for ex, ey in lm[:2]:
+        p = gray[max(0, int(ey - fw * .055)):int(ey + fw * .055) + 1, max(0, int(ex - fw * .11)):int(ex + fw * .11) + 1]
+        skin = gray[max(0, int(ey + fw * .2)):int(ey + fw * .3) + 1, max(0, int(ex - fw * .1)):int(ex + fw * .1) + 1]
+        if p.size < 12 or skin.size < 4:
+            return 0.5
+        rows = p.astype(float).max(1) - p.astype(float).min(1)
+        vals.append(float(np.median(rows)) / max(1.0, float(np.median(skin))))
+    return float(min(1.0, max(0.0, (min(vals) - 0.36) / 0.16)))
+
+
 def score_frame(img: Image.Image, detail: dict | None = None) -> tuple[float, tuple | None]:
     """(score, face box in fractions) for one candidate frame. Big, sharp, level, looking at us,
     a smile or a resting mouth; a mouth caught wide open mid-word scores low (it reads as odd)."""
@@ -90,9 +104,11 @@ def score_frame(img: Image.Image, detail: dict | None = None) -> tuple[float, tu
     size = min(1.0, fh / h / 0.35)
     open_ = _mouth_open(gray, lm, fw, fh, x0, y0) if gray.size else 0.0
     s = conf * (0.3 * size + 0.2 * sharp + 0.15 * eyes_level + 0.15 * facing + 0.2 * smile)
-    s *= 1 - 0.6 * open_
+    s *= 1 - 0.6 * open_ * (1 - 0.8 * max(0.0, smile - 0.5) * 2)      # a wide grin shows teeth: that's not mid-word
+    eyes = _eyes_open(cv2.cvtColor(a, cv2.COLOR_BGR2GRAY), lm, fw)
+    s *= 0.35 + 0.65 * eyes                  # half-shut eyes are the most common bad thumbnail
     if detail is not None:
-        detail.update(size=size, sharp=sharp, level=eyes_level, facing=facing, smile=smile, open=open_)
+        detail.update(eyes=eyes, size=size, sharp=sharp, level=eyes_level, facing=facing, smile=smile, open=open_)
     return float(s), (float(x / w), float(y / h), float(fw / w), float(fh / h))
 
 
@@ -107,7 +123,7 @@ def best_moment(video: Path, candidates: list[float], log=print, mood: str = "sm
         d: dict = {}
         s, box = score_frame(_frame(video, t, 960), d)
         if box and mood == "serious":     # no smile at all, and not the answer's moment
-            s = (0.3 * d["size"] + 0.2 * d["sharp"] + 0.2 * d["facing"] + 0.3 * (1 - d["smile"])) * (1 - 0.7 * d["open"])
+            s = (0.3 * d["size"] + 0.2 * d["sharp"] + 0.2 * d["facing"] + 0.3 * (1 - d["smile"])) * (1 - 0.7 * d["open"]) * (0.35 + 0.65 * d["eyes"])
             if d["smile"] > 0.35 or (avoid is not None and abs(t - avoid) < 8):
                 s *= 0.3
         if box and s > best[0]:
@@ -232,23 +248,46 @@ def _cover(img: Image.Image, box: tuple | None, w: int, h: int, face_h: float, c
     return img.crop((left, top, left + w, top + h))
 
 
+ACCENT_GROW = 1.6       # how much bigger than the first line a short last line may get
+
+
 def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int, y: int, accent=None) -> tuple:
     """Draw up to 2 lines of huge outlined words; returns (bbox, cap height px)."""
     from PIL import ImageColor
     words = text.upper().split()
-    lines = [" ".join(words)] if len(words) < 2 else [" ".join(words[:-1]), words[-1]] if len(words) <= 3 else [text.upper()]
-    if len(words) == 1:
-        lines = [words[0]]
-    size = 260
-    while size > 60:
-        f = ImageFont.truetype(str(DISPLAY_FILE), size)
-        hs = [d.textbbox((0, 0), ln, font=f) for ln in lines]
-        if max(b[2] - b[0] for b in hs) <= max_w and sum(b[3] - b[1] for b in hs) + 18 * (len(lines) - 1) <= max_h:
-            break
-        size -= 8
+    # every way of breaking up to three words into lines: the one whose letters come out biggest wins
+    ways = [[text.upper()]] if len(words) > 3 else [[" ".join(words)]]
+    if 2 <= len(words) <= 3:
+        ways += [[" ".join(words[:k]), " ".join(words[k:])] for k in range(1, len(words))]
+    if len(words) == 3:
+        ways.append(words)
+    best = None
+    for way in ways:
+        size = 320
+        while size > 60:
+            f = ImageFont.truetype(str(DISPLAY_FILE), size)
+            hs = [d.textbbox((0, 0), ln, font=f) for ln in way]
+            if max(b[2] - b[0] for b in hs) <= max_w and sum(b[3] - b[1] for b in hs) + 18 * (len(way) - 1) <= max_h:
+                break
+            size -= 8
+        if best is None or size > best[0]:
+            best = (size, way, f)
+    size, lines, f = best
+    # the accent line is the word that sells it: when it's the shorter one, it grows toward the other's width
+    fonts = [f] * len(lines)
+    if accent_last and len(lines) == 2:
+        box = lambda ln, ft: d.textbbox((0, 0), ln, font=ft)                            # noqa: E731
+        width, first = (box(lines[0], f)[2] - box(lines[0], f)[0]), (box(lines[0], f)[3] - box(lines[0], f)[1])
+        big = size
+        while big + 8 <= size * ACCENT_GROW:
+            b = box(lines[1], ImageFont.truetype(str(DISPLAY_FILE), big + 8))
+            if b[2] - b[0] > width or first + 18 + b[3] - b[1] > max_h:
+                break
+            big += 8
+        fonts[1] = ImageFont.truetype(str(DISPLAY_FILE), big)
     stroke = max(6, size // 18)
     cy, top_all, cap = y, None, 0
-    for i, ln in enumerate(lines):
+    for i, (ln, f) in enumerate(zip(lines, fonts)):
         b = d.textbbox((0, 0), ln, font=f)
         fill = (accent or RED) if (accent_last and i == len(lines) - 1) else "#FFFFFF"
         d.text((x - b[0] + 6, cy - b[1] + 8), ln, font=f, fill="#000000")              # drop shadow
@@ -257,6 +296,49 @@ def _words_block(d, text: str, accent_last: bool, max_w: int, max_h: int, x: int
         cap = max(cap, b[3] - b[1])
         cy += b[3] - b[1] + 18
     return (x, top_all, x + max_w, cy), cap, ImageColor.getrgb(fill if isinstance(fill, str) else "#FFFFFF")
+
+
+FACE_SHARE = 0.58       # the face's share of a one-idea thumbnail's height
+FACE_CLOSE = 0.76       # the closest a plan's "thumbnail_face" may ask for
+
+
+def face_place(share: float) -> tuple[float, float, float]:
+    """(share, x, y): a closer face sits a little lower and further right, so the words keep their side."""
+    share = float(min(FACE_CLOSE, max(0.4, share)))
+    return share, 0.70 + (share - 0.52) * 0.18, 0.42 + (share - 0.52) * 0.36
+
+
+FILL = 0.6              # how much of a shadow across the cheek a thumbnail lifts (0 = none, 1 = all of it)
+
+
+def fill_light(img: Image.Image, box: tuple | None, much: float = FILL) -> Image.Image:
+    """A soft fill light on the face: a broad shadow across the cheek (a mic arm's, often) reads as a bruise at
+    phone size, so it's lifted part of the way to the rest of the skin. Broad light only: no feature moves, no
+    line is smoothed. box: the face in this picture (left, top, width, height, 0-1)."""
+    if not box or much <= 0:
+        return img
+    import cv2
+    W0, H0 = img.size
+    x0, y0, fw, fh = box[0] * W0, box[1] * H0, box[2] * W0, box[3] * H0
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    yy, xx = np.mgrid[0:H0, 0:W0]
+    oval = ((xx - (x0 + fw / 2)) / (fw * 0.5)) ** 2 + ((yy - (y0 + fh * 0.58)) / (fh * 0.42)) ** 2
+    skin = ((r > g * 1.08) & (g > b * 0.95) & (r > b * 1.2) & (luma > 45) & (oval < 1)).astype(np.float32)
+
+    def soft(x, k):
+        return cv2.GaussianBlur(x, (0, 0), fw * k)
+    weight = soft(skin, 0.05)
+    broad = soft(luma * skin, 0.05) / np.maximum(weight, 1e-3)       # the light on the skin, without its detail
+    if (skin > 0).sum() < 200:
+        return img
+    level = float(np.median(luma[skin > 0]))
+    want = np.clip(level * 0.94 / np.maximum(broad, 1), 1.0, 1.6)       # only what's darker than the rest of the face
+    edge = np.clip((1 - oval) / 0.35, 0, 1)
+    gain = 1 + (want - 1) * much * np.clip(weight * 1.4, 0, 1) * edge
+    gain = soft(gain.astype(np.float32), 0.03)
+    return Image.fromarray(np.clip(a * gain[..., None], 0, 255).astype(np.uint8))
 
 
 def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
@@ -284,7 +366,8 @@ def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
         boxes = [frames["serious"][1], frames["smile"][1]]
     else:
         t, box = frames["smile"]
-        canvas = _cover(_frame(video, t), box, W, H, 0.52, 0.70)
+        canvas = _cover(fill_light(_frame(video, t), box, spec.get("fill", FILL)), box, W, H,
+                        *face_place(spec.get("face") or FACE_SHARE))
         canvas = ImageEnhance.Contrast(ImageEnhance.Color(canvas).enhance(1.15)).enhance(1.06)
         shade = Image.new("L", (W, H))
         sd = ImageDraw.Draw(shade)
@@ -292,7 +375,7 @@ def render_story(video: Path, frames: dict, spec: dict, out: Path) -> dict:
             sd.line([(x, 0), (x, H)], fill=int(150 * (1 - x / (W * 0.6)) ** 1.4))
         canvas.paste(Image.new("RGB", (W, H), "#000000"), (0, 0), shade)                     # text side darker
         d = ImageDraw.Draw(canvas)
-        _, cap, _ = _words_block(d, " ".join(spec["words"]), len(spec["words"]) > 1, int(W * 0.5), int(H * 0.62), 48, 44)
+        _, cap, _ = _words_block(d, " ".join(spec["words"]), len(spec["words"]) > 1, int(W * 0.47), int(H * 0.74), 48, 44)
         meta["text_px"] = cap
         boxes = [box]
     if BADGE.exists():
@@ -389,13 +472,19 @@ def make(video: Path, clips: Path, out: Path, words=None, at: float | None = Non
     """style "story" (default: the recipe above) or "classic" (the earlier cream panel with words)."""
     lines = words or words_for(clips)
     cands = candidates(clips)
+    ep = json.loads((clips / "episode.json").read_text()) if (clips / "episode.json").exists() else {}
+    at = at if at is not None else ep.get("thumbnail_at")        # the plan may name the moment, or just the mood
     if at is None:
-        at, box = best_moment(video, cands, log)
+        at, box = best_moment(video, cands, log, mood=ep.get("thumbnail_mood") or "smile")
     else:
         box = score_frame(_frame(video, at, 960))[1]
     if style == "classic":
         return render(video, at, box, lines if isinstance(lines, list) else [str(lines)], out)
     spec = spec_for(lines)
+    if ep.get("thumbnail_face"):
+        spec["face"] = float(ep["thumbnail_face"])
+    if ep.get("thumbnail_fill") is not None:
+        spec["fill"] = float(ep["thumbnail_fill"])
     frames = {"smile": (at, box)}
     if "problem" in spec:
         frames["serious"] = best_moment(video, cands + list(np.linspace(5, probe(video).duration - 5, 30)), log,

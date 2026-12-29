@@ -3,13 +3,13 @@ import os
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from clipengine import publish  # noqa: E402
 
-root = Path(os.environ.get("PUBLISH_TEST_DIR") or tempfile.mkdtemp()) / "Episode 9"
+from scratch import scratch  # noqa: E402
+root = Path(os.environ.get("PUBLISH_TEST_DIR") or scratch()) / "Episode 9"
 (root / "Raw").mkdir(parents=True)
 (root / "Episode").mkdir()
 take = root / "Clips" / "take1"

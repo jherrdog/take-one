@@ -23,24 +23,32 @@ import re
 import subprocess
 import tempfile
 import wave
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
 
 from . import broll, captions, cues, journey, playbook
 from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAGLINE, SITE_LABEL, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color, BADGE, badge_overlay
-from .media import color_match, movavg, probe, run
-from .reframe import track
+from .media import color_match, file_key, movavg, probe, room_look, run, shot_name, together
+from .reframe import whole_track
 from .sync import find_offset
 from .render import _ass_path, _encode_args, concat
+from .voice import CEILING, soften_s, talk_gain
 
 FPS = 30
 W, H = 1920, 1080
 SR = 48000
 
 LONG_GAP = 0.40     # pauses longer than this get cut down (jump cut)
+UNHURRIED = 1.7     # in lines the plan calls unhurried, pauses up to this long play as they were
 KEEP_TAIL = 0.12    # silence kept after the last word before a cut
 KEEP_LEAD = 0.14    # silence kept before the first word after a cut
+B_AFTER = 14.0      # with a second camera: once the first has been up this long, the next new thought may go to it
+B_SIDE = 7.0        # ...and less when it only ever sees the host from the side: nobody is looked at there
+B_MIN, B_STAY = 4.0, 12.0   # B holds at least about this long (a flash of another angle looks like a mistake), at most this
+B_FLASH = 2.5       # A for less than this between two turns on B is a flash too
+MIN_HOLD = 5.0      # a framing stays at least this long before a new thought may change it
 MAX_SHOT = 11.0     # longest single framing before a camera change
 
 
@@ -48,17 +56,36 @@ MAX_SHOT = 11.0     # longest single framing before a camera change
 
 # Pro voice polish before the compressor (2026-12-09, for the basement studio): rumble and furnace
 # hum below 80 Hz out, gentle noise reduction that follows the room's noise floor, a little less
-# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+, then soften harsh "s" sounds.
+# boxiness (250 Hz) and a little more presence (3.5 kHz) on the MV7+. Harsh "s" sounds are softened before it (voice.soften_s).
 VOICE_POLISH = ("highpass=f=80:poles=2,afftdn=nr=8:nf=-50:tn=1,"
-                "equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=3500:t=q:w=1.4:g=1.5,deesser=i=0.35:m=0.5:f=0.5")
+                "equalizer=f=300:t=q:w=1.2:g=-2.5,equalizer=f=2600:t=q:w=0.9:g=2.5")
+
+
+LEVELLER = "acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2"
+
+
+def polished(voice: np.ndarray, work: Path) -> np.ndarray:
+    """The episode's own voice sound, for the cold open: the same voice before and after the title."""
+    a, b = work / "voice-plain.wav", work / "voice-polished.wav"
+    write_wav(a, voice * min(10 ** (talk_gain(voice, SR) / 20), 0.98 / max(float(np.abs(voice).max()), 1e-6)))
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(a), "-af", f"{VOICE_POLISH},{LEVELLER}", "-ac", "1", "-ar", str(SR),
+         "-c:a", "pcm_s16le", str(b)])
+    with wave.open(str(b)) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    return np.pad(x, (0, max(0, len(voice) - len(x))))[:len(voice)]
 
 
 def load_audio(path: Path, work: Path) -> np.ndarray:
     work.mkdir(parents=True, exist_ok=True)
-    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)}.wav"
+    slug = re.sub(r'[^A-Za-z0-9]+', '-', Path(path).name)
+    wav = work / f"voice48k-{re.sub(r'[^A-Za-z0-9]+', '-', file_key(path))}.wav"     # this exact file, not just its name
     if not wav.exists():
+        for old in work.glob(f"voice48k-{slug}*.wav"):
+            old.unlink()
+        part = wav.with_suffix(".part.wav")
         run(["ffmpeg", "-y", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SR),
-             "-af", "highpass=f=70", str(wav)])
+             "-af", "highpass=f=70", str(part)])
+        part.replace(wav)
     with wave.open(str(wav)) as w:
         x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
     return x
@@ -90,6 +117,14 @@ def write_wav(path: Path, x: np.ndarray, channels: int = 1) -> None:
         w.writeframes(pcm.tobytes())
 
 
+def real_edges(words: list[dict], audio: np.ndarray) -> list[dict]:
+    """The transcript's words with their edges where the voice really starts and stops (see shorts.snug_words)."""
+    from .shorts import snug_to
+    n = len(audio) // 6 * 6                                  # 48 kHz -> 8 kHz
+    x = audio[:n].reshape(-1, 6).mean(axis=1).astype(np.float32)
+    return snug_to(words, x, 0.0, 0.0, len(x) / 8000)
+
+
 def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
     """Time of the quietest 20 ms window in [t-lo, t+hi]."""
     a, b = int(max(0, t - lo) * SR), int(min(len(x) / SR, t + hi) * SR)
@@ -107,8 +142,29 @@ def quietest(x: np.ndarray, t: float, lo: float, hi: float) -> float:
 
 # ---------- the edit ----------
 
-def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float) -> list[dict]:
-    """Pieces of the source to keep, in order: [{s, e}] in source seconds."""
+# a pause in a conversation is part of it: a long one is shortened, in proportion, never to nothing
+# (every pause cut to the same quarter second reads as "machine-gun" talk)
+EP_PAUSE = 1.0
+# where lines were left out, a finished thought still gets a breath before the next one
+TURN_PAUSE = 0.75
+
+
+def end_hold(words: list[dict], last: dict, most: float = 1.8) -> float:
+    """How long the picture stays after the very last word: the look that follows it is part of the ending, for as
+    long as nothing else is said (a left-out word after it is never let in)."""
+    nxt = min((w["s"] for w in words if w["s"] >= last["e"] - 0.01 and w is not last), default=None)
+    return most if nxt is None else max(0.2, min(most, nxt - last["e"] - 0.3))
+
+
+def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.ndarray, end_t: float,
+              video: "VideoInfo | None" = None, hold=(), keep: Path | None = None,
+              end_rest: float = 1.8, unhurried=()) -> list[dict]:
+    """Pieces of the source to keep, in order: [{s, e}] in source seconds. hold: sentences whose pauses, inside
+    them and right after them, are the point (a joke's timing, a hard thing sinking in), so they play whole.
+    unhurried: sentences where the host is thinking out loud: pauses up to UNHURRIED play as they were, so the talk
+    keeps its own pace instead of a cut every two seconds. Longer ones are still shortened."""
+    held = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(hold)]
+    slow = [(words[s["w0"]]["s"], words[s["w1"]]["e"]) for s in sents if s["id"] in set(unhurried)]
     keep_words = []
     for s in sents:
         if s["id"] in drop:
@@ -120,13 +176,33 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
     for a, b in zip(keep_words, keep_words[1:]):
         gap = b["s"] - a["e"]
         dropped_between = any(w["s"] > a["e"] and w["e"] < b["s"] for w in words)
+        if not dropped_between and any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in held):
+            continue
+        if not dropped_between and gap <= UNHURRIED and any(x - 0.01 <= a["s"] and a["e"] <= y + 0.01 for x, y in slow):
+            continue
         if gap > LONG_GAP or dropped_between:
             cut_out = quietest(audio, a["e"] + KEEP_TAIL, 0.08, 0.12)
             cut_in = quietest(audio, b["s"] - KEEP_LEAD, 0.12, 0.08)
+            if dropped_between:
+                # the left-out words can run right up to the kept ones: never let their first or last sound in
+                gone = [w for w in words if w["s"] >= a["e"] - 0.01 and w["e"] <= b["s"] + 0.01 and w is not a and w is not b]
+                if gone and gone[0]["s"] - a["e"] < KEEP_TAIL + 0.1:
+                    cut_out = quietest(audio, a["e"], 0.04, max(0.03, min(0.12, gone[0]["s"] - a["e"] + 0.05)))
+                if gone and b["s"] - gone[-1]["e"] < KEEP_LEAD + 0.1:
+                    cut_in = quietest(audio, b["s"], 0.03, min(0.2, 0.4 * (b["e"] - b["s"])))
             if cut_in - cut_out > 0.12:
                 pieces.append({"s": cur_s, "e": cut_out})
                 cur_s = cut_in
-    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + 0.6)})
+    pieces.append({"s": cur_s, "e": min(end_t, keep_words[-1]["e"] + end_hold(words, keep_words[-1], end_rest))})
+    if video is not None and len(pieces) > 1:
+        from .shorts import breathe, pose_frames
+        try:
+            pics = pose_frames([(video, 0.0)], pieces[0]["s"], pieces[-1]["e"], fps=10, keep=keep)
+        except Exception as e:                      # only makes the cuts smoother: never a reason to stop
+            print(f"  (cuts placed by sound only: {e})")
+            pics = None
+        segs = breathe([(p["s"], p["e"]) for p in pieces], words, EP_PAUSE, pics, LONG_GAP, fps=10, turn=TURN_PAUSE)
+        pieces = [{"s": a, "e": b} for a, b in segs]
     # snap to frames
     out = []
     for p in pieces:
@@ -134,6 +210,19 @@ def plan_edit(words: list[dict], sents: list[dict], drop: set[int], audio: np.nd
         e = round(p["e"] * FPS) / FPS
         if e - s >= 2 / FPS:
             out.append({"s": s, "e": e})
+    return out
+
+
+def close_through(emphasis: list[int], hold, by_id: dict, words: list[dict]) -> list[tuple[float, float]]:
+    """The key lines' times for the framing. When the pause after one is held, the close picture holds with it:
+    pulling back on the line's last word takes the weight out of the silence."""
+    out = []
+    for i in emphasis:
+        if i not in by_id:
+            continue
+        a, b = by_id[i]["s"], by_id[i]["e"]
+        nxt = min((w["s"] for w in words if w["s"] > b + 0.05), default=b)
+        out.append((a, max(b, nxt - 0.4) if i in set(hold) else b))
     return out
 
 
@@ -161,18 +250,39 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
             aim = t + rng.uniform(6.5, 10.5)
             t = round(min(cands, key=lambda x: abs(x - aim)) * FPS) / FPS
             bounds.append(t)
+        # a line that matters gets its own framing, from its first word to its last
+        for es, ee in emphasis_times:
+            for t in (es - 0.06, ee + 0.3):
+                t = round(t * FPS) / FPS
+                if p["s"] + 0.7 < t < p["e"] - 0.7 and all(abs(t - x) > 0.7 for x in bounds):
+                    bounds.append(t)
+        bounds = sorted(bounds)
         bounds.append(p["e"])
         for a, b in zip(bounds, bounds[1:]):
-            shots.append({"s": a, "e": b, "jump": a == p["s"]})
+            before = [w for w in words if w["e"] <= a + 0.05]
+            shots.append({"s": a, "e": b, "jump": a == p["s"],
+                          "thought": not before or bool(re.search(r"[.?!]$", before[-1]["w"])),
+                          "breath": bool(before) and bool(re.search(r"[,;:]$", before[-1]["w"]))})
     # framing: alternate wide / medium; emphasis lines go tight
     look = ["wide", "medium"]
-    k = 0
-    for sh in shots:
-        tight = any(sh["s"] - 0.3 <= es and ee <= sh["e"] + 0.3 for es, ee in emphasis_times)
+    k, held = 0, 0.0
+    for i, sh in enumerate(shots):
+        tight = any(es - 0.3 <= (sh["s"] + sh["e"]) / 2 <= ee + 0.3 for es, ee in emphasis_times)
+        prev = shots[i - 1] if i else None
+        # the camera changes on a new thought, after the last one has had time to land. A cut inside a thought
+        # keeps the framing: it was placed where the pose matches, so it needs no zoom to hide it.
+        # (a very long sentence may change it at a comma, so one picture never sits there for half a minute)
+        turn = sh["thought"] or (sh["breath"] and held > 11.0)
+        if prev and not (tight and prev["frame"] != "tight") and (held < MIN_HOLD or not turn) \
+                and not (prev["frame"] == "tight" and not tight and sh["thought"]):
+            sh["frame"], sh["same"] = prev["frame"], True
+            held += sh["e"] - sh["s"]
+            continue
+        held = sh["e"] - sh["s"]
         sh["frame"] = "tight" if tight and (sh["e"] - sh["s"]) < 14 else look[k % 2]
         k += 1
         # never the same framing twice in a row
-        if shots.index(sh) > 0 and shots[shots.index(sh) - 1]["frame"] == sh["frame"]:
+        if prev and prev["frame"] == sh["frame"]:
             sh["frame"] = "medium" if sh["frame"] != "medium" else "wide"
     return shots
 
@@ -180,22 +290,93 @@ def plan_shots(pieces: list[dict], words: list[dict], emphasis_times: list[tuple
 ZOOM = {"wide": 1.0, "medium": 1.22, "tight": 1.42, "xtight": 1.8}
 
 
-def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float) -> int:
-    """With a second camera, every other "medium" shot cuts to it (full frame), so the edit moves between
-    camera A (wide, medium, tight) and the side camera. A shot only goes to B if B was rolling for all of it.
-    Returns how many shots went to B."""
-    n, medium = 0, 0
+def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float, stay: float = B_STAY,
+                   lens: list[tuple[float, float]] | None = None, side: list[tuple[float, float]] | None = None) -> int:
+    """With a second camera, the edit moves between camera A (wide, medium, tight) and the side camera.
+    B comes in on a new thought once A has been up for B_AFTER seconds, stays about `stay` seconds at most (a longer
+    thought goes back to A at its next cut), and never has the show's first or last thought or a line framed tight:
+    those are said to the viewer, so they belong on the lens the host looks into. lens: more moments (source time)
+    that stay on A. side: moments the plan wants on B, whatever the clock says. Returns how many shots went to B."""
+    n, on_a, on_b = 0, 0.0, 0.0
+    groups = []                                     # shots in one thought and framing move together
     for sh in shots:
         sh["cam"] = "a"
-        if b_offset is None or sh["frame"] != "medium":
-            continue
-        medium += 1
-        if medium % 2:                   # every other medium shot: camera A stays the show's main camera
-            continue                     # (on the first studio test B had 37 of the first 45 s)
-        if sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05:
-            sh["cam"], sh["frame"] = "b", "wide"
-            n += 1
+        if groups and sh.get("same"):
+            groups[-1].append(sh)
+        else:
+            groups.append([sh])
+    length = lambda sh: sh["e"] - sh["s"]  # noqa: E731
+    to_lens = lambda sh: any(min(sh["e"], b) - max(sh["s"], a) > 0.2 for a, b in lens or [])  # noqa: E731
+    rolls = lambda sh: b_offset is not None and sh["s"] + b_offset >= 0 and sh["e"] + b_offset <= b_duration - 0.05  # noqa: E731
+    asked = lambda sh: sum(max(0.0, min(sh["e"], b) - max(sh["s"], a)) for a, b in side or []) > 0.5 * length(sh)  # noqa: E731
+    for g, group in enumerate(groups):
+        ok = b_offset is not None and 0 < g < len(groups) - 1 and group[0]["frame"] not in ("tight", "xtight")
+        k = 0
+        while k < len(group):
+            if rolls(group[k]) and asked(group[k]):
+                group[k]["cam"], group[k]["frame"] = "b", "wide"
+                on_a, on_b, n, k = 0.0, on_b + length(group[k]), n + 1, k + 1
+                continue
+            # a new thought may go to B; once A has been up twice as long, so may a cut inside one
+            turn = ok and ((k == 0 and (on_a >= B_AFTER or (on_b and on_b < B_MIN))) or on_a >= 2 * B_AFTER)
+            take: list[dict] = []
+            d = 0.0
+            for sh in group[k:] if turn else []:
+                # a first shot too short to stand alone may take the next one with it, even a longish one
+                most = stay if on_b + d >= B_MIN else stay * 1.5
+                if not rolls(sh) or to_lens(sh) or (on_b + d and on_b + d + length(sh) > most):
+                    break
+                take.append(sh)
+                d += length(sh)
+            rest = group[k + len(take):]
+            left = sum(length(sh) for sh in rest)
+            if take and left and left < 1.2 and not any(to_lens(sh) for sh in rest) and on_b + d + left <= stay + 2:
+                take, d = take + rest, d + left               # don't leave for a blink
+            if take and not on_b and d < 0.6 * min(B_MIN, sum(length(sh) for sh in group)):
+                take = []                                     # a flash of another angle looks like a mistake
+            if take:
+                for sh in take:
+                    sh["cam"], sh["frame"] = "b", "wide"
+                n += len(take)
+                on_a, on_b = 0.0, on_b + d
+                k += len(take)
+                if k < len(group):                            # back to A for the rest of the thought
+                    on_a, on_b = length(group[k]), 0.0
+                    k += 1
+            else:
+                on_a, on_b = on_a + length(group[k]), 0.0
+                k += 1
+    # A for a blink between two turns on B is a flash, and it usually lands inside a phrase: B simply stays
+    i = 0
+    while i < len(shots):
+        j = i
+        while j < len(shots) and shots[j]["cam"] == shots[i]["cam"]:
+            j += 1
+        run_ = shots[i:j]
+        if i and j < len(shots) and run_[0]["cam"] == "a" and sum(length(sh) for sh in run_) < B_FLASH \
+                and all(rolls(sh) and not to_lens(sh) and sh["frame"] not in ("tight", "xtight") for sh in run_):
+            for sh in run_:
+                sh["cam"], sh["frame"] = "b", "wide"
+            n += len(run_)
+        i = j
     return n
+
+
+def is_profile(b: "VideoInfo") -> bool:
+    """Does the side camera see the host from the side all the time (never looking into it)?"""
+    from .shorts import lens_yaw
+    seen = []
+    for k in range(1, 9):
+        t = b.duration * k / 9
+        seen += [abs(y) for _, y in lens_yaw(b, t, t + 0.6, 3) if y is not None]
+    return len(seen) >= 6 and float(np.median(seen)) > 0.4
+
+
+def show_grade(video: Path, clips: Path) -> str:
+    """The studio's finishing grade, the same one its shorts get, so the show looks like one show. Only for a
+    two-camera studio recording: other footage keeps its own look. Starts with a comma, or is empty."""
+    from .shorts import LOOKS
+    return LOOKS["studio"][0] if find_angle2(video, clips) else ""
 
 
 def find_angle2(video: Path, clips: Path) -> Path | None:
@@ -233,20 +414,37 @@ def face_center(samples, t0, t1, src_w, src_h):
 # a crop stays at least the output's width (4K -> at most 2x for 1080p).
 FACE = {"wide": 0.25, "medium": 0.32, "tight": 0.40, "xtight": 0.48}
 # when the face is small, the framings share the room there is so each still looks different
-# (4K for 1080p: wide 1.5x, medium 1.75x, tight 2x)
-ROOM_SHARE = {"wide": 0.75, "medium": 0.875, "tight": 1.0, "xtight": 1.0}
+# (4K for 1080p: wide 1.5x, medium 1.9x, tight 2.3x: the last is a little past 1:1, for a few seconds at a time)
+ROOM_SHARE = {"wide": 0.75, "medium": 0.95, "tight": 1.15, "xtight": 1.2}
 
 
-def crop_for(frame: str, fc, src_w: int, src_h: int) -> tuple[int, int, int, int]:
+def crop_for(frame: str, fc, src_w: int, src_h: int, keep_out=None) -> tuple[int, int, int, int]:
+    """The picture's crop for one framing. keep_out: [x0, y0, x1, y1] (shares of the whole picture) around
+    something that shouldn't show low in the frame, such as a lit logo: the frame ends above it when it can,
+    by closing in a little and lifting. The face always comes first."""
     cx, cy, fh = fc
     room = max(1.0, src_w / W)                      # how far in the source can go and stay sharp
     want = FACE[frame] * src_h / fh if fh else 1.0
-    z = max(ZOOM[frame], min(want, room * ROOM_SHARE[frame]))
+    share = ROOM_SHARE[frame]
+    if keep_out and frame == "medium":
+        share = 1.05                                # the wide closes in to lose it: keep the two clearly apart
+    z = max(ZOOM[frame], min(want, room * share))
     cw, ch = int(src_w / z) // 2 * 2, int(src_h / z) // 2 * 2
     if z <= 1.0001:
         return cw, ch, 0, 0
     x = int(np.clip(cx - cw / 2, 0, src_w - cw))
     y = int(np.clip(cy - ch * 0.38, 0, src_h - ch))
+    if keep_out and fh:
+        kx0, ky0, kx1 = keep_out[0] * src_w, keep_out[1] * src_h, keep_out[2] * src_w
+        most = max(z, min(z * 1.3, room * max(ROOM_SHARE.values())))
+        for z2 in np.arange(z, most + 1e-6, 0.02):
+            w2, h2 = int(src_w / z2) // 2 * 2, int(src_h / z2) // 2 * 2
+            x2, y2 = int(np.clip(cx - w2 / 2, 0, src_w - w2)), int(np.clip(cy - h2 * 0.38, 0, src_h - h2))
+            if x2 + w2 <= kx0 or x2 >= kx1 or y2 + h2 <= ky0:
+                return w2, h2, x2, y2                     # not in this frame
+            y3 = int(ky0) - h2
+            if y3 >= 0 and cy - y3 <= h2 * 0.45:          # lifted, with the face still in the upper half
+                return w2, h2, x2, y3
     return cw, ch, x, y
 
 
@@ -263,6 +461,17 @@ from .brand import PITCH_URL, PITCH_RULE
 # cards start: their boxes (outline up to 16 px) then begin at 104 px.
 GX = 120
 BADGE_PX, BADGE_XY = 118, (100, 60)   # corner badge: size, right and top gap in px
+
+
+def room_times(shots: list[dict]) -> list[tuple[float, float]]:
+    """Where the shots of the whole room sit on the edit's clock (whole frames, as the shots are rendered)."""
+    out, at = [], 0
+    for sh in shots:
+        n = sh["frames"] if "frames" in sh else round((sh["e"] - sh["s"]) * FPS)
+        if sh.get("room"):
+            out.append((at / FPS, (at + n) / FPS))
+        at += n
+    return out
 
 
 def _fit(text: str, px: int, display: bool = True) -> str:
@@ -293,8 +502,9 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     if p.get("from") and end - start > 10:
         c, d = b + 0.6, min(end, b + 6.6)
         slide = r"\move(-700,{y},%d,{y},0,260)\fad(0,250)" % GX
-        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=860)}}}PITCHED BY")
-        out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=920)}}}{captions._clean(p['from'])}")
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=836)}}}PITCHED BY")
+        who = captions._clean(p['from'])
+        out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=896)}{_fit(who, 96)}}}{who}")
     if p.get("verdict") and verdict_at is not None and start <= verdict_at < end:
         v, w = verdict_at + 0.2, min(end, verdict_at + 3.6)
         stamp = r"\pos(1660,300)\frz-8\fscx160\fscy160\t(0,140,\fscx100\fscy100)\fad(0,250)"
@@ -348,6 +558,20 @@ def graphics_boxes(ass_text: str) -> list[dict]:
     return boxes
 
 
+NAME_TAG = 5.0         # seconds the host's name stays: read twice, then out of the way of their hands
+
+
+def name_tag_at(host: str, words: list[dict]) -> tuple[float, float]:
+    """When the host's name is on screen: as they say it, when they do near the start, else just after the opening."""
+    first = re.sub(r"[^a-z']", "", (host.split() or [""])[0].lower())
+    said = next((w["s"] for w in words if w["s"] < 20 and first and re.sub(r"[^a-z']", "", w["w"].lower()) == first), None)
+    t0 = 2.5 if said is None else max(0.4, said - 0.1)
+    return t0, t0 + NAME_TAG
+
+
+CARDS_FROM = 300.0      # seconds of talk from which chapters get a card on screen (they're always in the description)
+
+
 def graphics_ass(plan: dict, words_edit: list[dict], chapters_edit: list[tuple[float, str]],
                  emphasis_edit: list[tuple[float, float]], total: float,
                  verdict_at: float | None = None) -> str:
@@ -361,10 +585,10 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Name,{DISPLAY_FONT},86,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
-Style: Role,{BODY_FONT},38,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
-Style: ChapK,{BODY_FONT},34,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
-Style: ChapT,{DISPLAY_FONT},70,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
+Style: Name,{DISPLAY_FONT},96,{cream},{cream},{black},{black},0,0,0,0,100,100,2,0,3,16,0,7,0,0,0,1
+Style: Role,{BODY_FONT},66,{cream},{cream},{red},{red},1,0,0,0,100,100,3,0,3,10,0,7,0,0,0,1
+Style: ChapK,{BODY_FONT},40,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,9,0,7,0,0,0,1
+Style: ChapT,{DISPLAY_FONT},84,{cream},{cream},{black},{black},0,0,0,0,100,100,1,0,3,14,0,7,0,0,0,1
 Style: Bug,{BODY_FONT},26,{cream},{cream},{black},&H96000000,1,0,0,0,100,100,3,0,1,0,2,9,0,40,36,1
 Style: Cap,{DISPLAY_FONT},96,{cream},{red},{black},&H64000000,0,0,0,0,100,100,1,0,1,6,3,2,160,160,70,1
 Style: PitchK,{DISPLAY_FONT},60,{black},{black},{red},{red},0,0,0,0,100,100,3,0,3,14,0,7,0,0,0,1
@@ -376,46 +600,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """]
     # corner bug: the show badge is overlaid in the render (brand.badge_overlay), not drawn here
     # host lower third
-    t0, t1 = 2.5, 8.5
     slide = r"\move(-420,{y},%d,{y},0,260)\fad(0,250)" % GX
     from .studio import CURRENT as _studio
-    host, role = plan.get("host") or _studio.host, plan.get("host_role") or _studio.raw.get("host_role") or ""
-    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=790)}{_fit(host, 86)}}}{host}")
+    host, role = plan.get("host") or _studio.host, plan["host_role"] if "host_role" in plan else _studio.raw.get("host_role") or ""
+    t0, t1 = name_tag_at(host, words_edit)
+    out.append(f"Dialogue: 2,{_ts(t0)},{_ts(t1)},Name,,0,0,0,,{{{slide.format(y=756)}{_fit(host, 96)}}}{host}")
     if role:
-        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=915)}}}{role}")
+        out.append(f"Dialogue: 2,{_ts(t0 + 0.15)},{_ts(t1)},Role,,0,0,0,,{{{slide.format(y=898)}{_fit(role, 66, False)}}}{role}")
     # chapter cards (skip the first: it opens on the host lower third)
     for i, (t, title) in enumerate(chapters_edit):
         if is_pitch(title):
             end = chapters_edit[i + 1][0] if i + 1 < len(chapters_edit) else total
             out += pitch_ass(plan, t, end, verdict_at)
             continue
-        if i == 0:
+        if i == 0 or total < CARDS_FROM:       # a short talk is one conversation: a card every half minute breaks it
             continue
         a, b = t + 0.4, t + 4.6
         mv = r"\move(-700,{y},%d,{y},0,280)\fad(0,300)" % GX
         out.append(f"Dialogue: 2,{_ts(a)},{_ts(b)},ChapK,,0,0,0,,{{{mv.format(y=70)}}}CHAPTER {i + 1}")
         name = captions._clean(title)
-        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=135)}{_fit(name, 70)}}}{name}")
+        out.append(f"Dialogue: 2,{_ts(a + 0.1)},{_ts(b)},ChapT,,0,0,0,,{{{mv.format(y=144)}{_fit(name, 84)}}}{name}")
     # big captions on the lines that matter
     for es, ee in emphasis_edit:
         rel = [w for w in words_edit if w["s"] >= es - 0.02 and w["e"] <= ee + 0.02]
-        pg = captions.pages(rel, max_words=5, max_chars=30)
+        pg = captions.pages(rel, max_words=7, max_chars=34)
+        if len(pg) > 1 and len(pg[-1]) == 1 and sum(len(w["w"]) + 1 for w in pg[-2] + pg[-1]) <= 34:
+            pg[-2:] = [pg[-2] + pg[-1]]                 # never one word alone at the end of a line that matters
         for k, page in enumerate(pg):
             stop = pg[k + 1][0]["s"] if k + 1 < len(pg) else min(total, page[-1]["e"] + 0.45)
-            for i, x in enumerate(page):
-                st = page[0]["s"] if i == 0 else x["s"]
-                en = page[i + 1]["s"] if i + 1 < len(page) else stop
-                if en <= st:
-                    continue
-                txt = " ".join((r"{\c" + red + "&}" + captions._clean(y["w"]) + r"{\r}") if j == i
-                               else captions._clean(y["w"]) for j, y in enumerate(page))
-                pop = r"{\fscx88\fscy88\t(0,90,\fscx100\fscy100)}" if i == 0 else ""
-                out.append(f"Dialogue: 1,{_ts(st)},{_ts(en)},Cap,,0,0,0,,{pop}{txt}")
-    return "\n".join(out) + "\n"
+            # the whole phrase, still: no word-by-word flashing
+            txt = " ".join(captions._clean(y["w"]) for y in page)
+            out.append(f"Dialogue: 1,{_ts(page[0]['s'])},{_ts(stop)},Cap,,0,0,0,,{{\\fad(120,120)}}{txt}")
+    return flush_left("\n".join(out)) + "\n"
 
 
-def card_ass(kind: str, title: str, length: float) -> str:
-    cream, black, red = ass_color(CREAM), ass_color(BLACK), ass_color(RED)
+def flush_left(ass: str) -> str:
+    """Boxes stacked on the left line up at their edge. A boxed style draws its padding (Outline) outside the words,
+    so with every line's words at GX, a thicker box stuck out a few pixels past the one under it."""
+    pad = {}
+    for ln in ass.split("\n"):
+        if ln.startswith("Style:"):
+            v = ln[6:].strip().split(",")
+            if v[15] == "3" and v[18] == "7":            # an opaque box, placed by its top left
+                pad[v[0]] = float(v[16])
+    most = max(pad.values(), default=0)
+
+    def fix(ln: str) -> str:
+        if not ln.startswith("Dialogue:"):
+            return ln
+        style = ln.split(",")[3]
+        if style not in pad:
+            return ln
+        return re.sub(r"(\\move\(-?\d+,\d+,)%d," % GX, lambda m: f"{m[1]}{GX - most + pad[style]:g},", ln, count=1)
+    return "\n".join(fix(ln) for ln in ass.split("\n"))
+
+
+def card_ass(kind: str, title: str, length: float, dark: bool = False) -> str:
+    """dark: the show's colours turned around, light letters on the dark one, for an episode that ends quietly."""
+    cream, black, red = ass_color(CREAM), ass_color(CREAM if dark else BLACK), ass_color(RED)
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -426,10 +668,10 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Small,{BODY_FONT},50,{black},{black},{black},{black},1,0,0,0,100,100,6,0,1,0,0,5,0,0,0,1
-Style: Big,{DISPLAY_FONT},200,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
+Style: Big,{DISPLAY_FONT},300,{black},{black},{black},{black},0,0,0,0,100,100,1,0,1,0,0,5,0,0,0,1
 Style: Mid,{DISPLAY_FONT},220,{black},{black},{black},{black},0,0,0,0,100,100,2,0,1,0,0,5,0,0,0,1
-Style: Bar,{BODY_FONT},42,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
-Style: Url,{BODY_FONT},52,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
+Style: Bar,{BODY_FONT},58,{cream},{cream},{red},{red},1,0,0,0,100,100,4,0,3,12,0,5,0,0,0,1
+Style: Url,{BODY_FONT},68,{black},{black},{black},{black},1,0,0,0,100,100,3,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -444,10 +686,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             cut = len(words) // 2
             line1, rest = " ".join(words[:cut]), words[cut:]
         rest = rest or [""]
+        # the words arrive with the card: an empty card, even for a third of a second, reads as a mistake
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},280)\\fad(200,250)}}{SHOW_NAME}")
-        L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},480)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line1}")
-        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},700)\\fad(150,250)\\fscx90\\fscy90\\t(0,300,\\fscx100\\fscy100)}}{line2} {{\\c{red}&}}{last}")
+        L.append(f"Dialogue: 0,{_ts(0.0)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},262)\\fad(120,250)}}{SHOW_NAME}")
+        # the two lines at one size, as big as the longer one allows, close enough to read as one title
+        k = min(fit_pct(x, 300 * 0.67, W * 0.8) for x in (line1, f"{line2} {last}"))   # 0.67: libass sizes by line height
+        grow = f"\\fscx{int(k * .9)}\\fscy{int(k * .9)}\\t(0,300,\\fscx{k}\\fscy{k})"
+        half = int(112 * k / 100)
+        L.append(f"Dialogue: 0,{_ts(0.0)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 - half})\\fad(100,250){grow}}}{line1}")
+        L.append(f"Dialogue: 0,{_ts(0.12)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 + half})\\fad(150,250){grow}}}{line2} {{\\c{red}&}}{last}")
     else:  # outro: lockup in the top half, room below for YouTube's end screen
         n = len(TITLE_LINES)
         step = 136 if n <= 3 else int(408 / n)
@@ -457,11 +704,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             L.append(f"Dialogue: 0,{_ts(0.05 * i)},{_ts(length)},Mid,,0,0,0,,{{\\pos({W // 2},{110 + step * i})\\fad(250,400)\\fscx{k}\\fscy{k}}}{col}{line}")
         y = 110 + step * (n - 1) + 148
         if TAGLINE:
-            L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)}}{TAGLINE}")
-        if SITE_LABEL:
-            L.append(f"Dialogue: 0,{_ts(0.8)},{_ts(length)},Url,,0,0,0,,{{\\pos({W // 2},960)\\fad(300,400)}}{SITE_LABEL}")
-        if PITCH_URL:
-            L.append(f"Dialogue: 0,{_ts(1.2)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},1040)\\fad(300,400)}}PITCH ME AN APP IN {PITCH_RULE}  {PITCH_URL}")
+            k = fit_pct(TAGLINE, 58, W * 0.72, False)
+            L.append(f"Dialogue: 0,{_ts(0.4)},{_ts(length)},Bar,,0,0,0,,{{\\pos({W // 2},{y})\\fad(250,400)\\fscx{k}\\fscy{k}}}{TAGLINE}")
+        # the bottom two lines, big enough for a phone: what to do and where, never the address twice
+        low = [f"PITCH ME AN APP IN {PITCH_RULE}", PITCH_URL] if PITCH_URL else ["", SITE_LABEL]
+        for k_low, (style, px, line) in enumerate((("Url", 94, low[0]), ("Bar", 80, low[1]))):
+            if line:
+                k = fit_pct(line, px, W * 0.8, False)
+                L.append(f"Dialogue: 0,{_ts(0.8 + 0.4 * k_low)},{_ts(length)},{style},,0,0,0,,"
+                         f"{{\\pos({W // 2},{H - 226 + 122 * k_low})\\fad(300,400)\\fscx{k}\\fscy{k}}}{line}")
     return head + "\n".join(L) + "\n"
 
 
@@ -520,40 +771,145 @@ def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: floa
     return best[2], best[3]
 
 
-def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None) -> Path:
+RISE = 1.2             # seconds the bright end card takes to come up out of black
+
+
+def sink(length: float, words: list[dict]) -> str:
+    """The last look goes down to black before the bright end card, badge and all: a hard cut there breaks the
+    moment. Up to a second, never over the last word (half a second where the talk runs to the very end)."""
+    d = min(1.0, max(0.5, length - max((w["e"] for w in words), default=0.0) - 0.2))
+    return f"fade=t=out:st={max(0.0, length - d):.3f}:d={d:.3f}"
+
+
+def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None,
+                dark: bool = False) -> Path:
     ass = work / f"{kind}.ass"
-    ass.write_text(card_ass(kind, title, length))
+    ass.write_text(card_ass(kind, title, length, dark))
     music = work / f"{kind}.wav"
     write_wav(music, pad_music(length) if sound is None else sound)
     out = work / f"{kind}.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(CREAM)}:s={W}x{H}:r={FPS}",
+    run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(BLACK if dark else CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
-         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'", *_encode_args(crf=18),
+         "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (f",fade=t=in:d={RISE}" if kind == "outro" else ""),
+         *_encode_args(crf=18),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(out)])
     return out
 
 
 # ---------- outputs ----------
 
-def srt(words_edit: list[dict], path: Path, offset: float) -> None:
+SUB_LINE = 42          # characters a subtitle line holds (the broadcast and streaming norm)
+SUB_MAX = 6.0          # seconds one subtitle may stay
+
+
+HUSH_AFTER = 0.9       # seconds of silence after a key line before the music returns
+
+
+def hush_end(end: float, words: list[dict]) -> float:
+    """When the music comes back after a key line: soon, unless they hold the pause. Then it waits with them and
+    returns as they speak again (coming back halfway through a silence, it sounds like a slip)."""
+    nxt = min((w["s"] for w in words if w["s"] > end + 0.05), default=None)
+    if nxt is None or nxt - end < 1.5:
+        return end + HUSH_AFTER
+    return max(end + HUSH_AFTER, nxt - 0.1)
+
+
+def heard_words(words: list[dict], pieces: list[dict], to_edit) -> list[dict]:
+    """The words still heard after the edit, on its clock. A cut may trim the edge of a word ("And" run together
+    with the line before): it counts while most of it is there, or the subtitles miss a word people hear."""
+    from .shorts import close_sentences
+    out = []
+    for n, w in enumerate(words):
+        for p in pieces:
+            a, b = max(w["s"], p["s"]), min(w["e"], p["e"])
+            if b - a >= 0.5 * max(0.01, w["e"] - w["s"]):
+                out.append({**w, "n": n, "s": to_edit(a), "e": to_edit(b)})
+                break
+    return close_sentences(out, words)                    # half a sentence left out never runs on into the next
+
+
+SMALL_LAST = {"it", "that", "this", "them", "so", "too", "there", "though", "yet", "now"}   # a last word that gives nothing away
+
+
+def sub_cues(words: list[dict]) -> list[list[dict]]:
+    """The words as subtitles: up to two lines each, broken where the phrases break, never one word left over.
+    Every way of cutting them is weighed at once, so a good break is never bought with a bad one next to it."""
+    from .shorts import _page_break
+    n = len(words)
+    best: list[tuple[float, int]] = [(0.0, 0)] + [(1e9, 0)] * n
+    for j in range(1, n + 1):
+        for i in range(j - 1, -1, -1):
+            c = words[i:j]
+            chars = len(" ".join(w["w"] for w in c))
+            d = c[-1]["e"] - c[0]["s"]
+            if len(c) > 1 and (chars > 2 * SUB_LINE - 4 or d > SUB_MAX):
+                break
+            cost = 1.0
+            tail = i > 0 and len(c) == 1 and re.sub(r"[^a-z]", "", c[0]["w"].lower()) in SMALL_LAST \
+                and not re.search(r"[.?!]$", words[i - 1]["w"])
+            for a, b in zip(c, c[1:]):
+                # words after a real pause wait for it; a small last one ("believe ... it.") has nothing to hold back
+                small = b is c[-1] and re.sub(r"[^a-z.?!]", "", b["w"].lower()).rstrip(".?!") in SMALL_LAST and b["w"][-1:] in ".?!"
+                cost += 0 if small else 6 * max(0.0, b["s"] - a["e"] - 0.9)
+                if re.search(r"[.?!]$", a["w"]):
+                    # two whole short sentences may share one; the tail of one never runs into the next
+                    cost += 1.2 if i == 0 or re.search(r"[.?!]$", words[i - 1]["w"]) else 6.0
+            shown = (words[j]["s"] if j < n else c[-1]["e"] + 1.0) - c[0]["s"]
+            cost += 3 * max(0.0, 1.0 - shown) + 0.25 * max(0.0, chars / max(shown, 0.1) - 17)      # time to read it
+            held = i > 0 and not tail and c[0]["s"] - words[i - 1]["e"] > 0.9               # one word after a held pause lands alone
+            if len(c) == 1 and not (re.search(r"[.?!]$", c[0]["w"])
+                                    and (i == 0 or held or re.search(r"[.?!]$", words[i - 1]["w"]))):
+                cost += 4                                                # one word alone, unless it's all they said
+            if j < n:
+                cost += 1.5 * _page_break(words[j - 1], words[j], words[j + 1] if j + 1 < n else None)
+            if best[i][0] + cost < best[j][0]:
+                best[j] = (best[i][0] + cost, i)
+    out, j = [], n
+    while j:
+        out.append(words[best[j][1]:j])
+        j = best[j][1]
+    return out[::-1]
+
+
+def sub_text(cue: list[dict]) -> str:
+    """One subtitle's words, on two balanced lines when they don't fit on one."""
+    from .shorts import _page_break
+    text = " ".join(w["w"] for w in cue)
+    if len(text) <= SUB_LINE:
+        return text
+
+    def bad(k: int) -> float:
+        a, b = (" ".join(w["w"] for w in x) for x in (cue[:k], cue[k:]))
+        return 50 * max(0, max(len(a), len(b)) - SUB_LINE) + abs(len(a) - len(b)) / 10 + 2 * _page_break(cue[k - 1], cue[k], cue[k + 1] if k + 1 < len(cue) else None)
+    if len(cue) < 2:
+        return text
+    k = min(range(1, len(cue)), key=bad)
+    return " ".join(w["w"] for w in cue[:k]) + "\n" + " ".join(w["w"] for w in cue[k:])
+
+
+def srt(words_edit: list[dict], path: Path, offset: float, opening: list[dict] | None = None) -> None:
+    """The episode's subtitles. opening: the cold open's words on its own clock, which starts the episode."""
     def ts(t):
-        ms = int(round((t + offset) * 1000))
+        ms = int(round(t * 1000))
         h, ms = divmod(ms, 3600000)
         m, ms = divmod(ms, 60000)
         s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-    cues, cur = [], []
-    for w in words_edit:
-        cur.append(w)
-        text = " ".join(x["w"] for x in cur)
-        if len(text) > 38 or re.search(r"[.?!]$", w["w"]):
-            cues.append(cur)
-            cur = []
-    if cur:
-        cues.append(cur)
+    main = [{**w, "s": w["s"] + offset, "e": w["e"] + offset} for w in words_edit]
+    # each line of the opening comes from its own place in the talk: two of them never share a subtitle
+    cues = []
+    for _, line in groupby(sorted(opening or [], key=lambda w: w["s"]), key=lambda w: w.get("bite", 0)):
+        line = list(line)
+        line[-1] = {**line[-1], "w": re.sub(r"[,;:]$", ".", line[-1]["w"])}
+        cues += sub_cues(line)
+    cues += sub_cues(main)
     lines = []
-    for i, c in enumerate(cues, 1):
-        lines += [str(i), f"{ts(c[0]['s'])} --> {ts(c[-1]['e'] + 0.15)}", " ".join(x["w"] for x in c), ""]
+    for i, c in enumerate(cues):
+        # up long enough to read, and gone before the next one starts
+        end = max(c[-1]["e"] + 0.3, c[0]["s"] + 1.0)
+        if i + 1 < len(cues):
+            end = min(end, cues[i + 1][0]["s"] - 0.04)
+        lines += [str(i + 1), f"{ts(c[0]['s'])} --> {ts(max(end, c[0]['s'] + 0.1))}", sub_text(c), ""]
     path.write_text("\n".join(lines))
 
 
@@ -630,9 +986,9 @@ def fcpxml(path: Path, original: str, orig_fps_num: int, orig_fps_den: int, orig
                               f'value={quoteattr("Step " + str(ins["step"]["n"]) + ": " + ins["label"])}/>')
         adj = (f'<adjust-transform position="{px:.2f} {py:.2f}" scale="{scale:.3f} {scale:.3f}"/>' if scale != 1 else "")
         if sh.get("cam") == "b" and angle2:
-            adj = ""
+            adj_b, adj = adj, ""                    # the crop belongs to camera B's picture, not to the one under it
             conn = (f'<asset-clip ref="a5" lane="1" offset="{src_t(sh["s"])}" name="Camera B" start="{src_t(sh["s"] + angle2[1])}" '
-                    f'duration="{f30(d)}" format="r2" tcFormat="NDF"><adjust-volume amount="-96dB"/></asset-clip>') + conn
+                    f'duration="{f30(d)}" format="r2" tcFormat="NDF">{adj_b}<adjust-volume amount="-96dB"/></asset-clip>') + conn
         if mic and sh["s"] + mic[1] >= 0:
             adj += '<adjust-volume amount="-96dB"/>'          # the phone's own sound off; the mic plays
             conn = (f'<asset-clip ref="a6" lane="-1" offset="{src_t(sh["s"])}" name="Mic" start="{src_t(sh["s"] + mic[1])}" '
@@ -700,7 +1056,7 @@ def main(argv=None) -> int:
     ap.add_argument("--original", help="path of the original camera file on the Mac, for the Final Cut timeline")
     ap.add_argument("--original-fps", help="the original's frame rate, e.g. 30/1 (default: read from it, or the video)")
     ap.add_argument("--original-size", help="the original's size, e.g. 3840x2160 (default: read from it, or the video)")
-    ap.add_argument("--reuse-main", action="store_true", help="keep an already rendered main edit")
+    ap.add_argument("--reuse-main", action="store_true", help="no longer needed: an unchanged picture is found and used again by itself")
     ap.add_argument("--closing-bed", type=int, default=1,
                     help="chapter number (1-based) from which a quiet score plays under the talk into the outro; -1 = last")
     ap.add_argument("--mac-dir", help="folder on the Mac where these files will live (for the timeline)")
@@ -726,10 +1082,30 @@ def main(argv=None) -> int:
     src = probe(Path(args.video))
     audio, a_path, a_off, mic_ok = voice_track(Path(args.video), clips, work, args.audio)
 
-    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration)
+    words = real_edges(words, audio)
+    if not args.no_open and not (clips / "hook-cold-open.mp4").exists():     # before the long render, not after it
+        raise SystemExit(f"Episode not made: the cold open isn't in {clips} (hook-cold-open.mp4). "
+                         "Make it first with clipengine.coldopen, or pass --no-open.")
+    from .plancheck import joined_halves, unreasoned
+    bare = unreasoned(plan, sents)
+    if bare:
+        raise SystemExit("Episode not made: " + bare[0])
+    halves = joined_halves(plan, sents, words)
+    if halves:
+        raise SystemExit("Episode not made. The plan puts words in the speaker's mouth:\n  - " + "\n  - ".join(halves))
+    pieces = plan_edit(words, sents, set(plan.get("drop_sentences", [])), audio, src.duration, src,
+                       plan.get("hold") or (), clips / ".work" / "faces",
+                       end_rest=min(6.0, max(0.2, float(plan.get("end_hold") or 1.8))),
+                       unhurried=plan.get("unhurried") or ())
+    from .shorts import lost_voice, stretches
+    a8 = audio[:len(audio) // 6 * 6].reshape(-1, 6).mean(axis=1).astype(np.float32)
+    lost = lost_voice([(p["s"], p["e"]) for p in pieces], words,
+                      stretches(plan.get("drop_sentences"), {s["id"]: s for s in sents}), a8, 0.0)
+    for x in lost:
+        print(f"   ! {'clear voice' if x['word'] else 'a sound (probably not a word)'} was cut out near \"{x['near']}\" ({x['at']:.1f} s)")
     by_id = {s["id"]: s for s in sents}
     emph_src = [(by_id[i]["s"], by_id[i]["e"]) for i in plan.get("emphasis", []) if i in by_id]
-    shots = plan_shots(pieces, words, emph_src)
+    shots = plan_shots(pieces, words, close_through(plan.get("emphasis") or [], plan.get("hold") or (), by_id, words))
     kept = sum(p["e"] - p["s"] for p in pieces)
     print(f"edit: {len(pieces)} pieces, {len(shots)} shots, {kept / 60:.1f} min kept of {src.duration / 60:.1f}")
 
@@ -744,10 +1120,7 @@ def main(argv=None) -> int:
             acc += p["e"] - p["s"]
         return None
 
-    words_edit = []
-    for w in words:
-        if any(p["s"] <= w["s"] and w["e"] <= p["e"] + 0.05 for p in pieces):
-            words_edit.append({**w, "s": to_edit(w["s"]), "e": to_edit(min(w["e"], next(p["e"] for p in pieces if p["s"] <= w["s"] <= p["e"])))})
+    words_edit = heard_words(words, pieces, to_edit)
     if not plan.get("chapters") or args.cues:              # the filming viewer's beat log, if he used it
         info = cues.apply(plan, Path(args.video), clips, sents, work, Path(args.cues) if args.cues else None)
         if info:
@@ -772,19 +1145,46 @@ def main(argv=None) -> int:
         else:
             print(f"angle 2: weak sound match ({conf:.1f}) with {a2.name}; using one camera")
             b_off = None
-    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0)
+    # said to the viewer: the plan's "lens" lines, and the line that leads up to each key line
+    said = list(plan.get("lens") or []) + [i - k for i in plan.get("emphasis") or [] for k in (0, 1)]
+    side_on = bool(b_src) and is_profile(b_src)
+    # "room" lines: camera B's whole picture, when the host is showing the place
+    room = stretches(plan.get("room"), by_id)
+    # the host turned and spoke to camera B: that's the camera to be on (a plan's "lens" line still wins)
+    to_b = []
     if b_src:
-        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it")
+        try:
+            from .shorts import talks_to_b
+            mine = stretches(plan.get("lens"), by_id)
+            to_b = [(s, e) for s, e in talks_to_b(src, 0.0, b_src, -b_off, [(sh["s"], sh["e"]) for sh in shots],
+                                                  clips / ".work" / "faces")
+                    if not any(min(e, y) - max(s, x) > 0.5 * (e - s) for x, y in mine)]
+            for s, e in to_b:
+                print(f"  the host talks to camera B at {s:.0f}-{e:.0f} s of the recording: shown from there")
+        except Exception as e:                       # only a better choice of camera: never a reason to stop
+            print(f"  (which camera the host talks to wasn't measured: {e})")
+    nb = assign_cameras(shots, b_off, b_src.duration if b_src else 0.0, B_SIDE if side_on else B_STAY,
+                        stretches(said, by_id), stretches(plan.get("side"), by_id) + room + to_b)
+    if b_src:
+        print(f"angle 2: {a2.name} lined up at {b_off:+.3f}s; {nb} of {len(shots)} shots use it"
+              + (" (it sees the host from the side, so its turns are short)" if side_on else ""))
 
     # framing from the face position
-    samples = track(src.path, 0, src.duration, fps=0.5)
+    faces = clips / ".work" / "faces"
+    samples = whole_track(src.path, src.duration, 0.5, faces)
+    b_samples = whole_track(b_src.path, b_src.duration, 0.25, faces) if b_src else []
     for sh in shots:
         if sh["cam"] == "b":
-            sh["crop"] = crop_for("wide", (0, 0, 0), b_src.width, b_src.height)
+            # the side camera is framed like the main one: off the empty desk and the floor, on the host
+            fb = face_center(b_samples, sh["s"] + b_off, sh["e"] + b_off, b_src.width, b_src.height)
+            shows = sum(max(0.0, min(sh["e"], y) - max(sh["s"], x)) for x, y in room) > 0.5 * (sh["e"] - sh["s"])
+            sh["room"] = shows
+            sh["crop"] = (b_src.width // 2 * 2, b_src.height // 2 * 2, 0, 0) if shows else \
+                crop_for("medium", fb, b_src.width, b_src.height)
             sh["src_w"], sh["src_h"] = b_src.width, b_src.height
             continue
         fc = face_center(samples, sh["s"], sh["e"], src.width, src.height)
-        sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height)
+        sh["crop"] = crop_for(sh["frame"], fc, src.width, src.height, plan.get("keep_out"))
         sh["src_w"], sh["src_h"] = src.width, src.height
 
     # screen recordings: cut to the build whenever he talks about it
@@ -813,20 +1213,31 @@ def main(argv=None) -> int:
     inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
     # video, shot by shot
-    vparts = []
+    vparts, jobs = [], []
+    finish = show_grade(Path(args.video), clips) if b_src else ""
     for i, sh in enumerate(shots):
-        p = work / f"shot{i:04d}.mp4"
         nf = round((sh["e"] - sh["s"]) * FPS)
-        if not p.exists():
-            cw, ch, x, y = sh["crop"]
-            vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
-            look = b_src.look + "," if sh.get("cam") == "b" and b_src.look else ""
-            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-                 "-vf", f"{look}fps={FPS},crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos,setsar=1",
-                 "-frames:v", str(nf), "-an", *_encode_args(crf=17), str(p)])
+        cw, ch, x, y = sh["crop"]
+        vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
+        look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
+        look = look and (room_look(look) if sh.get("room") else look) + ","
+        cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
+               "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
+               "-frames:v", str(nf), "-an", *_encode_args(crf=17)]
+        # named by what's in it, never by its number: after a new edit, shot 12 is a different shot
+        p = work / f"shot-{shot_name(cmd, vin)}.mp4"
         vparts.append(p)
-        if i % 40 == 0:
-            print(f"  shots {i}/{len(shots)}", flush=True)
+        if not p.exists():
+            def make(cmd=cmd, p=p):
+                part = p.with_name(p.stem + ".part.mp4")            # a stopped run never leaves half a shot behind
+                run([*cmd, str(part)])
+                part.replace(p)
+            jobs.append(make)
+    print(f"  shots: {len(jobs)} to make, {len(shots) - len(jobs)} already made", flush=True)
+    together(jobs)
+    for old in work.glob("shot*.mp4"):                              # shots from an edit that's gone
+        if old not in vparts:
+            old.unlink()
     main_v = work / "main_video.mp4"
     concat(vparts, main_v)
 
@@ -844,7 +1255,7 @@ def main(argv=None) -> int:
     for k in range(len(chunks) - 1):
         if shots[k + 1]["jump"]:
             chunks[k][-fade:] *= np.linspace(1, 0, fade)
-    voice = np.concatenate(chunks)
+    voice = soften_s(np.concatenate(chunks), SR, CEILING - 2)      # the polish after this lifts the hiss about 2 dB
     main_len = len(voice) / SR
     voice_wav = work / "main_voice.wav"
     write_wav(voice_wav, voice)
@@ -859,26 +1270,37 @@ def main(argv=None) -> int:
         print(f"  (graphics safe-area check skipped: {e})")
         gfx_boxes = None
     main_final = work / "main_final.mp4"
-    if not (args.reuse_main and main_final.exists()):
-      # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
-      # the watermark (journey inserts carry their own badge in the same corner)
-      badge_in = len(inserts) + 2
-      ins_in, last = [], "g"
-      chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
-               + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0) + ";")
-      for k, ins in enumerate(inserts):
-          ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
-          chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
-                    f"{ins['e'] - 0.001:.4f})'[o{k}];")
-          last = f"o{k}"
-      run(["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
-         "-loop", "1", "-i", str(BADGE),
-         "-filter_complex",
-         chain + f"[{last}]null[v];"
-         f"[1:a]{VOICE_POLISH},acompressor=threshold=-22dB:ratio=2.5:attack=8:release=180:makeup=2,"
-         "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
-         "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
-         "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), str(main_final)])
+    # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
+    # the watermark (journey inserts carry their own badge in the same corner)
+    badge_in = len(inserts) + 2
+    ins_in, last = [], "g"
+    chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
+             + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0,
+                             hide=room_times(shots)) + ";")
+    for k, ins in enumerate(inserts):
+        ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
+        chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
+                  f"{ins['e'] - 0.001:.4f})'[o{k}];")
+        last = f"o{k}"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
+           "-loop", "1", "-i", str(BADGE),
+           "-filter_complex",
+           chain + f"[{last}]{'null' if args.no_outro else sink(main_len, words_edit)}[v];"
+           f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
+           "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
+           "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
+           "-c:a", "aac", "-b:a", "192k", "-ar", str(SR)]
+    # used again only when it would come out exactly the same: same shots, words on screen, sound and inserts
+    import hashlib
+    same = shot_name([*cmd, *(p.name for p in vparts), gfx.read_text(), hashlib.sha1(voice_wav.read_bytes()).hexdigest()],
+                     BADGE, *(ins["file"] for ins in inserts))
+    stamp = work / "main_final.txt"
+    if main_final.exists() and stamp.exists() and stamp.read_text() == same:
+        print("  picture unchanged: using the one already made")
+    else:
+        stamp.unlink(missing_ok=True)
+        run([*cmd, str(main_final)])
+        stamp.write_text(same)
 
     hook = clips / "hook-cold-open.mp4"
     hook_len = 0.0 if args.no_open else probe(hook).duration
@@ -886,13 +1308,15 @@ def main(argv=None) -> int:
     if not co_meta.exists() or "lines" not in co_meta.read_text():
         co_meta = clips / "coldopen.json"
     hook_has_title = args.no_open or (co_meta.exists() and json.loads(co_meta.read_text()).get("title_card", False))
-    title_len, outro_len = 3.4, 0.0 if args.no_outro else 12.0
+    title_len, outro_len = 3.4, 0.0 if args.no_outro else (12.0 if sum(s["e"] - s["s"] for s in shots) >= CARDS_FROM else 8.0)
     from . import coldopen as co
     # title card: a soft chord that carries on from the cold open's sting
     t_bed = co.render_score(co.bed_score(title_len + 0.5), work, "title_bed", title_len)
     title_card = render_card("title", plan.get("title_lines") or plan["title"], title_len, work,
                              (t_bed.mean(axis=1) / max(1e-6, np.sqrt(np.mean(t_bed ** 2))) * 10 ** (-19 / 20)))
-    outro = render_card("outro", plan["title"], 12.0, work, np.zeros(int(12.0 * SR), np.float32))
+    card_len = outro_len or 8.0
+    outro = render_card("outro", plan["title"], card_len, work, np.zeros(int(card_len * SR), np.float32),
+                        dark=plan.get("end_card") == "dark")
 
     # picture: one encode of the four parts
     episode = clips / "episode.mp4"
@@ -921,8 +1345,15 @@ def main(argv=None) -> int:
     bed_len = (len(audio_all) - bed_from) / SR
     last_word = max(w["e"] for w in words_edit)
     swell = (main_at - bed_from) / SR + last_word + 0.3
-    bed = co.render_score(co.bed_score(bed_len, swell_at=None if args.no_outro else swell), work, "closing_bed", bed_len)
-    bed = co.level(bed, np.full(len(bed), -3.0))                          # steady loudness, then set below
+    at0 = (main_at - bed_from) / SR                                        # the talk's start on the music's clock
+    starts = [c for c, _ in chapters_edit] + [last_word + 0.3]
+    moods = plan.get("chapter_moods") or []
+    sections = [(max(0.0, at0 + a), at0 + b, str(moods[i]) if i < len(moods) else "tender")
+                for i, (a, b) in enumerate(zip(starts, starts[1:])) if at0 + b > 1.0 and b - a > 1.0]
+    breaths = [(at0 + w["e"], x["s"] - w["e"]) for w, x in zip(words_edit, words_edit[1:]) if x["s"] - w["e"] >= 0.7]
+    bed = co.render_score(co.episode_score(bed_len, sections, breaths, None if args.no_outro else swell),
+                          work, "closing_bed", bed_len)
+    bed = co.level(bed, -3.0 + co.episode_curve(len(bed), sections, swell))        # the build, then the level set below
     bed = bed / max(1e-6, np.sqrt(np.mean(bed ** 2)))
     t = np.arange(len(bed)) / SR
     voice = np.abs(audio_all[bed_from:bed_from + len(bed)].mean(axis=1))
@@ -936,6 +1367,21 @@ def main(argv=None) -> int:
     sm = int(1.5 * SR)
     level = movavg(level, sm)
     level *= np.minimum(1, t / 4.0)                                       # fade in
+    # the key line is said into silence, and the music comes back after it: every key line but the last (the last
+    # one carries the ending), or the plan's "hush" lines
+    hush = [(to_edit(by_id[i]["s"]), to_edit(by_id[i]["e"])) for i in plan.get("hush", (plan.get("emphasis") or [])[:-1])
+            if i in by_id]
+    still = np.ones(len(bed), np.float32)
+    for a, b in hush:
+        if a is not None and b is not None:
+            still[(t >= at0 + a - 0.5) & (t < at0 + hush_end(b, words_edit))] = 0
+    level *= movavg(still, int(0.8 * SR))
+    from .shorts import held_silence
+    still = np.ones(len(bed), np.float32)
+    lines = [(to_edit(by_id[i]["s"]), to_edit(by_id[i]["e"])) for i in plan.get("hold") or () if i in by_id]
+    for a, b in held_silence(words_edit, [x for x in lines if None not in x]):
+        still[(t >= at0 + a) & (t < at0 + b)] = 0
+    level *= movavg(still, int(0.3 * SR))
     level *= 1 - 0.35 * np.clip(venv / 0.04, 0, 1)                        # duck under speech
     speech_to_music = playbook.speech_to_music_db(audio_all[bed_from:bed_from + len(bed)].mean(axis=1),
                                                   bed.mean(axis=1) * level, venv,
@@ -947,9 +1393,12 @@ def main(argv=None) -> int:
     master(joined, mix, episode)
 
     offset = hook_len + title_len
-    srt(words_edit, clips / "episode.srt", offset)
+    opening = [] if args.no_open or not co_meta.exists() else json.loads(co_meta.read_text()).get("words") or []
+    if hook_len and not opening:
+        print("  ! the cold open has no subtitles: it was made before its words were saved. Make it again to add them")
+    srt(words_edit, clips / "episode.srt", offset, opening)
     # LF-CHAPTERS: YouTube shows no chapters at all if one breaks its rules (0:00 first, 3+, 10 s+ each)
-    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, "Cold open")])
+    yt_ch, ch_notes = playbook.fix_chapters(([] if args.no_open else [(0.0, str(plan.get("opening_chapter") or "Intro"))])
                                             + [(t + offset, n) for t, n in chapters_edit])
     for n in ch_notes:
         print(f"chapters: {n}")
@@ -971,6 +1420,9 @@ def main(argv=None) -> int:
         if i + 1 == len(shots) or shots[i + 1].get("cam") != sh.get("cam"):
             holds.append(round(held, 2))
             held = 0.0
+    meta["lost_voice"] = lost
+    from . import quality
+    quality.readme_episode(clips, lost)
     meta.update({"speech_to_music_db": speech_to_music, "title": plan["title"], "hook_length": round(hook_len, 2), "two_cameras": bool(b_src),
                  "shot_lengths": [round(sh["e"] - sh["s"], 2) for sh in shots], "angle_holds": holds,
                  "frame": [W, H], "graphics_boxes": gfx_boxes})

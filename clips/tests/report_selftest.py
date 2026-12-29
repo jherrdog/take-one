@@ -5,7 +5,8 @@
 import json, os, sys, tempfile, zipfile
 from pathlib import Path
 
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 os.environ["HOME"] = str(home)
 os.environ.pop("CLIPENGINE_STUDIO", None)
 ws = home / "Take One Studio"

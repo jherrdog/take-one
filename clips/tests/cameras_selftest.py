@@ -4,7 +4,6 @@ import datetime as dt
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,7 +26,8 @@ def video(path: Path, seconds: float, colour: str = "0x808080", brand: str = "",
     return path
 
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 try:
     # 1. which camera made a file
     sony = video(tmp / "C0001.MP4", 3, brand="XAVC")
@@ -77,6 +77,15 @@ try:
                                           "creation_time": (now - dt.timedelta(days=2)).isoformat()})
     made = card.bring_in(raw3, log=lambda *a: None, roots=[vol])
     assert [p.name for p in made] == ["CamA C0001.MP4"], made
+    # ffmpeg 9 writes a repeated date tag as "date;date": still that date, whatever this computer's time zone
+    from clipengine import phones
+    real_run = phones.subprocess.run
+    class Out: stdout = '{"format": {"duration": "2", "tags": {"creation_time": "2026-01-05T01:30:00.000000Z;2026-01-04T20:30:00-05:00"}}}'
+    phones.subprocess.run = lambda *a, **k: Out
+    try:
+        assert phones._meta(Path("x.mov"))[0] == dt.datetime(2026, 1, 5, 1, 30, tzinfo=dt.timezone.utc), "joined dates not read"
+    finally:
+        phones.subprocess.run = real_run
     print("with the iPhone's video in Raw, only the card clips recorded with it come in: ok")
 
     # 4. camera B's colour brought to camera A's (the face is where the test says it is)
@@ -109,24 +118,98 @@ try:
     zooms = []
     for frame in ("wide", "medium", "tight"):
         cw, ch, x, y = episode.crop_for(frame, small, 3840, 2160)
-        assert cw >= 1920, (frame, cw)
+        assert cw >= 1920 / 1.2, (frame, cw)      # never enlarged more than a fifth
         assert abs((x + cw / 2) - 1920) < 4, f"{frame} crop not centred on the face"
         zooms.append(3840 / cw)
-    assert [round(z, 2) for z in zooms] == [1.5, 1.75, 2.0], f"framings don't each look different: {zooms}"
+    assert [round(z, 2) for z in zooms] == [1.5, 1.9, 2.3], f"framings don't each look different: {zooms}"
+    # the last word is followed by the look after it, never by a left-out word
+    last = {"w": "it.", "s": 9.0, "e": 9.4}
+    assert episode.end_hold([last], last) == 1.8
+    assert episode.end_hold([last], last, 4.0) == 4.0
+    assert episode.end_hold([last, {"w": "So", "s": 10.4, "e": 10.6}], last, 4.0) < 0.75
+    assert episode.end_hold([last, {"w": "So", "s": 10.4, "e": 10.6}], last) < 0.75
+    assert episode.end_hold([last, {"w": "So", "s": 9.45, "e": 9.6}], last) == 0.2
+    # something to keep out of the picture: the frame ends above it, and the face stays in the upper half
+    face = (1840.0, 830.0, 2160 * 0.13)
+    for frame in ("wide", "medium"):
+        cw, ch, x, y = episode.crop_for(frame, face, 3840, 2160, [0.64, 0.70, 0.71, 0.78])
+        assert y + ch <= 0.70 * 2160 + 2, (frame, y + ch)
+        assert face[1] - y <= ch * 0.45, "the face sank in the frame"
+    assert episode.crop_for("wide", face, 3840, 2160, [0.64, 0.45, 0.71, 0.5]) == episode.crop_for("wide", face, 3840, 2160), \
+        "it can't be framed out: leave the framing as it was"
     assert episode.crop_for("wide", (960.0, 400.0, 1080 * 0.3), 1920, 1080)[:2] == (1920, 1080), "a big face was cropped"
     assert episode.crop_for("wide", (1920.0, 800.0, 0.0), 3840, 2160)[:2] == (3840, 2160), "no face, yet cropped"
     shots = [{"s": i * 8.0, "e": i * 8.0 + 8, "frame": f} for i, f in enumerate(["wide", "medium"] * 4)]
     episode.assign_cameras(shots, 0.0, 999.0)
-    assert sum(sh["cam"] == "b" for sh in shots) == 2, [sh["cam"] for sh in shots]
+    cams = "".join(sh["cam"] for sh in shots)
+    assert cams == "aabaabaa", cams                    # after 14 s of A, one thought on B, never the first or last
+    # a side view that never sees his eyes: a long thought goes back to the main camera at its next cut
+    def _run(lens=None, stay=episode.B_SIDE):
+        q = [{"s": 0.0, "e": 15.0, "frame": "wide"}]
+        q += [{"s": 15.0 + k * 3, "e": 18.0 + k * 3, "frame": "medium", "same": k > 0} for k in range(5)]
+        q += [{"s": 30.0, "e": 38.0, "frame": "wide"}, {"s": 38.0, "e": 46.0, "frame": "medium"}]
+        episode.assign_cameras(q, 0.0, 999.0, stay, lens)
+        return "".join(x["cam"] for x in q)
+    assert _run() == "abbaaaaa", _run()
+    assert _run(stay=episode.B_STAY) == "abbbbaaa", _run(stay=episode.B_STAY)
+    assert _run([(15.0, 46.0)]) == "a" * 8, "lines said to the viewer stay on the lens"
+    assert "b" not in _run([(18.0, 30.0)])[2:6]
+    q = [{"s": 4.0 * k, "e": 4.0 * k + 4, "frame": "medium"} for k in range(6)]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE, None, [(8.0, 12.0)])
+    assert "".join(x["cam"] for x in q) == "aabaaa", "a line the plan wants from the side is there"
+    q = [{"s": 0.0, "e": 5.0, "frame": "wide"}]
+    q += [{"s": 5.0 + 4 * k, "e": 9.0 + 4 * k, "frame": "medium", "same": k > 0} for k in range(10)]
+    q += [{"s": 45.0, "e": 50.0, "frame": "wide"}]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE)
+    _c = "".join(x["cam"] for x in q)
+    assert "b" in _c and max(len(r) for r in _c.split("b")) <= 8, f"one long thought still gets a second angle: {_c}"
+    q = [{"s": 0.0, "e": 15.0, "frame": "wide"}, {"s": 15.0, "e": 16.2, "frame": "medium"},
+         {"s": 16.2, "e": 24.3, "frame": "medium", "same": True}, {"s": 24.3, "e": 40.0, "frame": "wide"}]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE)
+    assert "".join(x["cam"] for x in q) == "abba", "a short first shot takes the next one with it"
     from clipengine import shorts
     v4k = media.VideoInfo(Path("x.mp4"), 3840, 2160, 30.0, 60.0, True, True)
     far = [(t, (0.5, 0.45, 0.19)) for t in range(0, 60, 2)]           # face 19% of the height, as on the Sony
     win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
-    assert 0.23 <= 0.19 * 2160 / win["h"] <= 0.25, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    assert 0.25 <= 0.19 * 2160 / win["h"] <= 0.28, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
+    for smp in (far, [(t, (0.5, 0.45, 0.16)) for t in range(0, 60, 2)]):
+        # a head beside the badge: the picture slides over just enough, and a head clear of it stays put
+        import types
+        cam = types.SimpleNamespace(width=1920, height=1080)
+        for cx, moves in ((0.55, True), (0.44, False)):
+            pts = [(t, (cx, 0.40, 0.36)) for t in range(10, 21)]
+            w0 = {"x": 960 - 304, "y": 0, "w": 608, "h": 1080, "fx": (cx * 1920 - 656) / 608, "px": 0.5}
+            w1 = shorts.clear_badge(w0, pts, [(10, 20)], cam)
+            assert (w1["x"] > w0["x"] + 5) == moves, (cx, w1)
+            assert w1["x"] - w0["x"] <= shorts.BADGE_SLIDE * 608 + 1e-6
+        # a camera that is already close: the held frame shrinks to what fits, a far one keeps the plan's
+        assert shorts.emphasis_room(0.20, 1.14, 0.035) == (1.14, 0.035)
+        assert abs(shorts.emphasis_room(0.30, 1.14, 0.035)[0] - 0.33 / 0.30) < 1e-6 and shorts.emphasis_room(0.40, 1.14, 0.035) == (1.0, 0.02)
+        a, b = (shorts.window(smp, 10, 20, v4k, z, 0.5)["h"] for z in (shorts.BASE_ZOOM, shorts.EMPH_ZOOM))
+        assert 1.1 < a / b < 1.18, f"an emphasis line isn't framed closer: {a} and {b} px high"
+    tiny = [(t, (0.5, 0.45, 0.06)) for t in range(0, 60, 2)]           # much too far: enlarged only so much
+    small_win = shorts.window(tiny, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
+    assert small_win["h"] * shorts.MAX_ENLARGE >= shorts.H - 4, f"enlarged past the limit: {small_win['h']} px high"
     near = [(t, (0.5, 0.45, 0.30)) for t in range(0, 60, 2)]           # a phone up close: left as it was
     assert shorts.window(near, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)["h"] == 2160
-    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.75x, tight 2x on 4K), and camera B takes every other "
-          "medium shot: ok")
+    print("a far camera is cropped to podcast framing (wide 1.5x, medium 1.9x, tight 2.3x on 4K), and camera B comes in "
+          "on a new thought, never the first or last: ok")
 finally:
     shutil.rmtree(tmp)
 print("ALL OK")
+
+# a key line whose pause is held stays close until they speak again; without the hold it ends with the line
+from clipengine import episode as _ep2  # noqa: E402
+_by = {1: {"s": 1.0, "e": 3.0}}
+_wd = [{"w": "me.", "s": 2.5, "e": 3.0}, {"w": "I", "s": 6.4, "e": 6.6}]
+assert _ep2.close_through([1], [1], _by, _wd) == [(1.0, 6.0)] and _ep2.close_through([1], [], _by, _wd) == [(1.0, 3.0)]
+print("close through the pause: ok")
+# the front camera for a blink between two side views stays on the side; a line meant for the lens never does
+def _flash(mid, lens=None):
+    q = [{"s": a, "e": b, "frame": "wide", "thought": True} for a, b in ((0, 6), (6, 11), (11, 11 + mid), (11 + mid, 18), (18, 24))]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE, lens, [(6.0, 11.0), (11.0 + mid, 18.0)])
+    return "".join(x["cam"] for x in q)
+assert _flash(1.4) == "abbba", _flash(1.4)
+assert _flash(1.4, [(11.0, 12.4)]) == "ababa", _flash(1.4, [(11.0, 12.4)])
+assert _flash(3.5) == "ababa", _flash(3.5)
+print("no flash of the front camera between two side views: ok")

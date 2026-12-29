@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -193,18 +194,40 @@ def speech_to_music_db(voice, music, voice_env, talk_end: int | None = None) -> 
 
 # ---------- long-form check ----------
 
+def coldopen_range(talk: float | None) -> tuple[float, float, int]:
+    """(shortest, longest, fewest bites) for a cold open. The 45-90 s of the top shows sits in front of an hour or
+    more: in front of a three-minute episode it would be a quarter of it, so short episodes get a share instead."""
+    lo, hi = rule("LF-COLDOPEN-LEN")["ok"]
+    if not talk or talk >= 900:
+        return lo, hi, rule("LF-COLDOPEN-SHAPE")["bites"][0]
+    return min(lo, max(8.0, 0.04 * talk)), min(hi, max(20.0, 0.12 * talk)), 3
+
+
+_PLAIN = set("a an the and or but so it its it's is was were are be been i you he she we they of to in on for with that this "
+             "about a lot like just really at as my your his her our their".split())
+
+
+def gives_away(teaser: str, answer: str) -> bool:
+    """Does a thumbnail (or a title, a chapter) already say what the cold open stops short of saying? Its telling
+    words, and the pronoun it ends on, are all in the line that comes next."""
+    w = lambda s: re.findall(r"[a-z0-9']+", s.lower().replace("\u2019", "'"))  # noqa: E731
+    t, a = w(teaser), w(answer)
+    telling = [x for x in t if x not in _PLAIN]
+    return bool(telling) and len(t) > 1 and set(telling) <= set(a) and t[-1] in a
+
+
 def check_episode(meta: dict, title: str | None = None, cold_open_text: str | None = None) -> list[tuple[str, str, str]]:
     """[(level, rule_id, message)] for a finished episode. level: ok / warn."""
     out = []
     hook = float(meta.get("hook_length") or 0.0)
     talk_at = float(meta.get("offset") or hook)
     if hook:
-        lo, hi = rule("LF-COLDOPEN-LEN")["ok"]
+        lo, hi, _ = coldopen_range(meta.get("main_length"))
         mx = rule("LF-COLDOPEN-LEN")["max"]
         if hook > mx:
             out.append(("warn", "LF-COLDOPEN-LEN", f"cold open {hook:.0f} s: over {mx} s, trim bites"))
         elif not lo <= hook <= hi:
-            out.append(("warn", "LF-COLDOPEN-LEN", f"cold open {hook:.0f} s (top shows run {lo}-{hi} s)"))
+            out.append(("warn", "LF-COLDOPEN-LEN", f"cold open {hook:.0f} s (aim for {lo:.0f}-{hi:.0f} s here)"))
         else:
             out.append(("ok", "LF-COLDOPEN-LEN", f"cold open {hook:.0f} s"))
     lim = rule("LF-TALK-BY-2MIN")
@@ -317,10 +340,10 @@ def opener_note(first_words: list[str]) -> tuple[str, str] | None:
 
 # ---------- cold-open plan check (before rendering) ----------
 
-def check_coldopen(plan: dict, transcript: dict) -> list[tuple[str, str, str]]:
+def check_coldopen(plan: dict, transcript: dict, teasers: dict | None = None) -> list[tuple[str, str, str]]:
     """[(level, rule_id, message)] for Clips/coldopen.json, from the transcript alone (seconds, no render).
     Length is an estimate: the bites as cut, plus a small gap between them; the score's tail and the title
-    card come on top."""
+    card come on top. teasers: {"thumbnail": words, "title": words}, held against the answer it stops short of."""
     from .coldopen import resolve_bites
     out = []
     spec = plan.get("bites") or []
@@ -332,12 +355,15 @@ def check_coldopen(plan: dict, transcript: dict) -> list[tuple[str, str, str]]:
         return [("warn", "LF-COLDOPEN-SHAPE", f"a bite points at a sentence that isn't in the transcript ({e})")]
     lens = [b["end"] - b["start"] for b in bites]
     est = sum(lens) + 0.25 * max(0, len(bites) - 1) + sum(b.get("black", 0.0) for b in spec)
-    lo, hi = rule("LF-COLDOPEN-LEN")["ok"]
+    ss = transcript.get("sentences") or []
+    talk = ss[-1]["e"] - ss[0]["s"] if ss else None
+    lo, hi, n_lo = coldopen_range(talk)
     mx = rule("LF-COLDOPEN-LEN")["max"]
-    lvl = "warn" if est > mx or est < lo - 10 or est > hi + 10 else "ok"
+    slack = 10 if lo >= 45 else 3
+    lvl = "warn" if est > mx or est < lo - slack or est > hi + slack else "ok"
     out.append((lvl, "LF-COLDOPEN-LEN", f"cold open about {est:.0f} s before music tail and title"
-                + ("" if lvl == "ok" else f" (top shows {lo}-{hi} s)")))
-    n_lo, n_hi = rule("LF-COLDOPEN-SHAPE")["bites"]
+                + ("" if lvl == "ok" else f" (aim for {lo:.0f}-{hi:.0f} s here)")))
+    n_hi = rule("LF-COLDOPEN-SHAPE")["bites"][1]
     n = len(spec)
     out.append(("ok" if n_lo <= n <= n_hi else "warn", "LF-COLDOPEN-SHAPE",
                 f"{n} bites" + ("" if n_lo <= n <= n_hi else f" (aim for {n_lo}-{n_hi}: hook, the person, the turn, "
@@ -348,9 +374,18 @@ def check_coldopen(plan: dict, transcript: dict) -> list[tuple[str, str, str]]:
         out.append(("warn", "LF-COLDOPEN-SHAPE", f"first bite runs {first_len:.0f} s: open on the one surprising "
                                                  f"line (under {fm:.0f} s), use \"from\"/\"to\" to trim it"))
     last = bites[-1]["text"].strip()
-    if last.endswith(".") and not any(b.get("section") == "D" for b in spec[-2:]):
+    # "It wasn't about him." stops on a question nobody asked out loud: then who?
+    denies = bool(re.search(r"(n['\u2019]t|\b(not|never|nobody|no one))\b", re.split(r"[.!?]\s", last)[-1], re.I))
+    if last.endswith(".") and not denies and not any(b.get("section") == "D" for b in spec[-2:]):
         out.append(("warn", "LF-COLDOPEN-SHAPE", f"ends on a finished statement (\"...{last[-40:]}\"): end on the "
                                                  "open question or cut the answer off before it lands"))
+    nxt = next((x for x in ss if x["s"] >= bites[-1]["end"] - 0.05), None)
+    if nxt:
+        answer = " ".join(w["w"] for w in transcript["words"][nxt["w0"]:nxt["w1"] + 1])
+        for name, t in (teasers or {}).items():
+            if t and gives_away(str(t), answer):
+                out.append(("warn", "LF-COLDOPEN-SHAPE", f"the {name} (\"{t}\") says what the cold open stops short of "
+                                                         f"(\"{answer[:60]}\"): tease the question instead"))
     return out
 
 

@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +16,8 @@ from clipengine import cues, episode, journey, moments, phones  # noqa: E402
 from clipengine.__main__ import NeedPhones, read_markers, resolve_inputs, start_after_clap  # noqa: E402
 from clipengine.render import _write_wav  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 os.environ["HOME"] = str(tmp / "home")
 (tmp / "home" / "Downloads").mkdir(parents=True)
 sr = 48000
@@ -142,11 +142,12 @@ assert moments.short_title(S).startswith("Nobody tells you this"), moments.short
 assert not moments.short_title([{"text": "My wife even took him to the school to take these classes."}]).endswith(" the")
 print("titles: ok")
 
-# 7. two cameras in the full episode: medium shots go to B, only where B was rolling
+# 7. two cameras in the full episode: B comes in after a while on A, only where B was rolling, never last
 shots = [{"s": 0, "e": 8, "frame": "wide"}, {"s": 8, "e": 16, "frame": "medium"},
-         {"s": 16, "e": 24, "frame": "tight"}, {"s": 24, "e": 32, "frame": "medium"}]
+         {"s": 16, "e": 24, "frame": "tight"}, {"s": 24, "e": 32, "frame": "medium"},
+         {"s": 32, "e": 40, "frame": "wide"}]             # the last thought stays on the main camera
 n = episode.assign_cameras(shots, -10.0, 100.0)          # B started 10 s late: not rolling at 8 s
-assert n == 1 and shots[1]["cam"] == "a" and shots[3]["cam"] == "b" and shots[3]["frame"] == "wide"
+assert n == 1 and shots[1]["cam"] == "a" and shots[3]["cam"] == "b" and shots[3]["frame"] == "wide" and shots[4]["cam"] == "a"
 print("two cameras: ok")
 
 # 8. the journey pack is found from the episode folder, however deep the take is

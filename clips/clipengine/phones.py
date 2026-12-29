@@ -39,6 +39,7 @@ def _meta(p: Path) -> tuple[dt.datetime | None, float]:
     tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
     raw = tags.get("com.apple.quicktime.creationdate") or tags.get("creation_time")
     when = None
+    raw = (raw or "").split(";")[0].strip()          # ffmpeg 9 joins a repeated tag with ";": the first one
     if raw:
         try:
             when = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))

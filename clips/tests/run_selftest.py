@@ -7,7 +7,8 @@ says which; it then runs every step in order, pings once, and re-running does no
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-home = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+home = Path(scratch())
 os.environ["HOME"] = str(home)
 os.environ["CLIPENGINE_NO_NOTIFY"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -45,6 +46,7 @@ ep = home / "Movies" / "My Show" / "Episode 1 - Test"
 (home / "Downloads").mkdir()
 W.SHOW, W.SUPPORT = home / "Movies" / "My Show", home / "Library/Application Support/Take One"
 W.STATE, W.HANDOFF = W.SUPPORT / "watch-state.json", W.SUPPORT / "episode.json"
+W.SETTLE = 0                     # the made-up plans here are seconds old
 W.SUPPORT.mkdir(parents=True)
 W.save_state({"installed": time.time() - 60, "seen": [], "told": []})
 
@@ -190,7 +192,7 @@ _txt = lambda tr, i: next(x["text"] for x in tr["sentences"] if x["id"] == i)
 _my = next(x["id"] for x in _old["sentences"] if x["text"].startswith("My"))
 _doubt = next(x["id"] for x in _old["sentences"] if "doubts" in x["text"])
 assert len(_old["sentences"]) != len(_new["sentences"]), "the test needs the split to change"
-_root = _P(_tf.mkdtemp()) / "Ep"
+_root = _P(scratch()) / "Ep"
 (_root / "Clips").mkdir(parents=True)
 (_root / "Clips" / "moments.json").write_text(_json.dumps({"clips": [{"start_sentence": _my, "end_sentence": _doubt,
                                                                        "start": 6.5}]}))
@@ -222,5 +224,37 @@ _o3["sentences"][0]["e"] = 0.6                               # sentence 0 ends w
 _run.remap_plans(_root, _o3, _n3, log=lambda *a: None)
 assert _json.loads((_root / "Clips" / "coldopen.json").read_text())["bites"][0] == {"s": 1, "e": 1}
 print("a redone transcript moves the plans' sentence ids with their words, every old plan kept: ok")
+
+# the helper leaves a folder on hold alone, and waits until plans have stopped changing
+import os as _os, tempfile as _tf, time as _time  # noqa: E402
+with _tf.TemporaryDirectory() as _d:
+    _r = Path(_d) / "Ep"
+    (_r / "Clips").mkdir(parents=True), (_r / "Raw").mkdir()
+    (_r / "run-status.json").write_text('{"state": "ready"}')
+    _os.utime(_r / "run-status.json", (_time.time() - 600,) * 2)
+    _p = _r / "Clips" / "episode.json"
+    _p.write_text("{}")
+    assert W.wants_run(_r, {"installed": 0}), "new plans should start a run"
+    W.SETTLE = 120
+    assert 110 < W.unsettled(_r) <= 120, "a plan saved just now hasn't settled"
+    _os.utime(_p, (_time.time() - 130,) * 2)
+    assert W.unsettled(_r) == 0 and W.wants_run(_r, {"installed": 0})
+    _os.utime(_p, (_time.time() + 9999,) * 2)
+    assert W.unsettled(_r) <= 120, "a wrong clock must never hold a run up for long"
+    (_r / W.HOLD).write_text("")
+    assert not W.wants_run(_r, {"installed": 0}), "a folder on hold was run"
+print("the helper waits for plans to settle and leaves a folder on hold alone: ok")
+
+# a short the quality check holds back is said out loud, with why
+from clipengine.run import held_back as _hb  # noqa: E402
+_l = """    quality check 1: 8/10 (estimate)
+    held back: No odd close-ups: too close
+    held back: Badge clear: overlaps
+  short 3
+    held back: Length: too long
+"""
+assert _hb(_l) == ["No odd close-ups: too close; Badge clear: overlaps", "Length: too long"], _hb(_l)
+assert _hb("all good") == []
+print("held-back shorts are named: ok")
 
 sys.exit(0 if ok else 1)

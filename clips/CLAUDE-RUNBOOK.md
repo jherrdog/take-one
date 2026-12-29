@@ -63,17 +63,52 @@ After A or B (transcript.json and clips exist in the Clips folder):
    music cut dead on the bad news (`S` + `hardcut`, `grade: mono` from here) -> THE LOW (`B`,
    then `S` for the hardest line, add `tail` so it breathes) -> THE RISE, colour back (`C`)
    -> CLIFFHANGER, the line that asks the episode's question, ideally the title (`D`).
-   Never include the answer or the ending: the cold open asks, the episode answers.
+   Never include the answer or the ending: the cold open asks, the episode answers. A line that denies something
+   ("it wasn't the money") is a fine last line: it makes people ask "then what?". The thumbnail, title, description and
+   chapter names must not say the answer either. An episode under 15 minutes gets a cold open of about 4-12% of it.
    Set `title_lines` so it lands on the episode title (episode.py then skips its own card).
    Pauses over 0.6 s inside a line are cut out automatically.
 2. `python3 -m clipengine.coldopen <video> --clips <Clips> --plan coldopen.json` (needs
    `fluidsynth` and the FluidR3 GM soundfont: `apt-get install fluidsynth fluid-soundfont-gm`,
    `brew install fluidsynth` on a Mac, plus `pip install mido`). Writes hook-cold-open.mp4.
-3. Write `episode.json`: title, title_lines, host, host_role, drop_sentences (old intros,
+3. Write `episode.json`: title, title_lines, host, host_role ("" for the name alone, when they say what they do
+   later as news), drop_sentences (old intros,
    "I think I'm done now"), chapters [[sentence, title]...], emphasis [sentence ids].
+   A long episode keeps the person. Leave out false starts, repeats and housekeeping the viewer can't see, but keep
+   their questions, asides and how they get to the point, even when they come before the headline story. `plancheck`
+   warns when more than a quarter of the talk is cut. Past half the words, every line left out needs its own reason in
+   `"cut_reasons": {"6-13": "directions to the editor"}`, or the episode isn't made. A blind test of a longer cut against a
+   shorter one is no reason: from frames and text the shorter one nearly always wins. The punch belongs in the shorts. A cut that joins two halves into a sentence nobody said stops
+   the episode: move it, or list the sentence before it in `"joins_ok"` when it's meant. Shorts and the cold open
+   have the same guard, word by word: never take words out of the middle of someone's sentence, even when the
+   meaning holds. A short that does isn't made (READ ME says why, the others still are); its own `"joins_ok"` allows it.
+   `"unhurried": [ids]` (episode) keeps the pauses up to 1.7 s inside and between those sentences: use it wherever the host
+   talks about something personal or thinks out loud. Trimming every pause there makes a cut every two seconds, and the
+   talk sounds assembled (two blind judges, each a full point better with the pauses in). List the pieces first: fewer
+   than half should be under 2.5 s.
+   `"hold": [ids]` keeps those sentences' pauses whole, inside them and right after (in an episode, a key line that is also held keeps its close picture, and the music waits, until they speak again): use it where the pause is the
+   point (a joke's timing, a hard thing sinking in). It works on a short too.
+   `"chapter_moods": ["lift", "tender", ...]` sets the music of each chapter in episode.json (lift, tender or tension;
+   tender when not said). Each chapter's music builds and lands; it stops for each `emphasis` line but the last, or for
+   the lines in `"hush": [ids]`, and comes back after (a tender short does the same). A pause over a second inside a `hold` line is silent too (in a short, its half-said caption waits with dots that arrive one by one), and
+   the music comes back on the word that breaks it.
+   `"lens": [ids]` (the episode or a short) keeps those lines on the camera the host looks into: the personal ones, a request to the viewer ("teach me", "tell me"), and
+   anything said to the viewer (each `emphasis` line and the one before it stay there by themselves). A side camera
+   that never sees their eyes takes turns of about 7 s, not 12.
+   `"side": [ids]` (a short or the episode) shows those lines from camera B (`[start, end]` in seconds for part of a
+   line). When the host turns and talks INTO camera B, the episode goes there by itself; in a short, put those lines in
+   `side`. `"room": [ids]` shows them on camera B's WHOLE picture: use it whenever the host shows or talks about the
+   place ("this is my studio"), even first or last in a short (`"room_face": 0.65` puts the face that far across a short, to leave space for
+   what they show). `"pull_back": [id]` does the same and opens the picture up from the host to the whole place on
+   the line's last words: the payoff of "and I built this". `"pull_face"`: where the face
+   ends up across it. Once in a short at most. `"split": [ids]` (shorts) is the better way to show a place when camera B's
+   picture is wide: the whole place on top, the host's face from camera A below, nothing black (`"split_at"`: 0 to 1, which part of
+   a wide picture to keep). Look at camera B's full frame before writing any plan:
+   the best picture of the shoot can be there. Otherwise never B in a short's first 5 seconds: that's when a stranger decides, and eyes keep them; `"keep_out": [x0, y0, x1, y1]` (0 to 1) in
+   the episode and cold open plans frames an area of camera A's picture out.
 4. `python3 -m clipengine.episode <video> --clips <Clips> --plan episode.json --original <Mac path of
-   the camera file> --mac-dir <Mac folder>` (add `--reuse-main` to re-render only the opening,
-   cards and music). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
+   the camera file> --mac-dir <Mac folder>` (an unchanged picture is used again by itself, so changing only the opening,
+   cards or music is quick). Writes episode.mp4, episode.srt, episode-chapters.txt and the Final Cut timeline.
    **Screen recordings of the build** are cut in automatically (see "Screen cut-ins" below).
 5. Thumbnail: made by the engine as a STORY (Jeremy, 2026-12-18: "show the problem, give the solution, tell the
    story"; he rated the old cream-panel ones 0/10). In publish-plan.json write `"thumbnail": "HERETIC?"` (one idea,
@@ -93,7 +128,9 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   holds ~1 s on his reaction (`end_hold`).
 - **Captions**: Inter Bold, white with a solid dark edge (readable on his light sweater and on screens), 2-4 words,
   broken where he breathes, never after "the/to/very"; one `keywords` word in brand orange; no bounce, no flashing.
-  First words are on screen from frame 1.
+  First words are on screen from frame 1. Light clothes behind them are dimmed a little by themselves
+  (`caption_shade`: the cloth only, never skin); `"caption_shade": false` on a clip leaves it out.
+  Shorts only: tried in the episode, it lost (few captions there, and the shirt jumped between the wide and the close shots).
 - **One thought, one layer of writing** (Jeremy, 2026-12-18: the first FYP shorts "drag on", read "like non
   sequiturs", and had "writing on top of writing"): each short is ONE profound thought, a sentence or two (sometimes a
   few). Start it where it gets profound, stop it where that thought ends; any length, never forced. One continuous
@@ -120,7 +157,7 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   "studio" (default with two phones) = tuned for the basement at 3300K: deep but not crushed blacks, orange left alone,
   a whisper of grain; no wall treatment (the black curtain does that job).
 - **Two cameras** (the studio): camera A (eye level) is home. Long pieces split where a sentence ends; camera B
-  (30-45 degrees) comes in for a new thought after ~3 s on A, never for the first line, an `emphasis` line or the last
+  (30-45 degrees) comes in for a new thought after ~3 s on A (7 s in a tender clip), never for the first line, an `emphasis` line or the last
   line (those are said into A's lens), and never runs past ~4.5 s.
 - **Launch tag** (`launch`): PASTOR BUILDS APPS / NEW SHOW · LAUNCHING SOON in the caption slot after his last word.
 - **B-roll** only of real things he made (`broll`: [{"at": sentence id, "dur": 2.5, "video": file}]). Never mock-ups
@@ -133,10 +170,47 @@ phones; `"style": "cut"` brings back the old alternating cut). What it does and 
   mind is blown".
 - Test: `python3 clips/tests/shorts_selftest.py`.
 
+## Rules from the studio training passes (2026-12-28)
+
+- **Working on an episode over several saves, or practicing on one?** Put an empty `HOLD.txt` in its folder first. The
+  background helper then neither runs it nor copies it to the drive. Take the file out when you're done. Without it, the
+  helper starts a full run once the plans have been left alone for two minutes.
+- Add up the silence in a short. The engine measures word edges from the sound and keeps shortened pauses to about a
+  quarter of the length; a transcript's word times hide pauses.
+All of these are in the code, with self-tests. Plan keys are in backticks.
+- **Color:** the side camera is matched on skin and clothes together, then its shadows are brought down to the main
+  camera's. Matching on skin alone turned a pale sweater blue. The episode and cold open get the shorts' studio grade.
+- **Pauses:** a cut pause keeps its proportion to the real one, and the cut goes where the host's pose matches. When no
+  cut would hide, a pause under about a second plays through. Clip keys: `max_gap`, `pause_max`.
+- **Slow push:** it carries on through matched cuts instead of starting again at each one.
+- **Key lines** (`emphasis`) are framed closer than the shot around them, also when the camera is far away.
+  Clip key `wide`: [ids] opens the frame for a line where the host shows the room.
+- **Side camera, shorts:** a `"mood": "tender"` clip gets it for a fifth of its length at most, never in the last third.
+- **Side camera, episode:** on a new thought after about 14 s on the main one, up to 12 s, never the first or last thought.
+- **Left-out sentences:** the cut lands clear of their first and last sounds. Still transcribe the finished file: any
+  scrap of a dropped line shows up there.
+- **Cold open:** one subject. A bite with `"calm": true` gets whole-phrase captions and a lighter vignette.
+- **Short shows** (under 5 minutes of talk): no chapter cards on screen, an 8 s ending. Chapters stay in the description.
+- **Thumbnails and covers:** facing the lens, eyes open, not mid-word, all three measured. `episode.json` can name the
+  moment (`thumbnail_at`, seconds in the camera file) or the mood (`thumbnail_mood`: "smile" or "serious"), and how close the face is (`thumbnail_face`: 0.58 unless
+  you say; 0.7 for a quiet, serious face, which needs its eyes to carry it and pushes a microphone out of the way).
+  A broad shadow across the face (a mic arm's) is lifted part of the way in the thumbnail; `thumbnail_fill`: 0 turns it off.
+  An episode that ends quietly: `end_card`: "dark" turns the end card's colours around, so it rises out of the dark
+  room instead of switching the lights on (two blind judges: better by 1 and by 1.5). Leave it out for the light card. The cold open's
+  title card has the same choice (`title_card`: "dark" in coldopen.json), for a teaser whose last line is heavy.
+- **Lip sync:** check it from movement in the finished file, against the camera's own sound. A still picture matches its
+  neighbors and can read 1 to 2 frames off by chance.
+- Where lines are left out of an episode, a finished thought gets up to 0.75 s before the next one, from the host's own
+  silence there (`TURN_PAUSE`). A quarter second at every join is what makes talk sound assembled.
+- `"tempo": [[id, 0.6], [id, 1.7]]` in a short plays a line slower or faster (0.5 to 2), picture, voice and captions together,
+  the music steady. Only when the words ask for it ("should I slow down?"): the edit answers the line, and that's the joke.
+  Blind test: 4.5 without it, 6.5 with it. Never use it to squeeze or stretch ordinary talk.
+
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 
 `clipengine/quality.py` runs automatically on every house-style short (render.py). It measures the finished
-file: hook on frame 1 / talking at once / no warm-up word / hook words said in the first 2 s; looking at the lens
+file: hook on frame 1 / talking at once / no warm-up word (and the plan check flags an opening like "Ask them" or
+"He said", where a stranger can't know who) / hook words said in the first 2 s; looking at the lens
 in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
 frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
 in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,
@@ -151,7 +225,14 @@ A plan can skip it with "quality": false. It can't judge whether a moment is mov
 
 ## Shorts that feel alive (2026-12-10 full-pipeline test, two-camera "cut" style)
 - Clips are **tight by default**: every pause over 0.3 s becomes a jump cut, and the framing alternates (wide / punch-in, or the other phone) at every cut, so it doesn't look like a skip. Typical result: 15-22% shorter. `"tight": false` on a clip turns it off.
-- `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like").
+- `"drop_sentences": [ids]` on a clip leaves out false starts ("This,", "Now,", "Like"). `[start, end]` in seconds in
+  the same list cuts a false start inside a sentence. Never a word that changes what they meant.
+- `"wide_zoom": 1.15` crops the wide shot in a little (knees, a table's underside).
+- `"end_hold": 4` in `episode.json` keeps the host's face that long after the last word (1.8 s unless you say, never into
+  the next word). Look at the seconds after the last line before planning: a silence there can be the best ending.
+- `"end_hold": 0.4` on a clip sets how long the ending holds after the last word (default: about a second, or until they
+  look back at the lens). Use it when they start to move or speak again, with `"end_still": 0.4` to rest on that last
+  frame so the ending isn't clipped (0.6 s in all, or the quality check says so). Look at the frame it rests on.
 - `"launch": true` on a clip = pre-launch promo: a NEW SHOW · LAUNCHING SOON / PASTOR BUILDS APPS / FOLLOW @PASTORBUILDSAPPS tag over the last 4.5 s (no date until Jeremy sets one). `"pitch_reminder": true` forces the Pitch an App card.
 - publish-plan.json `"prelaunch": true`: clip captions say "New show: Pastor Builds Apps, launching soon. Follow @PastorBuildsApps" instead of "Full episode: ..." (per clip: `clips: {"3": {"prelaunch": false}}`).
 - Faces: YuNet (assets/face_detection_yunet_2023mar.onnx) finds him under a cap; Haar missed 84% of frames.
@@ -236,6 +317,9 @@ The Mac now runs the whole pipeline itself. Take One installs a background helpe
 4. Within 10 minutes the helper sees them and makes shorts, cold open, episode, thumbnail and publish kit,
    then pings "Ready to approve". Changing one plan later re-makes only what depends on it.
 5. By hand: `make-everything.sh "<Episode folder>"` (bundled in Take One) or `python -m clipengine.run`.
+   While the host is using the Mac, or for hours of work: `CLIPENGINE_GENTLE=1 taskpolicy -c utility ...` (low priority,
+   one job at a time, 4 threads; about 1.5 to 3 times slower, same quality). Keep the Mac awake with `caffeinate -ims`,
+   never `-d` or `-u`: those hold the screen on and stop its screen saver.
 
 Approve & post can drip the shorts (one every N hours from a start time, in an order); `clipengine.post`
 reads `drip` from approval.json. Nothing posts without Jeremy's "post it".

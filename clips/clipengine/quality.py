@@ -47,7 +47,17 @@ WARMUP = {"so", "um", "uh", "and", "but", "like", "well", "okay", "ok", "yeah", 
 PENALTY = {"fail": 1.0, "warn": 0.3, "pass": 0.0}
 # Checks whose failure means the short is held back if the fixes don't work.
 CAP = 0.4                                # cap crown above the face box, in face heights
-BLOCKING = {"opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
+# measured on one host: measure it again on a second person's footage
+CAP_SIDE = 0.26                          # the same on a turned head: the box sits higher (0.10-0.22 seen on 30 frames)
+
+
+def crown(f: dict) -> float:
+    """Where the top of the head is, in pixels from the top of the frame."""
+    return f["y0"] - (CAP_SIDE if abs(f.get("yaw") or 0.0) > 0.4 else CAP) * f["h"]
+
+
+SILENT_MOST = 6.0      # seconds without a caption that no pause explains
+BLOCKING = {"silent", "opening", "cut_off", "badge", "flash", "length", "badge_on_face", "banned_words"}
 
 
 
@@ -79,6 +89,11 @@ def _frames(p: Path, fps: float, w: int, h: int, start: float = 0.0, dur: float 
     n = len(raw) // (w * h * ch)
     a = np.frombuffer(raw[: n * w * h * ch], np.uint8)
     return a.reshape(n, h, w, ch) if ch == 3 else a.reshape(n, h, w)
+
+
+def allowed_away(clip: dict) -> bool:
+    """A short that opens by showing the place: the speaker is looking at it, not at the lens."""
+    return bool(clip.get("split") or clip.get("room"))
 
 
 def faces(p: Path, fps: float = 4.0) -> list[dict | None]:
@@ -256,6 +271,18 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     else:
         checks.append(_ck("length", "Length", "pass", f"{dur:.1f} s"))
 
+    # a stretch with nothing said in it: the voice was lost (a short once played its first 18 s on music alone)
+    if ass_text is not None:
+        marks = sorted([(c["s"], c["e"]) for c in cap_pages])
+        at, quiet, where = 0.0, 0.0, 0.0
+        for a, b in marks + [(dur, dur)]:
+            if a - at > quiet:
+                quiet, where = a - at, at
+            at = max(at, b)
+        checks.append(_ck("silent", "Somebody is talking all the way through", "fail" if quiet > SILENT_MOST else "pass",
+                          f"nothing is said or captioned for {quiet:.0f} s from {where:.0f} s" if quiet > SILENT_MOST else
+                          f"longest pause between captions {quiet:.1f} s"))
+
     # words this studio never allows (studio.json "banned_words"): on screen, said, or in the post
     on_screen = " ".join(" ".join(c["lines"]) for c in caps)
     hits = banned_hits(on_screen, " ".join(w.get("w", "") for w in words or []), *[clip.get(k, "") for k in ("title", "caption", "hook")], *(clip.get("hashtags") or []))
@@ -297,7 +324,10 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
     open_fs = fs[:5]                                       # the first ~1.2 s
     seen = [f for f in open_fs if f]
     away = [f for f in seen if abs(f["yaw"]) > 0.33 or f["pitch"] > 0.78]
-    if len(seen) < max(1, len(open_fs) - 1):
+    if len(seen) < max(1, len(open_fs) - 1) and (clip or {}).get("keep_opening") and allowed_away(clip):
+        checks.append(_ck("opening", "Opens on the speaker, looking at you", "warn",
+                          "the speaker looks around the room as it opens, which the plan asks for"))
+    elif len(seen) < max(1, len(open_fs) - 1):
         checks.append(_ck("opening", "Opens on the speaker, looking at you", "fail",
                           f"the speaker's face isn't clear in {len(open_fs) - len(seen)} of the first {len(open_fs)} frames checked",
                           "skip_first_line"))
@@ -321,12 +351,13 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         hs = np.array([f["h"] for f in allf]) / H
         med, p90 = float(np.median(hs)), float(np.percentile(hs, 90))
         jump = p90 / med if med else 1.0
+        full = float((footage or {}).get("source_face") or 0) >= 0.35     # the camera's whole picture is this close: no wider one exists
         lvl = "fail" if p90 > 0.40 or jump > 1.25 else "warn" if p90 > 0.36 or jump > 1.15 else "pass"
         checks.append(_ck("close_up", "No odd close-ups or punch-ins", lvl,
                           f"face is {med * 100:.0f}% of the frame height, tightest {p90 * 100:.0f}% "
-                          f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" else None))
+                          f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" and not full else None))
         # the head's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
-        cut = [f for f in allf if f["y0"] - CAP * f["h"] < 4 or f["x0"] < 4 or f["x1"] > W - 4]
+        cut = [f for f in allf if crown(f) < 4 or f["x0"] < 4 or f["x1"] > W - 4]
         share = len(cut) / len(allf)
         lvl = "fail" if share > 0.15 else "warn" if share > 0.03 else "pass"
         checks.append(_ck("cut_off", "Nothing of the face or head cut off", lvl,
@@ -334,13 +365,22 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
                           "whole face and head in frame throughout", "headroom" if lvl != "pass" else None))
         from .shorts import BADGE_SIZE, BADGE_X, BADGE_Y
         on = [f for f in allf if f["x1"] > BADGE_X and f["x0"] < BADGE_X + BADGE_SIZE
-              and f["y1"] > BADGE_Y and f["y0"] - CAP * f["h"] < BADGE_Y + BADGE_SIZE]
+              and f["y1"] > BADGE_Y and crown(f) < BADGE_Y + BADGE_SIZE]
         lvl = "fail" if len(on) / len(allf) > 0.1 else "warn" if on else "pass"
         checks.append(_ck("badge_on_face", "Badge clear of the speaker's face", lvl,
                           f"badge overlaps the speaker's head in {len(on)} of {len(allf)} frames" if on else "clear"))
         if found < 0.6:
             checks.append(_ck("presence", "He's on screen", "warn",
                               f"face found in only {found * 100:.0f}% of frames (b-roll, or turned away)"))
+
+    # the recording against the edit: a word that was said but isn't in the short
+    lost = (footage or {}).get("lost_voice")
+    lost = [x for x in lost if x.get("word", True)] if lost is not None else None
+    if lost:
+        checks.append(_ck("lost_words", "Every word that was said is there", "fail",
+                          "clear voice was cut out near: " + "; ".join(f"\"{x['near']}\" ({x['at']:.1f} s)" for x in lost[:4])))
+    elif lost == []:
+        checks.append(_ck("lost_words", "Every word that was said is there", "pass", "no clear voice in the cuts"))
 
     # captions
     if caps:
@@ -507,7 +547,8 @@ def ceiling(footage: dict) -> tuple[float, list[str]]:
     if footage.get("voice") == "mv7":
         c += 0.4
         why.append("MV7+ voice (+0.4)")
-    if 2 in (footage.get("angles") or []):
+    # what was recorded, not what this clip used: a short told in one steady look isn't worth less for it
+    if footage.get("cameras", 0) >= 2 or 2 in (footage.get("angles") or []):
         c += 0.4
         why.append("two cameras (+0.4)")
     if c > 6.5:
@@ -567,7 +608,7 @@ def apply_fixes(clip: dict, fixes: list[str], words: list[dict], sentences: list
             c["cap_chars"] = max(12, int(c.get("cap_chars") or 19) - 4)
             done.append("shorter caption lines")
         elif fx == "longer_end":
-            if float(c.get("end_beat") or 0.8) >= 1.2:
+            if c.get("end_hold") or float(c.get("end_beat") or 0.8) >= 1.2:     # the plan's own ending is kept
                 continue
             c["end_beat"] = 1.2
             done.append("held longer after the last word, so it lands")
@@ -643,13 +684,28 @@ def fix_loudness(video: Path, work: Path, target: float = -14.0) -> None:
     tmp.replace(video)
 
 
+def refused(clip: dict, words: list[dict], sentences: list[dict] | None, name: str, log=print) -> dict | None:
+    """A short whose cuts change what was said isn't made: held back, with the reason, before any rendering."""
+    from .plancheck import short_halves
+    bad = short_halves(clip, words, sentences)
+    if not bad:
+        return None
+    for b in bad:
+        log(f"    held back: {name}: not made, {b}")
+    return {"title": clip.get("title", ""), "file": f"{name}.mp4", "start": clip.get("start", 0), "end": clip.get("end", 0),
+            "length": 0, "held_back": True, "not_made": True,
+            "quality": {"score": 0, "passed": False, "hold_back": True, "lost": 0, "fixed": [],
+                        "ceiling_why": ["it wasn't made"],
+                        "checks": [_ck("own_words", "Only what was really said", "fail", b) for b in bad]}}
+
+
 def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] | None, out_dir: Path,
                    log=print, max_rerenders: int = 2) -> dict:
     """Render a short, check it, fix and re-render what can be fixed (up to max_rerenders times), and hold
     back what still isn't the bar. render(clip) -> result dict (with "_qa": {"ass", "words", "cdir"})."""
     import shutil
     plan = dict(clip)
-    history, best, prev_fails = [], None, None
+    history, best, prev_fails, prev_fx = [], None, None, None
     for attempt in range(max_rerenders + 1):
         res = render(plan)
         qa = res.pop("_qa", {})
@@ -672,10 +728,10 @@ def checked_render(render, clip: dict, words: list[dict], sentences: list[dict] 
             best = (rank, attempt, res, rep, saved, list(history))
         fx = [f for f in fixes_for(rep) if f != "loudness"]
         fails = sorted(c["id"] for c in rep["checks"] if c["level"] != "pass")
-        if history and best[1] != attempt and prev_fails == fails:
+        if history and best[1] != attempt and (prev_fails == fails or (fx and fx == prev_fx)):
             log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate): no better, stopping")
             break                     # the fix changed nothing that matters: don't spend another render
-        prev_fails = fails
+        prev_fails, prev_fx = fails, fx
         log(f"    quality check {attempt + 1}: {rep['score']}/10 (estimate)"
             + (f", fixing: {', '.join(fx)}" if fx and attempt < max_rerenders else ""))
         if not fx or attempt == max_rerenders:
@@ -716,7 +772,8 @@ def readme_section(name: str, res: dict) -> str:
     q = res["quality"]
     lines = [f"### {name}", "",
              f"**Score: {q['score']:g}/10** (estimate). " +
-             ("**Held back** (not your bar yet, it's in *Held back by the quality check*)." if res.get("held_back")
+             ("**Not made**: a cut would change what was said." if res.get("not_made") else
+              "**Held back** (not your bar yet, it's in *Held back by the quality check*)." if res.get("held_back")
               else "Passed the quality check." if q["passed"] else "Made it through with the notes below."), ""]
     for c in q["checks"]:
         lines.append(f"- {ICON[c['level']]} {c['label']}: {c['detail']}")
@@ -725,6 +782,24 @@ def readme_section(name: str, res: dict) -> str:
     lines += ["", f"Why not higher: {'; '.join(q['ceiling_why'])}"
               + (f"; checks cost {q['lost']:g}." if q["lost"] else "."), ""]
     return "\n".join(lines)
+
+
+EP_MARK = "<!-- the full episode -->"
+
+
+def readme_episode(out_dir: Path, lost: list[dict]) -> None:
+    """The episode's own lines at the end of READ ME FIRST.md: any word that was said but got cut out by mistake."""
+    path = next((p for p in (out_dir / "QUALITY CHECK.md", out_dir / "READ ME FIRST.md") if p.exists()), out_dir / "READ ME FIRST.md")
+    text = path.read_text(errors="ignore").split(EP_MARK)[0].rstrip() if path.exists() else \
+        "<!-- made by the clip engine's quality check -->"
+    maybe = [x for x in lost if not x.get("word", True)]
+    lost = [x for x in lost if x.get("word", True)]
+    said = ["✓ No words lost: the finished cut was held against the recording."] if not lost else \
+        ["✗ **Words may be missing.** Clear voice was cut out of the episode near:"] + \
+        [f"  - \"{x['near']}\" (at {int(x['at'] // 60)}:{x['at'] % 60:04.1f} in the recording)" for x in lost]
+    said += [f"- A sound was cut out near \"{x['near']}\" (at {int(x['at'] // 60)}:{x['at'] % 60:04.1f} in the recording): "
+             "probably a chair or a bump, not a word." for x in maybe]
+    path.write_text(text + f"\n\n{EP_MARK}\n## The full episode\n\n" + "\n".join(said) + "\n")
 
 
 def write_readme(out_dir: Path, results: list[dict], title: str = "") -> Path:

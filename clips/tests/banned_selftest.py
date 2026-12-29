@@ -4,11 +4,11 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parents[1]
-tmp = Path(tempfile.mkdtemp())
+from scratch import scratch  # noqa: E402
+tmp = Path(scratch())
 (tmp / "studio.json").write_text(json.dumps({"name": "Test Show", "banned_words": ["woke"]}))
 env = {**os.environ, "CLIPENGINE_STUDIO": str(tmp / "studio.json"), "PYTHONPATH": str(here)}
 

@@ -35,13 +35,43 @@ def _bare(w: str) -> str:
     return re.sub(r"[^a-z0-9$']", "", w.lower())
 
 
+POINTS_AT = {"he", "she", "him", "they", "them", "he's", "she's", "they're", "they've", "he'd", "she'd", "they'd", "he'll", "they'll"}
+NAMES = {"a", "an", "the", "my", "our", "your", "this", "these", "every", "some", "one", "two"}
+
+
+def names_in(words: list[dict]) -> set[str]:
+    """Names, learned from the talk itself: words with a capital in the middle of a sentence, and never without one."""
+    low = {_bare(w["w"]) for w in words if w["w"][:1].islower()}
+    return {_bare(b["w"]) for a, b in zip(words, words[1:])
+            if b["w"][:1].isupper() and not re.search(r"[.?!]$", a["w"])} - low - {"i", "i'm", "i've", "i'll", "i'd", ""}
+
+
+def points_back(ws: list[str], names: set[str] = frozenset()) -> str | None:
+    """The word in a short's first breath that points at somebody or something the viewer hasn't met ("Ask them",
+    "He said", "That's exactly how"), or None. A stranger has only what's said from the first word on."""
+    i = 0
+    while i < len(ws) and _bare(ws[i]) in WARMUP:
+        i += 1
+    ws = ws[i:i + 4]
+    if ws and (_bare(ws[0]) == "that's" or (len(ws) > 1 and _bare(ws[0]) == "that" and _bare(ws[1]) in ("is", "was"))):
+        return ws[0]
+    for k, w in enumerate(ws):
+        if _bare(w) in POINTS_AT:
+            return w.strip(".,?!")
+        # "Sam points him out": a capital, then a verb that somebody does
+        does = k == 0 and w[:1].isupper() and len(ws) > 1 and re.fullmatch(r"[a-z]{3,}[a-z]s", ws[1]) is not None
+        if _bare(w) in NAMES or _bare(w) in names or does:
+            return None                                # somebody or something is named first
+    return None
+
+
 def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[str, str]]:
     """[(level, message)] for one normalized clip. level: ok / warn / fix."""
     out = []
     pieces = c.get("pieces") or [[c["start"], c["end"]]]
     segs = []
     for k, (a, b) in enumerate(pieces):
-        segs += segments(words, a, b, set(c.get("drop_sentences") or []), sentences,
+        segs += segments(words, a, b, c.get("drop_sentences"), sentences,
                          end_hold=1.0 if k == len(pieces) - 1 else 0.0)
     length = sum(b - a for a, b in segs)
     # one thought (the host, 2026-12-18): start where it gets profound, stop where the thought ends, any length
@@ -68,6 +98,11 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
     if first in WARMUP:
         out.append(("warn", f"opens on the warm-up word \"{kept[0]['w']}\" (the engine trims it; "
                             "better: start the clip on the line after it, or accept the trim)"))
+
+    who = points_back([w["w"] for w in kept[:12]], names_in(words))
+    if who:
+        out.append(("warn", f"opens on \"{who}\", and a stranger can't know who or what that is: start on a line that "
+                            "says it"))
 
     t0 = kept[0]["s"]
     note = opener_note([w["w"] for w in kept if w["s"] - t0 < rule("SH-OPENER")["window"]])
@@ -127,13 +162,139 @@ def check_batch(clips: list[dict]) -> list[str]:
     return out
 
 
+REASONS_FROM = 0.5   # past this share of the words, every line left out needs its own reason in the plan
+MOST_CUT = 0.25     # share of the talk an episode's plan may leave out before it has to be looked at again
+
+
+def check_long(plan: dict, sentences: list[dict]) -> list[str]:
+    """What an episode's plan leaves out. A long episode keeps the person: their asides, questions and way of
+    getting there. Cut false starts, off-camera housekeeping and repeats, not the half that isn't the headline."""
+    drop, out = set(plan.get("drop_sentences") or []), []
+    long = lambda s: s["e"] - s["s"]
+    whole = sum(map(long, sentences))
+    gone = [s for s in sentences if s["id"] in drop]
+    share = sum(map(long, gone)) / whole if whole else 0
+    if share > MOST_CUT:
+        out.append(f"the episode leaves out {share:.0%} of what was said ({len(gone)} sentences; aim for {MOST_CUT:.0%} "
+                   "at most): put back anything that shows who they are")
+    # the name tag comes up in the first seconds: what it says about the host shouldn't be news they give later
+    role = [_bare(x) for x in re.split(r"[\s-]+", plan.get("host_role") or "") if _bare(x) not in HOOK_STOP | {""}]
+    start = min((s["s"] for s in sentences if s["id"] not in drop), default=0.0)
+    for s in sentences:
+        if role and s["id"] not in drop and s["s"] > start + 8 and \
+                set(role) <= {_bare(x) for x in re.split(r"[\s-]+", s["text"])}:
+            out.append(f"the name tag says \"{plan['host_role']}\" before the host does (\"{s['text'].strip()[:80]}\"): "
+                       "set \"host_role\": \"\" and let them tell it")
+            break
+    return out
+
+
+def unreasoned(plan: dict, sentences: list[dict]) -> list[str]:
+    """An episode that leaves out more than half the words isn't made until the plan says why for each line, in
+    "cut_reasons": {"6-13": "directions to the editor", "31": "..."}. "It's shorter" or "a reader liked the shorter
+    one" is no reason: someone judging from frames and text nearly always does. Shorts are where the punch goes."""
+    size = lambda s: s["w1"] - s["w0"] + 1 if "w1" in s else len(s["text"].split())
+    drop, said = set(plan.get("drop_sentences") or []), set()
+    gone = [s for s in sentences if s["id"] in drop]
+    share = sum(map(size, gone)) / max(1, sum(map(size, sentences)))
+    if share <= REASONS_FROM:
+        return []
+    for k, why in (plan.get("cut_reasons") or {}).items():
+        a, _, b = str(k).partition("-")
+        if str(why).strip():
+            said |= set(range(int(a), int(b or a) + 1))
+    bare = [str(s["id"]) for s in gone if s["id"] not in said]
+    return [f"it leaves out {share:.0%} of the words, and these lines have no reason in \"cut_reasons\": {', '.join(bare)}. "
+            "Put them back, or say why each one goes (not that it's shorter)"] if bare else []
+
+
+# words with nothing in them: leaving these out of the middle of a line changes nothing that was said. ("but" and "no"
+# are not among them: they turn a sentence round.)
+_NOTHING = re.compile(r"(?:(?:um+|uh+|uhm|er+|yeah|and|so|oh|well|okay|ok|like|it's like|you know|i mean)(?: |$))+")
+
+
+def nobody_said(kept: list[int], words: list[dict], sentences: list[dict], fine=(), apart=()) -> list[str]:
+    """Cuts that change what was said, read word by word. kept: the numbers of the words that play, in playing order.
+    A cut is fine from the end of a sentence to the start of one, over an "um", a "yeah, like" or a restarted phrase, or over a
+    warm-up ("And", "So") that opens a sentence. Any other cut takes words out of someone's sentence or joins two
+    halves, unless `fine` (the plan's "joins_ok") lists the sentence before it. apart: words that open a new shot in
+    a teaser. Those are heard as separate lines, so only a cut with both sides broken off counts there."""
+    from .shorts import _sentence_end
+    from .transcribe import FILLERS
+    line = {}
+    for s in sentences or []:
+        for i in range(s["w0"], s["w1"] + 1):
+            line[i] = s["id"]
+    bare = lambda a, b: [_bare(w["w"]) for w in words[max(0, a):b]]
+    out = []
+    for i, j in zip(kept, kept[1:]):
+        if j == i + 1 or line.get(i) in set(fine):
+            continue
+        a, b, n = words[i]["w"], words[j]["w"], j - i - 1
+        if n > 0 and (all(x in FILLERS for x in bare(i + 1, j)) or _NOTHING.fullmatch(" ".join(bare(i + 1, j))) or bare(i + 1, j) in (bare(j, j + n), bare(i + 1 - n, i + 1))):
+            continue
+        k = j                                           # back to where the sentence of the next word starts
+        while k > 0 and not _sentence_end(words[k - 1]["w"]) and not re.search(r"[-\u2014\u2026]$", words[k - 1]["w"]):
+            k -= 1
+        starts = not b[:1].islower() if k == j else all(x in WARMUP or x in FILLERS for x in bare(k, j))
+        ends = _sentence_end(a.rstrip("\"'\u201d\u2019)"))
+        if (ends or starts) if j in apart else (ends and starts):
+            continue
+        said = lambda x: " ".join(w["w"] for w in x)
+        out.append(f"the cut after sentence {line.get(i, '?')} makes a sentence nobody said: \"...{said(words[max(0, i - 3):i + 1])} "
+                   f"{said(words[j:j + 5])}...\". Keep the words between them, move the cut to a sentence's end, or add "
+                   f"{line.get(i, '?')} to \"joins_ok\" if it's meant")
+    return out
+
+
+def short_halves(clip: dict, words: list[dict], sentences: list[dict] | None) -> list[str]:
+    """nobody_said for one short: whole sentences it drops, and stretches given in seconds."""
+    if not sentences or not all("w1" in s for s in sentences):
+        return []
+    ids = {d for d in clip.get("drop_sentences") or [] if not isinstance(d, (list, tuple))}
+    parts = [d for d in clip.get("drop_sentences") or [] if isinstance(d, (list, tuple))]
+    gone = {i for s in sentences if s["id"] in ids for i in range(s["w0"], s["w1"] + 1)}
+    mid = lambda w: (w["s"] + w["e"]) / 2
+    kept = [i for a, b in clip.get("pieces") or [[clip["start"], clip["end"]]] for i, w in enumerate(words)
+            if a <= mid(w) <= b and i not in gone and not any(x <= mid(w) <= y for x, y in parts)]
+    return nobody_said(kept, words, sentences, clip.get("joins_ok") or ())
+
+
+def opening_halves(plan: dict, bites: list[dict], tr: dict) -> list[str]:
+    """nobody_said for the cold open: inside its lines and from each line to the next."""
+    at = {(w["s"], w["w"]): i for i, w in enumerate(tr["words"])}
+    kept = [at[(w["s"], w["w"])] for b in bites for w in b["words"]]
+    first = {at[(b["words"][0]["s"], b["words"][0]["w"])] for b in bites}
+    return nobody_said(kept, tr["words"], tr["sentences"], plan.get("joins_ok") or (), first)
+
+
+def joined_halves(plan: dict, sentences: list[dict], words: list[dict] | None = None) -> list[str]:
+    """Cuts that make a sentence nobody said: the line before a cut breaks off, or the line after it starts in the
+    middle. The episode isn't made with one, unless the plan's "joins_ok" lists the sentence before the cut."""
+    drop, fine, out = set(plan.get("drop_sentences") or []), set(plan.get("joins_ok") or []), []
+    if words and all("w1" in s for s in sentences):
+        return nobody_said([i for s in sentences if s["id"] not in drop for i in range(s["w0"], s["w1"] + 1)],
+                           words, sentences, fine)
+    kept = [(n, s) for n, s in enumerate(sentences) if s["id"] not in drop]
+    for (n, a), (m, b) in zip(kept, kept[1:]):
+        x, y = a["text"].strip(), b["text"].strip()
+        if m == n + 1 or a["id"] in fine or not x or not y:
+            continue
+        if y[0].islower() or x.rstrip("\"'\u201d\u2019)")[-1:] not in tuple(".?!\u2026"):
+            out.append(f"the cut from sentence {a['id']} to {b['id']} makes a sentence nobody said: "
+                       f"\"...{' '.join(x.split()[-4:])} {' '.join(y.split()[:5])}...\". Keep the line between them, move "
+                       f"the cut to a sentence's end, or add {a['id']} to \"joins_ok\" if it's meant")
+    return out
+
+
 def check_episode(root: Path) -> tuple[int, str]:
     clips_dir = root / "Clips"
     t = json.loads((clips_dir / "transcript.json").read_text())
     m = normalize(json.loads((clips_dir / "moments.json").read_text()), t)
     lines, problems = [f"Plan check: {root.name} ({len(m['clips'])} shorts)", ""], 0
     for i, c in enumerate(m["clips"], 1):
-        res = check_clip(c, t["words"], t["sentences"])
+        res = check_clip(c, t["words"], t["sentences"]) + \
+            [("fix", m) for m in short_halves(c, t["words"], t["sentences"])]
         bad = [r for r in res if r[0] != "ok"]
         problems += len(bad)
         lines.append(f"{i}. {c.get('title', '(no title)')}")
@@ -143,6 +304,21 @@ def check_episode(root: Path) -> tuple[int, str]:
     if batch:
         lines += ["", "The batch as a whole:"] + [f"    !  {msg}" for msg in batch]
         problems += len(batch)
+    if (clips_dir / "coldopen.json").exists():
+        from .coldopen import resolve_bites
+        co = json.loads((clips_dir / "coldopen.json").read_text())
+        bad = opening_halves(co, resolve_bites(co.get("bites") or [], t), t)
+        if bad:
+            lines += ["", "The cold open:"] + [f"   FIX {msg}" for msg in bad]
+            problems += len(bad)
+    ep = clips_dir / "episode.json"
+    if ep.exists():
+        plan = json.loads(ep.read_text())
+        cut = check_long(plan, t["sentences"])
+        halves = joined_halves(plan, t["sentences"], t["words"]) + unreasoned(plan, t["sentences"])
+        if cut or halves:
+            lines += ["", "The full episode:"] + [f"   FIX {msg}" for msg in halves] + [f"    !  {msg}" for msg in cut]
+            problems += len(cut) + len(halves)
     lines.append("")
     lines.append("No problems found." if not problems else
                  f"{problems} thing(s) to look at. These are the same things the quality gate scores after rendering.")
