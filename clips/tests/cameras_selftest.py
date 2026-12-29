@@ -192,3 +192,12 @@ _by = {1: {"s": 1.0, "e": 3.0}}
 _wd = [{"w": "me.", "s": 2.5, "e": 3.0}, {"w": "I", "s": 6.4, "e": 6.6}]
 assert _ep2.close_through([1], [1], _by, _wd) == [(1.0, 6.0)] and _ep2.close_through([1], [], _by, _wd) == [(1.0, 3.0)]
 print("close through the pause: ok")
+# the front camera for a blink between two side views stays on the side; a line meant for the lens never does
+def _flash(mid, lens=None):
+    q = [{"s": a, "e": b, "frame": "wide", "thought": True} for a, b in ((0, 6), (6, 11), (11, 11 + mid), (11 + mid, 18), (18, 24))]
+    episode.assign_cameras(q, 0.0, 999.0, episode.B_SIDE, lens, [(6.0, 11.0), (11.0 + mid, 18.0)])
+    return "".join(x["cam"] for x in q)
+assert _flash(1.4) == "abbba", _flash(1.4)
+assert _flash(1.4, [(11.0, 12.4)]) == "ababa", _flash(1.4, [(11.0, 12.4)])
+assert _flash(3.5) == "ababa", _flash(3.5)
+print("no flash of the front camera between two side views: ok")

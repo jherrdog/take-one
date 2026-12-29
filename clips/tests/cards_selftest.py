@@ -33,3 +33,6 @@ assert _st(True)["Bar"] == _st(False)["Bar"] == _ac(_c)
 print("dark end card: ok")
 from clipengine import coldopen as _co
 assert _co.card_ass_title(["A", "b c"], 2.0, True) != _co.card_ass_title(["A", "b c"], 2.0) == episode.card_ass("title", ["A", "b c"], 2.0)
+# a title card never opens empty: its first line is there from the first frame, the rest within an eighth of a second
+_starts = [l.split(",")[1] for l in episode.card_ass("title", ["A", "b c"], 2.0).splitlines() if l.startswith("Dialogue")]
+assert _starts[1] == "0:00:00.00" and max(_starts) <= "0:00:00.13", _starts

@@ -46,6 +46,7 @@ KEEP_LEAD = 0.14    # silence kept before the first word after a cut
 B_AFTER = 14.0      # with a second camera: once the first has been up this long, the next new thought may go to it
 B_SIDE = 7.0        # ...and less when it only ever sees the host from the side: nobody is looked at there
 B_MIN, B_STAY = 4.0, 12.0   # B holds at least about this long (a flash of another angle looks like a mistake), at most this
+B_FLASH = 2.5       # A for less than this between two turns on B is a flash too
 MIN_HOLD = 5.0      # a framing stays at least this long before a new thought may change it
 MAX_SHOT = 11.0     # longest single framing before a camera change
 
@@ -339,6 +340,19 @@ def assign_cameras(shots: list[dict], b_offset: float | None, b_duration: float,
             else:
                 on_a, on_b = on_a + length(group[k]), 0.0
                 k += 1
+    # A for a blink between two turns on B is a flash, and it usually lands inside a phrase: B simply stays
+    i = 0
+    while i < len(shots):
+        j = i
+        while j < len(shots) and shots[j]["cam"] == shots[i]["cam"]:
+            j += 1
+        run_ = shots[i:j]
+        if i and j < len(shots) and run_[0]["cam"] == "a" and sum(length(sh) for sh in run_) < B_FLASH \
+                and all(rolls(sh) and not to_lens(sh) and sh["frame"] not in ("tight", "xtight") for sh in run_):
+            for sh in run_:
+                sh["cam"], sh["frame"] = "b", "wide"
+            n += len(run_)
+        i = j
     return n
 
 
@@ -665,14 +679,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             cut = len(words) // 2
             line1, rest = " ".join(words[:cut]), words[cut:]
         rest = rest or [""]
+        # the words arrive with the card: an empty card, even for a third of a second, reads as a mistake
         line2, last = " ".join(rest[:-1]), rest[-1]   # last word in orange
-        L.append(f"Dialogue: 0,{_ts(0.1)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},262)\\fad(200,250)}}{SHOW_NAME}")
+        L.append(f"Dialogue: 0,{_ts(0.0)},{_ts(length)},Small,,0,0,0,,{{\\pos({W // 2},262)\\fad(120,250)}}{SHOW_NAME}")
         # the two lines at one size, as big as the longer one allows, close enough to read as one title
         k = min(fit_pct(x, 300 * 0.67, W * 0.8) for x in (line1, f"{line2} {last}"))   # 0.67: libass sizes by line height
         grow = f"\\fscx{int(k * .9)}\\fscy{int(k * .9)}\\t(0,300,\\fscx{k}\\fscy{k})"
         half = int(112 * k / 100)
-        L.append(f"Dialogue: 0,{_ts(0.2)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 - half})\\fad(150,250){grow}}}{line1}")
-        L.append(f"Dialogue: 0,{_ts(0.35)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 + half})\\fad(150,250){grow}}}{line2} {{\\c{red}&}}{last}")
+        L.append(f"Dialogue: 0,{_ts(0.0)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 - half})\\fad(100,250){grow}}}{line1}")
+        L.append(f"Dialogue: 0,{_ts(0.12)},{_ts(length)},Big,,0,0,0,,{{\\pos({W // 2},{590 + half})\\fad(150,250){grow}}}{line2} {{\\c{red}&}}{last}")
     else:  # outro: lockup in the top half, room below for YouTube's end screen
         n = len(TITLE_LINES)
         step = 136 if n <= 3 else int(408 / n)
