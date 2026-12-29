@@ -17,6 +17,7 @@ on the quietest moment near each pause so no breath or word is clipped.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -33,7 +34,7 @@ from .brand import fit_pct, DISPLAY_FONT, BODY_FONT, SHOW_NAME, TITLE_LINES, TAG
 from .media import color_match, file_key, movavg, probe, room_look, run, shot_name, together
 from .reframe import whole_track
 from .sync import find_offset
-from .render import _ass_path, _encode_args, concat
+from .render import _ass_path, concat, finished_encode_args, join_finished
 from .voice import CEILING, soften_s, talk_gain
 
 FPS = 30
@@ -463,17 +464,6 @@ GX = 120
 BADGE_PX, BADGE_XY = 118, (100, 60)   # corner badge: size, right and top gap in px
 
 
-def room_times(shots: list[dict]) -> list[tuple[float, float]]:
-    """Where the shots of the whole room sit on the edit's clock (whole frames, as the shots are rendered)."""
-    out, at = [], 0
-    for sh in shots:
-        n = sh["frames"] if "frames" in sh else round((sh["e"] - sh["s"]) * FPS)
-        if sh.get("room"):
-            out.append((at / FPS, (at + n) / FPS))
-        at += n
-    return out
-
-
 def _fit(text: str, px: int, display: bool = True) -> str:
     """\\fscx/\\fscy tags that keep a left-aligned card line inside the right safe margin ("" if it fits)."""
     k = fit_pct(text, px, W - GX - 96 - 40, display)
@@ -774,11 +764,61 @@ def master(video: Path, mix: Path, out: Path, lufs: float = -14.0, ceiling: floa
 RISE = 1.2             # seconds the bright end card takes to come up out of black
 
 
-def sink(length: float, words: list[dict]) -> str:
-    """The last look goes down to black before the bright end card, badge and all: a hard cut there breaks the
-    moment. Up to a second, never over the last word (half a second where the talk runs to the very end)."""
+def sink_at(length: float, words: list[dict]) -> tuple[float, float]:
+    """(start, length) of the fade that takes the last look down to black before the bright end card, badge and all: a
+    hard cut there breaks the moment. Up to a second, never over the last word (half a second where the talk runs to
+    the very end)."""
     d = min(1.0, max(0.5, length - max((w["e"] for w in words), default=0.0) - 0.2))
-    return f"fade=t=out:st={max(0.0, length - d):.3f}:d={d:.3f}"
+    return max(0.0, length - d), d
+
+
+def shot_job(work: Path, video: Path, at: float, crop: tuple, frame: int, nf: int, graphics: str, inserts: list[dict],
+             look: str = "", finish: str = "", badge: bool = True, fade_out: tuple[float, float] | None = None):
+    """(file, the job that renders it or None if it's already there) for one finished shot.
+
+    The file's name comes from everything that shapes its picture, so a changed edit never picks up a shot of the
+    earlier one, and changing a title or a chapter only renders the shots it's on. `frame` is where the shot starts in
+    the edit: the graphics, the inserts and the closing fade are placed on that clock."""
+    t0, t1 = frame / FPS, (frame + nf) / FPS
+    head, events = graphics.split("[Events]\n", 1)
+
+    def on_screen(line: str) -> bool:
+        a, b = (sum(float(x) * u for x, u in zip(ts.split(":"), (3600, 60, 1))) for ts in line.split(",", 3)[1:3])
+        return a < t1 and b > t0
+
+    now = [ln for ln in events.splitlines() if not ln.startswith("Dialogue:") or on_screen(ln)]
+    on = [ins for ins in inserts if ins["s"] < t1 and ins["e"] > t0]
+    fades = fade_out is not None and fade_out[0] < t1
+    if t0 > 2 and not on and not fades and not any(ln.startswith("Dialogue:") for ln in now):
+        frame, t0 = 2 * FPS, 2.0      # only the badge, already faded in: the same picture wherever the cut puts it
+    cw, ch, x, y = crop
+    chain = (f"[0:v]{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1,"
+             f"setpts=(N+{frame})/{FPS}/TB,ass='@ASS@':fontsdir='{_ass_path(FONTS_DIR)}'[g]")
+    files, last = [], "g"
+    if badge:
+        files += ["-loop", "1", "-itsoffset", f"{max(0.0, t0 - 1):.4f}", "-i", str(BADGE)]
+        chain += ";" + badge_overlay("g", "1:v", "b", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0)
+        last = "b"
+    for k, ins in enumerate(on):              # on top: a full-screen insert covers the name bar and the badge
+        skip = max(0.0, t0 - ins["s"] - 0.5)
+        files += ["-ss", f"{skip:.4f}", "-itsoffset", f"{ins['s'] + skip:.4f}", "-i", str(ins["file"])]
+        chain += (f";[{last}][{k + 1 + badge}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
+                  f"{ins['e'] - 0.001:.4f})'[o{k}]")
+        last = f"o{k}"
+    chain += f";[{last}]" + (f"fade=t=out:st={fade_out[0]:.3f}:d={fade_out[1]:.3f}," if fades else "") + "setpts=PTS-STARTPTS[v]"
+    ass = head + "[Events]\n" + "\n".join(now) + "\n"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(video), *files, "-filter_complex", chain,
+           "-map", "[v]", "-frames:v", str(nf), "-an", *finished_encode_args()]
+    out = work / f"shot-{shot_name([*cmd, ass], video, BADGE, *(ins['file'] for ins in on))}.mp4"
+
+    def make() -> None:
+        words = out.with_suffix(".ass")
+        words.write_text(ass)
+        part = out.with_name(out.stem + ".part.mp4")                # a stopped run never leaves half a shot behind
+        run([*(c.replace("@ASS@", _ass_path(words)) for c in cmd), str(part)])
+        part.replace(out)
+        words.unlink()
+    return out, None if out.exists() else make
 
 
 def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray | None = None,
@@ -791,7 +831,7 @@ def render_card(kind: str, title, length: float, work: Path, sound: np.ndarray |
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={ffmpeg_color(BLACK if dark else CREAM)}:s={W}x{H}:r={FPS}",
          "-i", str(music), "-t", f"{length:.3f}",
          "-vf", f"ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'" + (f",fade=t=in:d={RISE}" if kind == "outro" else ""),
-         *_encode_args(crf=18),
+         *finished_encode_args(),
          "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(out)])
     return out
 
@@ -1212,35 +1252,6 @@ def main(argv=None) -> int:
         journey.render_all(jins, clips / "journey")
     inserts = sorted(inserts + jins, key=lambda i: i["s"])
 
-    # video, shot by shot
-    vparts, jobs = [], []
-    finish = show_grade(Path(args.video), clips) if b_src else ""
-    for i, sh in enumerate(shots):
-        nf = round((sh["e"] - sh["s"]) * FPS)
-        cw, ch, x, y = sh["crop"]
-        vin, at = (b_src.path, sh["s"] + b_off) if sh.get("cam") == "b" else (src.path, sh["s"])
-        look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
-        look = look and (room_look(look) if sh.get("room") else look) + ","
-        cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.4f}", "-i", str(vin),
-               "-vf", f"{look}fps={FPS}:start_time=0,crop={cw}:{ch}:{x}:{y},scale={W}:{H}:flags=lanczos{finish},setsar=1",
-               "-frames:v", str(nf), "-an", *_encode_args(crf=17)]
-        # named by what's in it, never by its number: after a new edit, shot 12 is a different shot
-        p = work / f"shot-{shot_name(cmd, vin)}.mp4"
-        vparts.append(p)
-        if not p.exists():
-            def make(cmd=cmd, p=p):
-                part = p.with_name(p.stem + ".part.mp4")            # a stopped run never leaves half a shot behind
-                run([*cmd, str(part)])
-                part.replace(p)
-            jobs.append(make)
-    print(f"  shots: {len(jobs)} to make, {len(shots) - len(jobs)} already made", flush=True)
-    together(jobs)
-    for old in work.glob("shot*.mp4"):                              # shots from an edit that's gone
-        if old not in vparts:
-            old.unlink()
-    main_v = work / "main_video.mp4"
-    concat(vparts, main_v)
-
     # audio, piece by piece with 6 ms crossfades at every cut
     fade = int(0.006 * SR)
     chunks = []
@@ -1269,36 +1280,42 @@ def main(argv=None) -> int:
     except (subprocess.CalledProcessError, ValueError) as e:     # a check, never a reason to stop
         print(f"  (graphics safe-area check skipped: {e})")
         gfx_boxes = None
+    # the picture, shot by shot: camera, graphics, badge and inserts in one go, encoded once
+    vparts, jobs, frame = [], [], 0
+    finish = show_grade(Path(args.video), clips) if b_src else ""
+    fade_out = None if args.no_outro else sink_at(main_len, words_edit)
+    for sh in shots:
+        nf = round((sh["e"] - sh["s"]) * FPS)
+        cam, at = (b_src, sh["s"] + b_off) if sh.get("cam") == "b" else (src, sh["s"])
+        look = b_src.look if sh.get("cam") == "b" and b_src.look else ""
+        look = look and (room_look(look) if sh.get("room") else look) + ","
+        p, job = shot_job(work, cam.path, at, sh["crop"], frame, nf, gfx.read_text(), inserts, look, finish,
+                          badge=not sh.get("room"), fade_out=fade_out)
+        if job and p not in vparts:
+            jobs.append(job)
+        vparts.append(p)
+        frame += nf
+    print(f"  shots: {len(jobs)} to make, {len(shots) - len(jobs)} already made", flush=True)
+    together(jobs)
+    for old in work.glob("shot*.*"):                                # shots from an edit that's gone
+        if old.with_suffix(".mp4") not in vparts:
+            old.unlink()
+
+    # their sound goes under them; the picture isn't touched again
     main_final = work / "main_final.mp4"
-    # graphics and the badge first, inserts on top: a full-screen insert covers the name bar and
-    # the watermark (journey inserts carry their own badge in the same corner)
-    badge_in = len(inserts) + 2
-    ins_in, last = [], "g"
-    chain = (f"[0:v]ass='{_ass_path(gfx)}':fontsdir='{_ass_path(FONTS_DIR)}'[g0];"
-             + badge_overlay("g0", f"{badge_in}:v", "g", BADGE_PX, f"W-w-{BADGE_XY[0]}", str(BADGE_XY[1]), 1.0,
-                             hide=room_times(shots)) + ";")
-    for k, ins in enumerate(inserts):
-        ins_in += ["-itsoffset", f"{ins['s']:.4f}", "-i", str(ins["file"])]
-        chain += (f"[{last}][{k + 2}:v]overlay=eof_action=pass:enable='between(t,{ins['s']:.4f},"
-                  f"{ins['e'] - 0.001:.4f})'[o{k}];")
-        last = f"o{k}"
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), *ins_in,
-           "-loop", "1", "-i", str(BADGE),
-           "-filter_complex",
-           chain + f"[{last}]{'null' if args.no_outro else sink(main_len, words_edit)}[v];"
-           f"[1:a]volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
-           "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000[a]",
-           "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"),
-           "-c:a", "aac", "-b:a", "192k", "-ar", str(SR)]
-    # used again only when it would come out exactly the same: same shots, words on screen, sound and inserts
-    import hashlib
-    same = shot_name([*cmd, *(p.name for p in vparts), gfx.read_text(), hashlib.sha1(voice_wav.read_bytes()).hexdigest()],
-                     BADGE, *(ins["file"] for ins in inserts))
+    main_v = work / "main_video.mp4"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(main_v), "-i", str(voice_wav), "-map", "0:v", "-map", "1:a",
+           "-af", f"volume={talk_gain(voice, SR):.1f}dB,{VOICE_POLISH},{LEVELLER},"
+           "loudnorm=I=-14:TP=-1.2:LRA=9,aformat=channel_layouts=stereo,aresample=48000",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR)]
+    # used again only when it would come out exactly the same: same shots, in the same order, and the same sound
+    same = shot_name([*cmd, *(p.name for p in vparts), hashlib.sha1(voice_wav.read_bytes()).hexdigest()])
     stamp = work / "main_final.txt"
     if main_final.exists() and stamp.exists() and stamp.read_text() == same:
         print("  picture unchanged: using the one already made")
     else:
         stamp.unlink(missing_ok=True)
+        concat(vparts, main_v)
         run([*cmd, str(main_final)])
         stamp.write_text(same)
 
@@ -1318,21 +1335,21 @@ def main(argv=None) -> int:
     outro = render_card("outro", plan["title"], card_len, work, np.zeros(int(card_len * SR), np.float32),
                         dark=plan.get("end_card") == "dark")
 
-    # picture: one encode of the four parts
+    # picture: the finished parts end to end
     episode = clips / "episode.mp4"
     joined = work / "episode_video.mp4"
     if hook_has_title:                     # the cold open already lands on the title: no second card
         title_len = 0.0
     seq = ([] if args.no_open else [hook]) + ([] if hook_has_title else [title_card]) + [main_final] \
         + ([] if args.no_outro else [outro])
-    concat(seq, joined, copy=False)
+    lengths = dict(zip(seq, join_finished(seq, joined, work)))
 
     # sound: the parts' own audio, plus a score under the closing words that swells into the outro
     def pcm(p: Path) -> np.ndarray:
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(p), "-vn", "-ac", "2", "-ar", str(SR),
                               "-f", "s16le", "-"], capture_output=True, check=True).stdout
         x = np.frombuffer(raw, np.int16).astype(np.float32).reshape(-1, 2) / 32768
-        n = int(round(probe(p).duration * SR))
+        n = int(round(lengths[p] * SR))              # exactly as long as its picture
         return np.pad(x, ((0, max(0, n - len(x))), (0, 0)))[:n]
     none = np.zeros((0, 2), np.float32)
     parts_a = [none if args.no_open else pcm(hook), pcm(title_card) if not hook_has_title else none,
