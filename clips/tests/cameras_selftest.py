@@ -173,6 +173,9 @@ try:
     win = shorts.window(far, 10, 20, v4k, shorts.BASE_ZOOM, 0.5)
     assert 0.25 <= 0.19 * 2160 / win["h"] <= 0.28, f"short not cropped in: face {0.19 * 2160 / win['h']:.2f}"
     for smp in (far, [(t, (0.5, 0.45, 0.16)) for t in range(0, 60, 2)]):
+        # a camera that is already close: the held frame shrinks to what fits, a far one keeps the plan's
+        assert shorts.emphasis_room(0.20, 1.14, 0.035) == (1.14, 0.035)
+        assert abs(shorts.emphasis_room(0.33, 1.14, 0.035)[0] - 0.35 / 0.33) < 1e-6 and shorts.emphasis_room(0.40, 1.14, 0.035) == (1.0, 0.02)
         a, b = (shorts.window(smp, 10, 20, v4k, z, 0.5)["h"] for z in (shorts.BASE_ZOOM, shorts.EMPH_ZOOM))
         assert 1.1 < a / b < 1.18, f"an emphasis line isn't framed closer: {a} and {b} px high"
     tiny = [(t, (0.5, 0.45, 0.06)) for t in range(0, 60, 2)]           # much too far: enlarged only so much

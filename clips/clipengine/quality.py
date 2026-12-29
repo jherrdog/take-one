@@ -338,10 +338,11 @@ def check(video: Path, ass_text: str | None = None, words: list[dict] | None = N
         hs = np.array([f["h"] for f in allf]) / H
         med, p90 = float(np.median(hs)), float(np.percentile(hs, 90))
         jump = p90 / med if med else 1.0
+        full = float((footage or {}).get("source_face") or 0) >= 0.35     # the camera's whole picture is this close: no wider one exists
         lvl = "fail" if p90 > 0.40 or jump > 1.25 else "warn" if p90 > 0.36 or jump > 1.15 else "pass"
         checks.append(_ck("close_up", "No odd close-ups or punch-ins", lvl,
                           f"face is {med * 100:.0f}% of the frame height, tightest {p90 * 100:.0f}% "
-                          f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" else None))
+                          f"(house frame ~30%, punch-ins ~37%+)", "wider" if lvl != "pass" and not full else None))
         # the head's crown sits about 0.4 face-heights above the detector's box (measured on his footage)
         cut = [f for f in allf if crown(f) < 4 or f["x0"] < 4 or f["x1"] > W - 4]
         share = len(cut) / len(allf)

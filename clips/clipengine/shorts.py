@@ -528,6 +528,17 @@ def _cached_track(path: Path, lo: float, hi: float, cdir: Path, words: list[dict
     return tr
 
 
+CLOSE_MOST = 0.35      # the face's share of the height a held line may reach (the quality check minds from 0.36)
+
+
+def emphasis_room(near: float, zoom: float, push: float) -> tuple[float, float]:
+    """The held frame's zoom and the slow push, cut to what a close camera leaves. near: the face's share of the
+    height with nothing cropped away."""
+    if near <= SHORT_FACE:                           # a far camera is cropped in to SHORT_FACE: the plan's zoom fits
+        return zoom, push
+    return max(1.0, min(zoom, CLOSE_MOST / near)), min(push, 0.02) if near > 0.32 else push
+
+
 def window(samples, t0: float, t1: float, vid: VideoInfo, zoom: float, base_cx: float,
            headroom: float = HEADROOM, face: float | None = None, least: float = 0.0) -> dict:
     """Crop window in source pixels: centred on his face, cap fully in frame with headroom. A camera set far
@@ -1744,6 +1755,15 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         angles = choose_angles(shots, two_cam, str(clip.get("mood") or ""))
         log(f"    several people on camera A: framing follows who's talking ({len(shots)} shots)")
 
+    # a camera that is already close leaves no room to go closer: the held tighter frame shrinks to what fits, known
+    # before anything is rendered instead of found by the check afterwards
+    near = _face_stats(cam_samples[0], start, end)[2] if any(d for _, d in cam_samples[0]) else 0.0
+    emph_zoom, push_most = emphasis_room(near, float(clip.get("emph_zoom") or EMPH_ZOOM),
+                                         float(clip["push"]) if clip.get("push") is not None else PUSH)
+    if emph_zoom < 1.03:
+        for sh in shots:
+            sh["emph"] = False
+
     # shots in a row on the same camera and framing are one take to the viewer: one window and one push that
     # carries on through the cuts. (A push that starts again at each cut makes even a matched cut jump.)
     def key(i):
@@ -1769,9 +1789,9 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
         nf = fb - fa
         if nf < 2:
             continue
-        z0 = float(clip.get("emph_zoom") or EMPH_ZOOM) if sh["emph"] else BASE_ZOOM
+        z0 = emph_zoom if sh["emph"] else BASE_ZOOM
         d = nf / FPS
-        pmax = float(clip["push"]) if clip.get("push") is not None else PUSH
+        pmax = push_most
         t_from, t_to, whole, p_from, p_to = take[i]
         push = pmax * min(1.0, whole / 6.0) if not sh["emph"] else min(0.03, pmax) * min(1.0, whole / 4.0)
         k = angles[i]
@@ -1958,6 +1978,7 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             "source_length": round(end - start, 2), "jump_cuts": max(0, len(segs) - 1), "shots": len(parts),
             "lost_voice": lost, "style": "human", "angles": sorted({a + 1 for a in angles}), "cameras": 2 if two_cam else 1, "look": look, "voice": voice,
             "music": music["mood"] if music else "none",
+            "source_face": round(near, 3),
             # for the quality check (clipengine.quality); render.py takes it out before the report is saved
             "_qa": {"ass": str(ass), "words": cw, "cdir": str(cdir),
                     "plan_words": [w for w in words if any(a <= (w["s"] + w["e"]) / 2 <= b for a, b in segs)
