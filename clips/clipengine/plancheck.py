@@ -35,6 +35,36 @@ def _bare(w: str) -> str:
     return re.sub(r"[^a-z0-9$']", "", w.lower())
 
 
+POINTS_AT = {"he", "she", "him", "they", "them", "he's", "she's", "they're", "they've", "he'd", "she'd", "they'd", "he'll", "they'll"}
+NAMES = {"a", "an", "the", "my", "our", "your", "this", "these", "every", "some", "one", "two"}
+
+
+def names_in(words: list[dict]) -> set[str]:
+    """Names, learned from the talk itself: words with a capital in the middle of a sentence, and never without one."""
+    low = {_bare(w["w"]) for w in words if w["w"][:1].islower()}
+    return {_bare(b["w"]) for a, b in zip(words, words[1:])
+            if b["w"][:1].isupper() and not re.search(r"[.?!]$", a["w"])} - low - {"i", "i'm", "i've", "i'll", "i'd", ""}
+
+
+def points_back(ws: list[str], names: set[str] = frozenset()) -> str | None:
+    """The word in a short's first breath that points at somebody or something the viewer hasn't met ("Ask them",
+    "He said", "That's exactly how"), or None. A stranger has only what's said from the first word on."""
+    i = 0
+    while i < len(ws) and _bare(ws[i]) in WARMUP:
+        i += 1
+    ws = ws[i:i + 4]
+    if ws and (_bare(ws[0]) == "that's" or (len(ws) > 1 and _bare(ws[0]) == "that" and _bare(ws[1]) in ("is", "was"))):
+        return ws[0]
+    for k, w in enumerate(ws):
+        if _bare(w) in POINTS_AT:
+            return w.strip(".,?!")
+        # "Sam points him out": a capital, then a verb that somebody does
+        does = k == 0 and w[:1].isupper() and len(ws) > 1 and re.fullmatch(r"[a-z]{3,}[a-z]s", ws[1]) is not None
+        if _bare(w) in NAMES or _bare(w) in names or does:
+            return None                                # somebody or something is named first
+    return None
+
+
 def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[str, str]]:
     """[(level, message)] for one normalized clip. level: ok / warn / fix."""
     out = []
@@ -68,6 +98,11 @@ def check_clip(c: dict, words: list[dict], sentences: list[dict]) -> list[tuple[
     if first in WARMUP:
         out.append(("warn", f"opens on the warm-up word \"{kept[0]['w']}\" (the engine trims it; "
                             "better: start the clip on the line after it, or accept the trim)"))
+
+    who = points_back([w["w"] for w in kept[:12]], names_in(words))
+    if who:
+        out.append(("warn", f"opens on \"{who}\", and a stranger can't know who or what that is: start on a line that "
+                            "says it"))
 
     t0 = kept[0]["s"]
     note = opener_note([w["w"] for w in kept if w["s"] - t0 < rule("SH-OPENER")["window"]])

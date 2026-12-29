@@ -204,7 +204,8 @@ All of these are in the code, with self-tests. Plan keys are in backticks.
 ## The quality gate (2026-12-11): every short is checked before Jeremy sees it
 
 `clipengine/quality.py` runs automatically on every house-style short (render.py). It measures the finished
-file: hook on frame 1 / talking at once / no warm-up word / hook words said in the first 2 s; looking at the lens
+file: hook on frame 1 / talking at once / no warm-up word (and the plan check flags an opening like "Ask them" or
+"He said", where a stranger can't know who) / hook words said in the first 2 s; looking at the lens
 in the first second (YuNet landmarks); no close-ups or punch-ins (face box ~30% of frame height is the house
 frame, ~37%+ was the disliked punch-in); cap and face never cut off; badge never on his head; captions fit,
 in the safe zone (y 200-1440), readable, off his face; -14 LUFS +-1, peaks < -1 dBTP, even short-term level,

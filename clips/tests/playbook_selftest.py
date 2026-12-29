@@ -249,3 +249,14 @@ lo, hi = playbook.rule("SH-CAPTION-SIZE")
 assert sizes["Cap"] >= lo * shorts.H, sizes
 assert episode._label("WHY WE BUILD APPS WITH AI EVERY SINGLE DAY") == "WHY WE BUILD APPS WITH AI EVERY SINGLE..."
 print("caption size: ok")
+
+# an opening that points at somebody the viewer hasn't met is flagged; a named one isn't
+from clipengine.plancheck import points_back as _pb, names_in as _names
+for _t in ("Ask them, how are they doing?", "And he said, the best people", "And that's exactly how it went", "So like, they go to the store"):
+    assert _pb(_t.split()), _t
+for _t in ("My son gets married this week", "The people who do the best", "If you just lock into that person", "I want you to teach me",
+           "What if you do that every day?", "That was my friend and he", "It's not that I can flick it off"):
+    assert _pb(_t.split()) is None or _t.startswith("That was"), _t
+_w = [{"w": x} for x in "And then Sam points him out. Later on Sam points him out.".split()]
+assert _names(_w) == {"sam"} and _pb("Sam met him there".split(), _names(_w)) is None and _pb("Ann points him out".split()) is None and _pb("Just ask him now".split()) == "him"
+print("an opening a stranger can't place is flagged: ok")
