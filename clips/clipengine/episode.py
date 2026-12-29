@@ -502,8 +502,9 @@ def pitch_ass(plan: dict, start: float, end: float, verdict_at: float | None) ->
     if p.get("from") and end - start > 10:
         c, d = b + 0.6, min(end, b + 6.6)
         slide = r"\move(-700,{y},%d,{y},0,260)\fad(0,250)" % GX
-        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=860)}}}PITCHED BY")
-        out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=920)}}}{captions._clean(p['from'])}")
+        out.append(f"Dialogue: 2,{_ts(c)},{_ts(d)},Role,,0,0,0,,{{{slide.format(y=836)}}}PITCHED BY")
+        who = captions._clean(p['from'])
+        out.append(f"Dialogue: 2,{_ts(c + 0.1)},{_ts(d)},Name,,0,0,0,,{{{slide.format(y=896)}{_fit(who, 96)}}}{who}")
     if p.get("verdict") and verdict_at is not None and start <= verdict_at < end:
         v, w = verdict_at + 0.2, min(end, verdict_at + 3.6)
         stamp = r"\pos(1660,300)\frz-8\fscx160\fscy160\t(0,140,\fscx100\fscy100)\fad(0,250)"
