@@ -1491,7 +1491,8 @@ def tempo_time(t: float, spans: list[tuple[float, float, float]]) -> float:
 
 
 def retime(src: Path, dst: Path, spans: list[tuple[float, float, float]], length: float, video: bool) -> Path:
-    """The picture (or the voice, at its own pitch) with those spans slower or faster."""
+    """The picture (or the voice, at its own pitch) with those spans slower or faster. The filter that changes the pace
+    comes out up to 40 ms long or short, so each piece is cut to its exact length: what follows stays on the lips."""
     edges, at = [], 0.0
     for a, b, f in spans:
         edges += [(at, a, 1.0), (a, b, f)]
@@ -1505,7 +1506,7 @@ def retime(src: Path, dst: Path, spans: list[tuple[float, float, float]], length
         enc = ["-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p"]
     else:
         fc = f"[0:a]asplit={n}" + "".join(f"[i{k}]" for k in range(n)) + ";" + ";".join(
-            f"[i{k}]atrim={a:.4f}:{b:.4f},asetpts=PTS-STARTPTS" + (f",atempo={f:.4f}" if f != 1 else "") + f"[o{k}]"
+            f"[i{k}]atrim={a:.4f}:{b:.4f},asetpts=PTS-STARTPTS" + (f",atempo={f:.4f},apad=whole_dur={(b - a) / f:.4f},atrim=0:{(b - a) / f:.4f}" if f != 1 else "") + f"[o{k}]"
             for k, (a, b, f) in enumerate(edges))
         fc += ";" + "".join(f"[o{k}]" for k in range(n)) + f"concat=n={n}:v=0:a=1[x]"
         enc = ["-c:a", "pcm_s16le"]
@@ -1913,11 +1914,14 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
     fc = (f"{lit}ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[g];"
           f"[2:v]scale={BADGE_SIZE}:{BADGE_SIZE}:flags=lanczos,format=rgba[pba];"
           f"[g][pba]overlay=x={BADGE_X}:y={BADGE_Y}:shortest=1[v];")
+    # a slowed or sped line can leave the voice a hair short: the sound still runs as long as the picture, or the
+    # music would stop dead before its fade
+    full = f"[1:a]apad=whole_dur={length:.3f}"
     if music:
-        fc += (f"[3:a]volume={music['gain_db']:.2f}dB[mu];[1:a][mu]amix=inputs=2:normalize=0:duration=first,"
+        fc += (f"[3:a]volume={music['gain_db']:.2f}dB[mu];{full}[vo];[vo][mu]amix=inputs=2:normalize=0:duration=first,"
                f"afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]")
     else:
-        fc += f"[1:a]afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]"
+        fc += f"{full},afade=t=out:st={out_at:.2f}:d={length - out_at:.2f},aresample=48000[aout]"
     final = out_dir / f"{name}.mp4"
     run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(vwav), "-loop", "1", "-i", str(BADGE),
          *(["-i", str(music["file"])] if music else []), *(["-loop", "1", "-i", str(shade)] if shade else []),

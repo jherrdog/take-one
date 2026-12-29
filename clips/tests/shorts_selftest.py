@@ -120,6 +120,14 @@ out = probe(tmp / res["file"])
 assert (out.width, out.height) == (1080, 1920), (out.width, out.height)
 assert abs(out.duration - res["length"]) < 0.2, (out.duration, res["length"])
 print(f"render: ok ({res['length']}s, {res['shots']} shots)")
+# a slowed line leaves the voice a hair short: the sound still lasts as long as the picture, so the music can fade
+_sl = shorts.render_short(3, {**clip, "launch": False, "tempo": [[1, 0.65]]}, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp,
+                          "short-slowed", log=lambda *a, **k: None, sentences=sents)
+_len = {ln.split(",")[0]: float(ln.split(",")[1]) for ln in _sp.run(
+    ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", str(tmp / _sl["file"])],
+    capture_output=True, text=True).stdout.split()}
+assert abs(_len["audio"] - _len["video"]) < 0.05, _len
+print("sound as long as the picture: ok", _len)
 print(json.dumps({k: res[k] for k in ("length", "jump_cuts", "shots", "style")}))
 
 # two cameras (the studio): B comes in on a new thought, never for the first or last line

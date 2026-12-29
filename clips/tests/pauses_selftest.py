@@ -63,6 +63,14 @@ def main():
             got = media.probe(s.retime(src.with_suffix(ext), Path(tmp) / f"out{ext}", sp, 3.4, vid)).duration if vid else \
                 wave.open(str(s.retime(src, Path(tmp) / "out.wav", sp, 3.4, False))).getnframes() / 48000
             assert abs(got - s.tempo_time(3.4, sp)) < 0.06, (ext, got)
+        # a click after a slowed line lands where the picture puts it, to a few thousandths of a second
+        clicks = "+".join(f"between(t,{2.3 + k / 10},{2.301 + k / 10})" for k in (0,))
+        media.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc='0.02*sin(900*t*(1+t))+0.9*({clicks})':s=48000:d=3.4", str(src)])
+        for sp2 in ([(0.2, 0.9, 0.5), (1.2, 2.0, 0.65)], [(0.2, 0.9, 1.5), (1.2, 2.0, 0.8)]):
+            with wave.open(str(s.retime(src, Path(tmp) / "click.wav", sp2, 3.4, False))) as f:
+                y = np.frombuffer(f.readframes(f.getnframes()), np.int16)
+            at = int(np.argmax(np.abs(y.astype(int)))) / 48000
+            assert abs(at - s.tempo_time(2.3, sp2)) < 0.006, (at, s.tempo_time(2.3, sp2))
     print("a line can play slower or faster, voice and picture together: ok")
 
     assert s.clusters([(215.0, 217.0), (262.0, 264.0), (266.0, 270.0)]) == [(215.0, 217.0), (262.0, 270.0)]
