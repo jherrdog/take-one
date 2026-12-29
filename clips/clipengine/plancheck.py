@@ -208,9 +208,14 @@ def unreasoned(plan: dict, sentences: list[dict]) -> list[str]:
             "Put them back, or say why each one goes (not that it's shorter)"] if bare else []
 
 
+# words with nothing in them: leaving these out of the middle of a line changes nothing that was said. ("but" and "no"
+# are not among them: they turn a sentence round.)
+_NOTHING = re.compile(r"(?:(?:um+|uh+|uhm|er+|yeah|and|so|oh|well|okay|ok|like|it's like|you know|i mean)(?: |$))+")
+
+
 def nobody_said(kept: list[int], words: list[dict], sentences: list[dict], fine=(), apart=()) -> list[str]:
     """Cuts that change what was said, read word by word. kept: the numbers of the words that play, in playing order.
-    A cut is fine from the end of a sentence to the start of one, over an "um" or a restarted phrase, or over a
+    A cut is fine from the end of a sentence to the start of one, over an "um", a "yeah, like" or a restarted phrase, or over a
     warm-up ("And", "So") that opens a sentence. Any other cut takes words out of someone's sentence or joins two
     halves, unless `fine` (the plan's "joins_ok") lists the sentence before it. apart: words that open a new shot in
     a teaser. Those are heard as separate lines, so only a cut with both sides broken off counts there."""
@@ -226,7 +231,7 @@ def nobody_said(kept: list[int], words: list[dict], sentences: list[dict], fine=
         if j == i + 1 or line.get(i) in set(fine):
             continue
         a, b, n = words[i]["w"], words[j]["w"], j - i - 1
-        if n > 0 and (all(x in FILLERS for x in bare(i + 1, j)) or bare(i + 1, j) in (bare(j, j + n), bare(i + 1 - n, i + 1))):
+        if n > 0 and (all(x in FILLERS for x in bare(i + 1, j)) or _NOTHING.fullmatch(" ".join(bare(i + 1, j))) or bare(i + 1, j) in (bare(j, j + n), bare(i + 1 - n, i + 1))):
             continue
         k = j                                           # back to where the sentence of the next word starts
         while k > 0 and not _sentence_end(words[k - 1]["w"]) and not re.search(r"[-\u2014\u2026]$", words[k - 1]["w"]):

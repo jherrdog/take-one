@@ -129,6 +129,22 @@ out = probe(tmp / res["file"])
 assert (out.width, out.height) == (1080, 1920), (out.width, out.height)
 assert abs(out.duration - res["length"]) < 0.2, (out.duration, res["length"])
 print(f"render: ok ({res['length']}s, {res['shots']} shots)")
+# the same short again, with one thing changed: only the shots that differ are rendered
+_notes = []
+_real, _n = shorts.render_shot, []
+def _counted(*a, **k):
+    _n.append(1)
+    return _real(*a, **k)
+_counted.__name__ = "render_shot"
+shorts.render_shot = _counted
+_again = shorts.render_short(1, {**clip, "caption": "new words"}, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp, "short-selftest",
+                             log=lambda *a, **k: _notes.append(a[0]), sentences=sents)
+assert not _n and any("already made" in x for x in _notes) and _again["length"] == res["length"], (_n, _notes)
+shorts.render_short(1, {**clip, "push": 0.01}, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp, "short-selftest",
+                    log=lambda *a, **k: None, sentences=sents)
+assert _n, "a changed push is a new shot"
+shorts.render_shot = _real
+print("unchanged shots are used again: ok")
 # a slowed line leaves the voice a hair short: the sound still lasts as long as the picture, so the music can fade
 _sl = shorts.render_short(3, {**clip, "launch": False, "tempo": [[1, 0.65]]}, [(v, 0.0)], cam, 0.0, words, tmp / "work", tmp,
                           "short-slowed", log=lambda *a, **k: None, sentences=sents)
@@ -151,6 +167,12 @@ def _level(at):
                 capture_output=True, text=True).stderr
     return float(e.split("mean_volume:")[1].split()[0])
 assert _level(0.3) > -30, _level(0.3)
+# they run straight on after the last line: the next word has begun when the sound goes silent, and isn't captioned
+_run = [{**w, "s": 0.5 + i * 0.34, "e": 0.84 + i * 0.34} for i, w in enumerate(words)]
+_o = shorts.render_short(5, {"start": _run[0]["s"], "end": _run[5]["e"], "title": "t", "music": "none", "end_beat": 1.0}, [(v, 0.0)], cam, 0.0,
+                         _run, tmp / "work", tmp, "short-stray", log=lambda *a, **k: None)
+_got = [w["w"].strip(".,").lower() for w in _o["_qa"]["words"]]
+assert _got == [w["w"].strip(".,").lower() for w in _run[:6]], _got
 print("pieces out of order keep their voice: ok")
 print(json.dumps({k: res[k] for k in ("length", "jump_cuts", "shots", "style")}))
 

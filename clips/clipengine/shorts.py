@@ -659,6 +659,21 @@ SPLIT_AT = 720                      # a split shot: the place above this line, t
 SPLIT_FACE = 290                    # the face's height (brow to chin) in a split's lower half, clear of the captions
 
 
+def shot_name(job) -> str:
+    """A shot's file is named for everything that makes it (recording, moment, crop, push, colour, this code), so
+    fixing one thing in a short renders only the shots that changed. job: a partial, its `out` still None."""
+    import hashlib
+    of = [file_key(a.path) for a in job.args if isinstance(a, VideoInfo)] + [file_key(Path(__file__))]
+    return "shot-" + hashlib.sha1(repr((job.func.__name__, job.args, of)).encode()).hexdigest()[:16] + ".mp4"
+
+
+def make_shot(job, out: Path) -> None:
+    """Run a shot's job into `out`. It gets its name only when it's whole: a stopped render is never used again."""
+    part = out.with_name(out.stem + ".part.mp4")
+    job.func(*(part if a is None else a for a in job.args))
+    part.replace(out)
+
+
 def split_views(place: tuple, host: tuple, stats: tuple, place_at: float) -> tuple[tuple, tuple]:
     """Crops (w, h, x, y) for a split shot. place, host: (width, height) of each camera's picture. stats: the
     host's face there (x, y, height, 0 to 1). place_at: which part of the place to keep when it's too wide (0 left, 1 right)."""
@@ -1845,20 +1860,25 @@ def render_short(n: int, clip: dict, sources: list[tuple[VideoInfo, float]], aud
             win = clear_badge(win, cam_samples[k], [(x["s"], x["e"]) for x, g in zip(shots, angles) if g == k], vid, 1 + push)
         if k == 0 and not sh["emph"] and not show:
             home_face = win["fh"]
-        p = cdir / f"shot{i:02d}.mp4"
         pull = [b for a, b in pulls if sh.get("room") and k and a - 0.1 <= (sh["s"] + sh["e"]) / 2 <= b + SETTLE]
         if sh.get("room") and k and any(a - 0.1 <= (sh["s"] + sh["e"]) / 2 <= b + SETTLE for a, b in splits):
             host_v, host_off = source(fa / FPS, fb / FPS, 0)
             jobs.append(partial(render_split, vid, fa / FPS - off, host_v, fa / FPS - host_off, nf,
-                                _face_stats(cam_samples[0], t_from, t_to), float(clip.get("split_at", 0.5)), p, grade))
+                                _face_stats(cam_samples[0], t_from, t_to), float(clip.get("split_at", 0.5)), None, grade))
         else:
             jobs.append(partial(render_pull, vid, fa / FPS - off, nf, win, pull[0] - PULL_LEAD - fa / FPS,
-                                float(clip.get("pull_face") or clip.get("room_face") or 0.5), p, grade) if pull else
-                        partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, p, grade, calm, 1 + push * p_from))
-        parts.append(p)
+                                float(clip.get("pull_face") or clip.get("room_face") or 0.5), None, grade) if pull else
+                        partial(render_shot, vid, fa / FPS - off, nf, win, 1 + push * p_to, None, grade, calm, 1 + push * p_from))
+        parts.append(cdir / shot_name(jobs[-1]))
         remap.append((fa / FPS, fb / FPS, pos))
         pos += nf / FPS
-    together(jobs, 1 if calm else 0)
+    todo = {p: j for p, j in zip(parts, jobs) if not p.exists()}
+    if len(todo) < len(set(parts)):
+        log(f"    {len(set(parts)) - len(todo)} of {len(set(parts))} shots already made")
+    together([partial(make_shot, j, p) for p, j in todo.items()], 1 if calm else 0)
+    for old in cdir.glob("shot*.mp4"):                    # shots of an edit that's gone
+        if old not in parts:
+            old.unlink()
     length = pos
     lst = cdir / "list.txt"
     lst.write_text("".join(concat_line(p.resolve()) for p in parts))

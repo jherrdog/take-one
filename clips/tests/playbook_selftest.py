@@ -63,6 +63,15 @@ _bad = plancheck.joined_halves({"drop_sentences": [1]}, _talk)
 assert len(_bad) == 1 and "a tool. just to be honest" in _bad[0], _bad
 assert plancheck.joined_halves({"drop_sentences": [1], "joins_ok": [0]}, _talk) == [], "the plan can say it's meant"
 _half = [{**_talk[0], "text": "I built a"}, *_talk[1:3], *_talk[3:]]
+def _three(*parts):
+    """Lines of one long sentence, as a transcript with words and as sentences; the middle one is left out."""
+    ws, ss = [], []
+    for n, x in enumerate(parts):
+        ss.append({"id": n, "text": x, "w0": len(ws), "w1": len(ws) + len(x.split()) - 1})
+        ws += [{"w": y, "s": 0.0, "e": 0.0} for y in x.split()]
+    return plancheck.joined_halves({"drop_sentences": [1]}, ss, ws)
+for _mid, _n in (("And it's like,", 0), ("yeah,", 0), ("but not", 1), ("you know better,", 1), ("no,", 1)):
+    assert len(_three("The kind of person is,", _mid, "it's me, totally.")) == _n, (_mid, "a throwaway may go, a word that turns the line may not")
 assert len(plancheck.joined_halves({"drop_sentences": [1, 2]}, _half)) == 1, "a line that breaks off before a cut"
 # past half the words, each line left out needs a reason
 _most = {"drop_sentences": [2, 3, 4, 5, 6]}
