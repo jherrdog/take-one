@@ -59,7 +59,7 @@ DEFAULTS: dict = {
     "badge": None,                     # square PNG logo for the corner bug; None = a monogram is drawn
     "badge_initials": None,            # letters for the drawn monogram (default: initials of show)
     "cover": None,                     # 1400-3000 px square podcast cover; None = drawn from the brand
-    "show_folder": None,               # where episodes live (default: ~/Movies/<show>)
+    "show_folder": None,               # where episodes live (default: the installed studio's Episodes, else ~/Movies/<show>)
     "approve_app": "the approval screen",   # what the host opens to approve
     "segments": {"pitch": None},       # optional recurring segment: {"url": "...", "rule": "..."}
     "launch": {"kicker": "NEW SHOW  ·  LAUNCHING SOON", "follow": None},
@@ -168,8 +168,9 @@ class Studio:
         self.badge_initials = d["badge_initials"] or "".join(w[0] for w in self.show.split()[:3]).upper()
         self.badge = self._path(d["badge"]) if d["badge"] else None
         self.cover = self._path(d["cover"]) if d["cover"] else None
+        installed = self.root == workspace() / "Settings"
         self.show_folder = (Path(d["show_folder"]).expanduser() if d["show_folder"]
-                            else Path.home() / "Movies" / self.show)
+                            else workspace() / "Episodes" if installed else Path.home() / "Movies" / self.show)
         self.approve_app = d["approve_app"]
         pitch = (d.get("segments") or {}).get("pitch")
         self.pitch_url = (pitch or {}).get("url", "")
