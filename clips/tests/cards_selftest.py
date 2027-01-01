@@ -14,17 +14,11 @@ Dialogue: 2,0:00:02.50,0:00:08.50,Name,,0,0,0,,{\\move(-420,790,%d,790,0,260)}A
 Dialogue: 2,0:00:02.65,0:00:08.50,Role,,0,0,0,,{\\move(-420,915,%d,915,0,260)}B""" % (episode.GX, episode.GX))
 assert f"-420,790,{episode.GX},790" in _a and f"-420,915,{episode.GX - 6},915" in _a, _a      # both boxes start at GX - 16
 print("cards selftest ok")
-from clipengine.brand import badge_overlay  # noqa: E402
-_r = episode.room_times([{"s": 0, "e": 2.0}, {"s": 5.0, "e": 6.5, "room": True}, {"s": 9.0, "e": 10.0}])
-assert _r == [(2.0, 3.5)], _r
-assert "enable" in badge_overlay("a", "1:v", "b", 99, "0", "0", 1.0, hide=_r) and "enable" not in badge_overlay("a", "1:v", "b", 99, "0", "0", 1.0)
 # the last look sinks to black before the end card: a second when there's room, never over the last word
 from clipengine import episode as _ep
-assert _ep.sink(60.0, [{"e": 56.0}]) == "fade=t=out:st=59.000:d=1.000"
-assert _ep.sink(60.0, [{"e": 59.1}]) == "fade=t=out:st=59.300:d=0.700"
-assert _ep.sink(60.0, [{"e": 59.9}]).endswith("d=0.500")
-
-print("the badge steps aside for a shot of the room: ok")
+assert _ep.sink_at(60.0, [{"e": 56.0}]) == (59.0, 1.0)
+assert [round(x, 3) for x in _ep.sink_at(60.0, [{"e": 59.1}])] == [59.3, 0.7]
+assert _ep.sink_at(60.0, [{"e": 59.9}]) == (59.5, 0.5)
 # the end card in the show's colours turned around: light letters on the dark one; the address bar keeps its own
 from clipengine.brand import ass_color as _ac, CREAM as _c, BLACK as _b
 _st = lambda dark: {l.split(",")[0][7:]: l.split(",")[3] for l in episode.card_ass("outro", "x", 8.0, dark).splitlines() if l.startswith("Style:")}

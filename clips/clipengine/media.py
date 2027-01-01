@@ -151,6 +151,20 @@ def together(jobs: list, at_once: int = 0) -> None:
             raise
 
 
+SPARE_DAYS = 2          # how long a shot no edit uses any more is kept
+
+
+def tidy_shots(folder: Path, used: list[Path]) -> None:
+    """Shots an edit no longer uses stay a couple of days, so undoing a change or trying it again doesn't make them
+    twice; then they go. What a stopped run left half made goes now."""
+    import time
+    for p in used:
+        os.utime(p)
+    for p in set(folder.glob("shot*.*")) - set(used):
+        if p.suffix != ".mp4" or ".part" in p.name or time.time() - p.stat().st_mtime > SPARE_DAYS * 86400:
+            p.unlink()
+
+
 def shot_name(cmd: list, *files: Path) -> str:
     """A name made from everything that decides what a shot looks like: how it's made, and from which recording. Two
     different shots never share one, so a saved shot can be used again only when it is the same shot."""
@@ -183,6 +197,11 @@ def fast_look(path: Path, fps: float) -> list[str]:
     ok = subprocess.run(["ffmpeg", "-v", "error", *opts, "-t", "2", "-i", str(path), "-frames:v", "1", "-f", "rawvideo", "-"],
                         capture_output=True)
     return opts if ok.returncode == 0 and ok.stdout else []
+
+
+def decode_args(v: VideoInfo) -> list[str]:
+    """Read 4K on a Mac's video chip: same picture, sooner. Smaller video is no faster that way."""
+    return ["-hwaccel", "videotoolbox"] if sys.platform == "darwin" and max(v.width, v.height) >= 2560 else []
 
 
 def file_key(path: Path) -> str:

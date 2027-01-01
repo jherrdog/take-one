@@ -44,7 +44,7 @@ from . import captions
 from .brand import DISPLAY_FONT, BODY_FONT, ass_color, BLACK, CREAM, RED, FONTS_DIR, ffmpeg_color
 from .media import movavg, probe, run
 from .reframe import track
-from .render import _ass_path, _encode_args, concat
+from .render import _ass_path, _encode_args, concat, finished_encode_args
 from .episode import ZOOM, show_grade, real_edges, card_ass, face_center, crop_for, load_audio, polished, voice_track, write_wav, SR
 from .voice import soften_s
 
@@ -796,7 +796,7 @@ def main(argv=None) -> int:
     run(["ffmpeg", "-y", "-v", "error", "-i", str(joined), "-i", str(wav),
          "-filter_complex", f"[0:v]ass='{_ass_path(ass)}':fontsdir='{_ass_path(FONTS_DIR)}'[v];"
          "[1:a]loudnorm=I=-14:TP=-1.0:LRA=14,aresample=48000[a]",
-         "-map", "[v]", "-map", "[a]", *_encode_args(crf=18, preset="medium"), "-c:a", "aac", "-b:a", "192k",
+         "-map", "[v]", "-map", "[a]", *finished_encode_args(), "-c:a", "aac", "-b:a", "192k",
          "-ar", "48000", "-movflags", "+faststart", "-t", f"{total:.3f}", str(final)])
     said = [{"w": x["w"], "s": round(x["s"] - b["start"] + p, 3), "e": round(x["e"] - b["start"] + p, 3), "bite": k}
             for k, (p, b, _) in enumerate(tl) for x in tr["words"] if x["s"] >= b["start"] - 0.01 and x["e"] <= b["end"] + 0.01]

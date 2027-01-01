@@ -10,7 +10,7 @@ import numpy as np
 
 from . import captions, taste
 from .brand import FONTS_DIR, CREAM, ffmpeg_color, BADGE, badge_overlay
-from .media import VideoInfo, concat_line, run
+from .media import VideoInfo, concat_line, probe, run
 from .reframe import shot_window, track
 
 FPS = 30
@@ -84,6 +84,12 @@ def _encode_args(crf: int = 16, preset: str = "veryfast") -> list[str]:
     return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(FPS)]
 
 
+def finished_encode_args() -> list[str]:
+    """For picture that's done: no later step encodes it again. "stitchable" gives every part the same H.264 header,
+    so `join_finished` can put them end to end as they are."""
+    return [*_encode_args(crf=18, preset="medium"), "-x264-params", "stitchable=1"]
+
+
 def render_vertical_shot(src: VideoInfo, src_start: float, n_frames: int, win: dict, out: Path) -> None:
     d = n_frames / FPS
     if win["x0"] == win["x1"]:
@@ -102,6 +108,34 @@ def concat(parts: list[Path], out: Path, copy: bool = True) -> None:
     lst.write_text("".join(concat_line(p.resolve()) for p in parts))
     run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
          *(["-c", "copy"] if copy else _encode_args()), str(out)])
+
+
+def join_finished(parts: list[Path], out: Path, work: Path) -> list[float]:
+    """Put finished parts (picture only) end to end without encoding them again: no wait and no quality lost. A part
+    that was encoded differently (a cold open from an older version, say) is encoded once more, alone, and it says so.
+    Returns each part's length on screen."""
+    def ready(p: Path, pic: Path, how: list[str]) -> str:
+        """The part's picture in its own file, and what it has to share with the others to be joined as it is."""
+        run(["ffmpeg", "-y", "-v", "error", "-i", str(p), "-map", "0:v:0", *how, "-bsf:v",
+             "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1", str(pic)])
+        return run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_data_hash", "md5", "-show_entries",
+                    "stream=extradata_hash,time_base,width,height,r_frame_rate", "-of", "csv=p=0", str(pic)]).stdout
+
+    pics = [work / f"join{i:02d}.mp4" for i in range(len(parts))]
+    kinds = [ready(p, pic, ["-c", "copy"]) for p, pic in zip(parts, pics)]
+    lengths = [probe(p).duration for p in pics]
+    main = kinds[lengths.index(max(lengths))]
+    for i, p in enumerate(parts):
+        if kinds[i] != main:
+            print(f"  {p.name} was encoded differently: encoding it once more so the parts join", flush=True)
+            kinds[i] = ready(p, pics[i], finished_encode_args())
+            lengths[i] = probe(pics[i]).duration
+    if len(set(kinds)) > 1:
+        print("  the parts still differ: encoding the whole picture once more (slower)", flush=True)
+    concat(pics, out, copy=len(set(kinds)) == 1)
+    for p in pics:
+        p.unlink()
+    return lengths
 
 
 TIGHT_GAP = 0.30      # in a tight clip, a pause longer than this becomes a jump cut
